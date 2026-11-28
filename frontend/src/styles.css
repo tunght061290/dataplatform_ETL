@@ -1,0 +1,394 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─────────────────────────────────────────────────────────────────
+ * Design Tokens — "Professional Dense"
+ * Synthesized from Anthropic / Linear / Vercel / Stripe / Atlan / dbt Cloud
+ * research (nguồn research đã archive, token đã áp dụng tại đây).
+ * ───────────────────────────────────────────────────────────────── */
+
+@layer base {
+  :root {
+    /* shadcn semantic — HSL space (consumed by tailwind.config) */
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
+
+    /* Primary — Trust Blue #1B6FD8 (banking VN) */
+    --primary: 212 78% 48%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 210 17% 95%;
+    --secondary-foreground: 210 8% 24%;
+
+    --muted: 210 17% 95%;
+    --muted-foreground: 210 6% 46%;
+
+    --accent: 212 86% 95%;
+    --accent-foreground: 212 80% 32%;
+
+    --destructive: 348 60% 53%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 154 87% 27%;
+    --warning: 26 92% 38%;
+    --info: 212 78% 42%;
+
+    --border: 210 14% 91%;
+    --input: 210 14% 91%;
+    --ring: 212 78% 48%;
+
+    --radius: 0.375rem; /* 6px base */
+
+    /* ── Cool-neutral palette (extension) ───────────────────── */
+    --gray-50:  #F8F9FA;
+    --gray-100: #F1F3F5;
+    --gray-200: #E9ECEF;
+    --gray-300: #DEE2E6;
+    --gray-400: #CED4DA;
+    --gray-500: #ADB5BD;
+    --gray-600: #6C757D;
+    --gray-700: #495057;
+    --gray-800: #343A40;
+    --gray-900: #212529;
+
+    /* ── Status palette — Stripe pattern (bg + fg + border) ── */
+    --success-bg:     #D7F7C2;
+    --success-fg:     #09825D;
+    --success-border: #ABE7C8;
+
+    --warning-bg:     #FCEDB9;
+    --warning-fg:     #BB5504;
+    --warning-border: #F2D879;
+
+    --danger-bg:      #FFE8EE;
+    --danger-fg:      #CD3D64;
+    --danger-border:  #F9C2D1;
+
+    --info-bg:        #DEEFFF;
+    --info-fg:        #1560C0;
+    --info-border:    #B6D7F7;
+
+    --muted-bg:       #E9ECEF;
+    --muted-fg:       #6C757D;
+
+    /* ── Tier coloring (banking — Atlan-inspired) ───────────── */
+    --tier-1: #DC2626;
+    --tier-2: #EA580C;
+    --tier-3: #1B6FD8;
+    --tier-4: #6C757D;
+    --tier-5: #ADB5BD;
+
+    /* ── Layer coloring (Raw/Mart) ──────────────────────────── */
+    --layer-raw:  #6C757D;
+    --layer-mart: #CA8A04;
+
+    /* ── Typography ────────────────────────────────────────── */
+    --font-sans: 'Inter', -apple-system, 'Segoe UI', system-ui, 'Helvetica Neue', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Fira Code', 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace;
+
+    /* ── Density (Linear-style) ────────────────────────────── */
+    --row-height-dense:    36px;
+    --row-height-standard: 44px;
+    --row-height-comfy:    52px;
+
+    /* ── Shadow — Anthropic-style nhẹ ──────────────────────── */
+    --shadow-xs: 0 1px 2px 0 rgba(0,0,0,0.04);
+    --shadow-sm: 0 1px 3px 0 rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.04);
+    --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.06), 0 2px 4px -2px rgba(0,0,0,0.04);
+    --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.08), 0 4px 6px -4px rgba(0,0,0,0.04);
+    --shadow-xl: 0 20px 25px -5px rgba(0,0,0,0.10), 0 8px 10px -6px rgba(0,0,0,0.04);
+  }
+
+  /* Dark mode — Snowsight-inspired: clear hover, readable muted text */
+  .dark {
+    --background: 222 47% 11%;
+    --foreground: 210 20% 96%;
+
+    --card: 217 33% 15%;
+    --card-foreground: 210 20% 96%;
+
+    --popover: 217 33% 15%;
+    --popover-foreground: 210 20% 96%;
+
+    --primary: 212 78% 56%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 215 28% 20%;
+    --secondary-foreground: 210 20% 93%;
+
+    --muted: 215 28% 20%;
+    --muted-foreground: 215 15% 72%;
+
+    --accent: 215 30% 24%;
+    --accent-foreground: 210 20% 96%;
+
+    --destructive: 348 60% 50%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 154 60% 42%;
+    --warning: 26 80% 55%;
+    --info: 212 78% 60%;
+
+    --border: 215 20% 24%;
+    --input: 215 20% 22%;
+    --ring: 212 78% 56%;
+
+    --gray-50:  #1A2332;
+    --gray-100: #1E2939;
+    --gray-200: #253545;
+    --gray-300: #304155;
+    --gray-400: #475569;
+    --gray-500: #64748B;
+    --gray-600: #94A3B8;
+    --gray-700: #CBD5E1;
+    --gray-800: #E2E8F0;
+    --gray-900: #F1F5F9;
+
+    --success-bg:     #0C3B2A;
+    --success-fg:     #34D399;
+    --success-border: #065F46;
+
+    --warning-bg:     #3B2508;
+    --warning-fg:     #FBBF24;
+    --warning-border: #78350F;
+
+    --danger-bg:      #3B1425;
+    --danger-fg:      #FB7185;
+    --danger-border:  #881337;
+
+    --info-bg:        #0C2D4D;
+    --info-fg:        #60A5FA;
+    --info-border:    #1E40AF;
+
+    --shadow-xs: 0 1px 2px 0 rgba(0,0,0,0.20);
+    --shadow-sm: 0 1px 3px 0 rgba(0,0,0,0.25), 0 1px 2px -1px rgba(0,0,0,0.20);
+    --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.30), 0 2px 4px -2px rgba(0,0,0,0.20);
+    --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.35), 0 4px 6px -4px rgba(0,0,0,0.25);
+    --shadow-xl: 0 20px 25px -5px rgba(0,0,0,0.40), 0 8px 10px -6px rgba(0,0,0,0.30);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: var(--font-sans);
+  }
+  code, kbd, pre, samp {
+    font-family: var(--font-mono);
+  }
+}
+
+/* ── Utilities ──────────────────────────────────────────────── */
+@layer utilities {
+  /* Tabular numbers — dùng cho cột số/amount/latency/IDs */
+  .tabular {
+    font-feature-settings: 'tnum' 1, 'lnum' 1;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+}
+
+/* ── Custom scrollbars ─────────────────────────────────────────
+ * Default OS scrollbars look out of place on a modern dashboard
+ * (chunky, light grey on dark surfaces). Use a thin, subtle one
+ * that picks up the theme's border tokens. Firefox + Chromium.
+ * Reduced track contrast so it doesn't draw the eye.
+ * ───────────────────────────────────────────────────────────── */
+@layer base {
+  /* Firefox */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+  }
+  /* Chromium / WebKit */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--muted-foreground) / 0.3);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.5);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Transform SQL Workspace — Phase 3.8b */
+.sql-ref-internal {
+  text-decoration: underline;
+  text-decoration-color: rgb(59, 130, 246);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* [2026-07-29] Bảng ngoài trước đây KHÔNG bấm được (Ctrl+Click return im
+   lặng) nên cố tình không có con trỏ tay. Giờ nó mở Catalog → phải có con
+   trỏ tay, nếu không người dùng thấy chữ I và tưởng đây chỉ là chữ thường.
+   Nét đứt vẫn giữ để phân biệt với ref nội bộ (nét liền, xanh). */
+.sql-ref-external {
+  text-decoration: underline dotted;
+  text-decoration-color: rgb(156, 163, 175);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ── Charts & graphs follow the theme ───────────────────────────
+ * Recharts paints its tooltip with an inline white background and its
+ * axes/grid with fixed greys, so in dark mode the tooltip text (which
+ * inherits the page colour) vanished and the grid glared. React Flow's
+ * controls/minimap stay white unless told otherwise. Token-based, so
+ * both themes stay in step with the rest of the UI.
+ * ───────────────────────────────────────────────────────────── */
+.recharts-default-tooltip {
+  background-color: hsl(var(--popover)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--popover-foreground));
+  border-radius: 6px;
+}
+.recharts-cartesian-grid line { stroke: hsl(var(--border)); }
+.recharts-cartesian-axis-line,
+.recharts-cartesian-axis-tick-line { stroke: hsl(var(--border)); }
+.recharts-cartesian-axis-tick-value,
+.recharts-polar-angle-axis-tick-value { fill: hsl(var(--muted-foreground)); }
+.recharts-rectangle.recharts-tooltip-cursor { fill: hsl(var(--muted) / 0.6); }
+.recharts-curve.recharts-tooltip-cursor { stroke: hsl(var(--muted-foreground) / 0.5); }
+
+.dark .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-dots-color: hsl(var(--muted-foreground) / 0.35);
+  --xy-background-pattern-lines-color: hsl(var(--border));
+  --xy-node-background-color: hsl(var(--card));
+  --xy-node-color: hsl(var(--card-foreground));
+  --xy-node-border: 1px solid hsl(var(--border));
+  --xy-edge-label-background-color: hsl(var(--card));
+  --xy-edge-label-color: hsl(var(--card-foreground));
+  --xy-controls-button-background-color: hsl(var(--card));
+  --xy-controls-button-background-color-hover: hsl(var(--muted));
+  --xy-controls-button-color: hsl(var(--foreground));
+  --xy-controls-button-color-hover: hsl(var(--foreground));
+  --xy-controls-button-border-color: hsl(var(--border));
+  --xy-minimap-background-color: hsl(var(--card));
+  --xy-minimap-mask-background-color: hsl(var(--background) / 0.6);
+  --xy-minimap-node-background-color: hsl(var(--muted-foreground) / 0.5);
+  --xy-attribution-background-color: transparent;
+}
+
+/* ── Light pastel utilities in dark mode ─────────────────────────
+ * Many status chips/banners use bg-*-50/100 + text-*-800 with no
+ * dark: variant, which rendered as bright boxes on the dark surface.
+ * :where() keeps these at single-class weight so an explicit dark:
+ * utility on the element still wins. Covers the classes in use when
+ * written; new code should carry its own dark: variant instead.
+ * ───────────────────────────────────────────────────────────── */
+.dark :where(.bg-amber-100) { background-color: rgb(120 53 15 / 0.4); }
+.dark :where(.bg-amber-50) { background-color: rgb(69 26 3 / 0.35); }
+.dark :where(.bg-blue-100) { background-color: rgb(30 58 138 / 0.4); }
+.dark :where(.bg-blue-50) { background-color: rgb(23 37 84 / 0.35); }
+.dark :where(.bg-cyan-100) { background-color: rgb(22 78 99 / 0.4); }
+.dark :where(.bg-cyan-50) { background-color: rgb(8 51 68 / 0.35); }
+.dark :where(.bg-emerald-100) { background-color: rgb(6 78 59 / 0.4); }
+.dark :where(.bg-emerald-50) { background-color: rgb(2 44 34 / 0.35); }
+.dark :where(.bg-fuchsia-100) { background-color: rgb(112 26 117 / 0.4); }
+.dark :where(.bg-gray-100) { background-color: rgb(17 24 39 / 0.4); }
+.dark :where(.bg-green-100) { background-color: rgb(20 83 45 / 0.4); }
+.dark :where(.bg-green-50) { background-color: rgb(5 46 22 / 0.35); }
+.dark :where(.bg-indigo-50) { background-color: rgb(30 27 75 / 0.35); }
+.dark :where(.bg-orange-100) { background-color: rgb(124 45 18 / 0.4); }
+.dark :where(.bg-orange-50) { background-color: rgb(67 20 7 / 0.35); }
+.dark :where(.bg-red-100) { background-color: rgb(127 29 29 / 0.4); }
+.dark :where(.bg-red-50) { background-color: rgb(69 10 10 / 0.35); }
+.dark :where(.bg-rose-100) { background-color: rgb(136 19 55 / 0.4); }
+.dark :where(.bg-rose-50) { background-color: rgb(76 5 25 / 0.35); }
+.dark :where(.bg-sky-50) { background-color: rgb(8 47 73 / 0.35); }
+.dark :where(.bg-slate-100) { background-color: rgb(15 23 42 / 0.4); }
+.dark :where(.bg-slate-50) { background-color: rgb(2 6 23 / 0.35); }
+.dark :where(.bg-teal-50) { background-color: rgb(4 47 46 / 0.35); }
+.dark :where(.bg-violet-100) { background-color: rgb(76 29 149 / 0.4); }
+.dark :where(.bg-violet-50) { background-color: rgb(46 16 101 / 0.35); }
+.dark :where(.bg-yellow-100) { background-color: rgb(113 63 18 / 0.4); }
+.dark :where(.bg-yellow-50) { background-color: rgb(66 32 6 / 0.35); }
+.dark :where(.border-amber-200) { border-color: #92400e; }
+.dark :where(.border-amber-300) { border-color: #b45309; }
+.dark :where(.border-blue-200) { border-color: #1e40af; }
+.dark :where(.border-blue-300) { border-color: #1d4ed8; }
+.dark :where(.border-cyan-200) { border-color: #155e75; }
+.dark :where(.border-emerald-200) { border-color: #065f46; }
+.dark :where(.border-emerald-300) { border-color: #047857; }
+.dark :where(.border-gray-300) { border-color: #374151; }
+.dark :where(.border-green-200) { border-color: #166534; }
+.dark :where(.border-green-300) { border-color: #15803d; }
+.dark :where(.border-orange-300) { border-color: #c2410c; }
+.dark :where(.border-red-200) { border-color: #991b1b; }
+.dark :where(.border-red-300) { border-color: #b91c1c; }
+.dark :where(.border-rose-300) { border-color: #be123c; }
+.dark :where(.border-sky-200) { border-color: #075985; }
+.dark :where(.border-sky-300) { border-color: #0369a1; }
+.dark :where(.border-slate-300) { border-color: #334155; }
+.dark :where(.border-teal-200) { border-color: #115e59; }
+.dark :where(.border-violet-200) { border-color: #5b21b6; }
+.dark :where(.border-violet-300) { border-color: #6d28d9; }
+.dark :where(.border-yellow-300) { border-color: #a16207; }
+.dark :where(.text-amber-700) { color: #fcd34d; }
+.dark :where(.text-amber-800) { color: #fde68a; }
+.dark :where(.text-amber-900) { color: #fde68a; }
+.dark :where(.text-amber-950) { color: #fef3c7; }
+.dark :where(.text-blue-700) { color: #93c5fd; }
+.dark :where(.text-blue-800) { color: #bfdbfe; }
+.dark :where(.text-blue-900) { color: #bfdbfe; }
+.dark :where(.text-blue-950) { color: #dbeafe; }
+.dark :where(.text-cyan-700) { color: #67e8f9; }
+.dark :where(.text-emerald-700) { color: #6ee7b7; }
+.dark :where(.text-emerald-800) { color: #a7f3d0; }
+.dark :where(.text-emerald-900) { color: #a7f3d0; }
+.dark :where(.text-emerald-950) { color: #d1fae5; }
+.dark :where(.text-fuchsia-700) { color: #f0abfc; }
+.dark :where(.text-gray-700) { color: #d1d5db; }
+.dark :where(.text-green-700) { color: #86efac; }
+.dark :where(.text-green-800) { color: #bbf7d0; }
+.dark :where(.text-indigo-950) { color: #e0e7ff; }
+.dark :where(.text-orange-700) { color: #fdba74; }
+.dark :where(.text-orange-800) { color: #fed7aa; }
+.dark :where(.text-pink-700) { color: #f9a8d4; }
+.dark :where(.text-purple-700) { color: #d8b4fe; }
+.dark :where(.text-red-700) { color: #fca5a5; }
+.dark :where(.text-red-800) { color: #fecaca; }
+.dark :where(.text-red-900) { color: #fecaca; }
+.dark :where(.text-rose-700) { color: #fda4af; }
+.dark :where(.text-rose-800) { color: #fecdd3; }
+.dark :where(.text-rose-900) { color: #fecdd3; }
+.dark :where(.text-sky-700) { color: #7dd3fc; }
+.dark :where(.text-sky-800) { color: #bae6fd; }
+.dark :where(.text-sky-900) { color: #bae6fd; }
+.dark :where(.text-sky-950) { color: #e0f2fe; }
+.dark :where(.text-slate-700) { color: #cbd5e1; }
+.dark :where(.text-slate-800) { color: #e2e8f0; }
+.dark :where(.text-slate-950) { color: #f1f5f9; }
+.dark :where(.text-teal-700) { color: #5eead4; }
+.dark :where(.text-violet-700) { color: #c4b5fd; }
+.dark :where(.text-violet-900) { color: #ddd6fe; }
+.dark :where(.text-yellow-800) { color: #fef08a; }
+.dark :where(.text-yellow-950) { color: #fef9c3; }
+.dark :where(.text-zinc-700) { color: #d4d4d8; }
+.dark :where(.hover\:bg-amber-100:hover) { background-color: rgb(146 64 14 / 0.5); }
+.dark :where(.hover\:bg-amber-200:hover) { background-color: rgb(146 64 14 / 0.5); }
+.dark :where(.hover\:bg-blue-100:hover) { background-color: rgb(30 64 175 / 0.5); }
+.dark :where(.hover\:bg-gray-200:hover) { background-color: rgb(31 41 55 / 0.5); }
+.dark :where(.hover\:bg-green-100:hover) { background-color: rgb(22 101 52 / 0.5); }

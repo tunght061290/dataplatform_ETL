@@ -1,0 +1,79 @@
+{
+  "env": {
+    "parallelism": {{ parallelism }},
+    "job.mode": "BATCH",
+    "job.name": "{{ job_name }}"
+  },
+  "source": [{% for s in sources %}
+    {
+      "plugin_name": "Http",
+      "result_table_name": "{{ s.result_table_name }}",
+      "url": "{{ s.url }}",
+      "method": "GET",
+      "format": "json",
+      {% if s.auth_header_name -%}
+      "headers": {
+        "{{ s.auth_header_name }}": "{{ s.auth_header_value }}"{% if s.extra_headers %},
+        {% for k, v in s.extra_headers.items() -%}
+        "{{ k }}": "{{ v }}"{% if not loop.last %},{% endif %}
+        {% endfor %}{% endif %}
+      },
+      {% endif -%}
+      {% if s.content_field -%}
+      "content_field": "{{ s.content_field }}",
+      {% endif -%}
+      {% if s.params -%}
+      "params": {
+        {% for k, v in s.params.items() -%}
+        "{{ k }}": "{{ v }}"{% if not loop.last %},{% endif %}
+        {% endfor %}
+      },
+      {% endif -%}
+      {% if s.paging -%}
+      "pageing": {
+        "page_field": "{{ s.paging.page_field }}",
+        "total_page_size": {{ s.paging.total_page_size }},
+        "batch_size": {{ s.paging.batch_size }}
+      },
+      {% endif -%}
+      "schema": {
+        "fields": {
+          {% for col in s.columns -%}
+          "{{ col.name }}": "{{ col.type }}"{% if not loop.last %},{% endif %}
+          {% endfor %}
+        }
+      }
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ],
+  "transform": [],
+  "sink": [{% for k in sinks %}
+    {
+      "plugin_name": "Iceberg",
+      "source_table_name": "{{ k.source_table_name }}",
+      "catalog_name": "iceberg_catalog",
+      "namespace": "{{ k.namespace }}",
+      "table": "{{ k.table }}",
+      "iceberg.catalog.config": {
+        "catalog-impl": "org.apache.iceberg.rest.RESTCatalog",
+        "uri": "{{ iceberg.rest_uri }}",
+        "warehouse": "{{ iceberg.rest_warehouse }}",
+        {% if iceberg.rest_token -%}
+        "token": "{{ iceberg.rest_token }}",
+        {% endif -%}
+        "io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
+        "s3.endpoint": "{{ iceberg.s3_endpoint }}",
+        "s3.access-key-id": "{{ iceberg.s3_access_key }}",
+        "s3.secret-access-key": "{{ iceberg.s3_secret_key }}",
+        "s3.path-style-access": "true",
+        "client.region": "us-east-1"
+      },
+      "schema_save_mode": "CREATE_SCHEMA_WHEN_NOT_EXIST",
+      "data_save_mode": "{% if sync_mode == 'full_load' %}DROP_DATA{% else %}APPEND_DATA{% endif %}",
+      "iceberg.table.write-props": {
+        "write.format.default": "parquet",
+        "write.parquet.compression-codec": "snappy",
+        "write.target-file-size-bytes": 134217728
+      }
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ]
+}

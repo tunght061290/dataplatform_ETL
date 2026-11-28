@@ -1,0 +1,59 @@
+# DAGSTER_HOME=/app/orchestration → file này được load tự động
+# Storage: PostgreSQL (DB `dagster_storage`) cho run/event/schedule
+
+storage:
+  postgres:
+    # [2026-06-01] Đọc DSN từ env DAGSTER_PG_URL thay vì hardcode root/
+    # root_password (an toàn hơn + dùng chung dev/company; cả dev compose và
+    # .env.company đều set DAGSTER_PG_URL). TCP keepalives + connect_timeout
+    # nay nằm trong query string của DSN (xem .env.company) — libpq nhận
+    # keepalives/keepalives_idle/... như connection params, thay cho block
+    # `params` cũ. init_dagster_pg_timeout.py vẫn set idle_session_timeout=0.
+    postgres_url:
+      env: DAGSTER_PG_URL
+
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 4
+    # DuckDB buffer/Arrow budgets are per subprocess. Both individual and
+    # named transform jobs share this admission limit across the deployment.
+    tag_concurrency_limits:
+      - key: transform_execution
+        value: "true"
+        limit: 2
+
+# Run monitoring — auto-fail runs stuck in STARTING/CANCELING so a failed
+# launch can't permanently occupy a concurrency slot. The 4-slot Queued
+# coordinator silently blocked ALL pipeline scheduling for ~11h on
+# 2026-05-29 when stale runs filled every slot. NOTE: DefaultRunLauncher
+# has no run-worker health check, so this does NOT reap STARTED runs whose
+# subprocess died — those still need the platform sweeper / manual clear.
+run_monitoring:
+  enabled: true
+  start_timeout_seconds: 300
+  cancel_timeout_seconds: 300
+  max_resume_run_attempts: 0
+  poll_interval_seconds: 60
+
+# Local subprocess executor — Phase 1 chưa cần K8s/Celery
+run_launcher:
+  module: dagster.core.launcher
+  class: DefaultRunLauncher
+
+# Compute logs (stdout/stderr của run) → local file. Phase 5 sẽ chuyển PG/S3 nếu cần.
+compute_logs:
+  module: dagster.core.storage.local_compute_log_manager
+  class: LocalComputeLogManager
+  config:
+    base_dir: /app/orchestration/logs
+
+local_artifact_storage:
+  module: dagster.core.storage.root
+  class: LocalArtifactStorage
+  config:
+    base_dir: /app/orchestration/artifacts
+
+telemetry:
+  enabled: false

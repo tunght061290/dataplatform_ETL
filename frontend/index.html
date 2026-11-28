@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- [Module 12 P0-3 2026-05-19] Dark-mode FOUC fix — apply persisted theme
+         class BEFORE React mounts, so user (đa số bank user) không thấy white
+         flash 100-200ms mỗi lần reload. Phải khớp zustand persist key
+         "ui-state" trong src/stores/uiStore.ts. -->
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('ui-state');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.state && parsed.state.theme === 'dark') {
+              document.documentElement.classList.add('dark');
+            }
+          }
+        } catch (e) {
+          // ignore — fallback light mode
+        }
+      })();
+    </script>
+    <title>Data Platform</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,68 @@
+{
+  "env": {
+    "parallelism": {{ parallelism }},
+    "job.mode": "BATCH",
+    "job.name": "{{ job_name }}"
+  },
+  "source": [{% for s in sources %}
+    {
+      "plugin_name": "{{ s.plugin_name }}",
+      "result_table_name": "{{ s.result_table_name }}",
+      "path": "{{ s.path }}",
+      "file_format_type": "{{ s.file_format_type }}",
+      {% if s.encoding -%}
+      "encoding": "{{ s.encoding }}",
+      {% endif -%}
+      {% if s.file_format_type == 'csv' -%}
+      "delimiter": "{{ s.delimiter }}",
+      "skip_header_row_number": {% if s.has_header %}1{% else %}0{% endif %},
+      {% endif -%}
+      {% if s.s3_bucket -%}
+      "bucket": "{{ s.s3_bucket }}",
+      "fs.s3a.endpoint": "{{ s.s3_endpoint }}",
+      "fs.s3a.aws.credentials.provider": "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
+      "fs.s3a.path.style.access": "true",
+      "access_key": "{{ s.s3_access_key }}",
+      "secret_key": "${SOURCE_PASSWORD}",
+      {% endif -%}
+      "schema": {
+        "fields": {
+          {% for col in s.columns -%}
+          "{{ col.name }}": "{{ col.type }}"{% if not loop.last %},{% endif %}
+          {% endfor %}
+        }
+      }
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ],
+  "transform": [],
+  "sink": [{% for k in sinks %}
+    {
+      "plugin_name": "Iceberg",
+      "source_table_name": "{{ k.source_table_name }}",
+      "catalog_name": "iceberg_catalog",
+      "namespace": "{{ k.namespace }}",
+      "table": "{{ k.table }}",
+      "iceberg.catalog.config": {
+        "catalog-impl": "org.apache.iceberg.rest.RESTCatalog",
+        "uri": "{{ iceberg.rest_uri }}",
+        "warehouse": "{{ iceberg.rest_warehouse }}",
+        {% if iceberg.rest_token -%}
+        "token": "{{ iceberg.rest_token }}",
+        {% endif -%}
+        "io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
+        "s3.endpoint": "{{ iceberg.s3_endpoint }}",
+        "s3.access-key-id": "{{ iceberg.s3_access_key }}",
+        "s3.secret-access-key": "{{ iceberg.s3_secret_key }}",
+        "s3.path-style-access": "true",
+        "client.region": "us-east-1"
+      },
+      "schema_save_mode": "CREATE_SCHEMA_WHEN_NOT_EXIST",
+      "data_save_mode": "{% if sync_mode == 'full_load' %}DROP_DATA{% else %}APPEND_DATA{% endif %}",
+      "iceberg.table.write-props": {
+        "write.format.default": "parquet",
+        "write.parquet.compression-codec": "snappy",
+        "write.target-file-size-bytes": 134217728
+      }
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ]
+}

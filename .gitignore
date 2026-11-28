@@ -1,0 +1,64 @@
+# ── Secrets: never commit ─────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+backend/keys/
+*.pem
+*.key
+*.p12
+*.pfx
+seatunnel/config/hazelcast.yaml
+
+# ── Runtime data ─────────────────────────────────────────────────────
+backups/
+*.dump
+*.sql.gz
+backend/orchestration/storage/
+backend/orchestration/artifacts/
+backend/orchestration/logs/
+backend/orchestration/.logs_queue/
+backend/orchestration/.nux/
+backend/orchestration/history/
+backend/orchestration/schedules/last_run.json
+backend/dbt_project/target/
+backend/dbt_project/logs/
+backend/dbt_project/dbt_packages/
+backend/dbt_project/.user.yml
+backend/dbt_project/models/staging/stg_*.sql
+seatunnel/jobs/
+seatunnel/logs/
+logs/
+*.log
+
+# ── Python ───────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# ── Frontend ─────────────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+.eslintcache
+test-results/
+playwright-report/
+
+# ── Editors / OS / patch leftovers ───────────────────────────────────
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+*.orig
+*.rej
+tmp/
+*.tmp

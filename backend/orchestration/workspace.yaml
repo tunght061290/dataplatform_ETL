@@ -1,0 +1,7 @@
+# Dagster workspace — load Definitions từ module `orchestration.definitions`
+# Container working_directory = /app (PYTHONPATH chứa /app)
+load_from:
+  - python_module:
+      module_name: orchestration.definitions
+      working_directory: /app
+      location_name: dataplatform

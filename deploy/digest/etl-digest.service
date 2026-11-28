@@ -1,0 +1,21 @@
+# Daily Telegram report of the automatic batch jobs. Install: see README.md
+# in this folder. Replace /opt/dataplatform_ETL and the user with yours.
+[Unit]
+Description=dataplatform_ETL daily job report (Telegram)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=etl
+Group=etl
+SupplementaryGroups=docker
+WorkingDirectory=/opt/dataplatform_ETL
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Must match STACK_PREFIX in .env (the worker is <STACK_PREFIX>_worker).
+Environment=STACK_PREFIX=etl
+Environment=ETL_DIGEST_LABEL=ETL
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/dataplatform_ETL/deploy/digest/etl_telegram_digest.py
+TimeoutStartSec=5min
+Nice=10

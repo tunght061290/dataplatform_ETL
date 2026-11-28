@@ -1,0 +1,40 @@
+# =============================================================================
+# SeaTunnel Zeta node — one per ingest host (2 or more form one cluster).
+#
+# Every batch table load is one SeaTunnel job submitted by the platform over
+# the REST API (port 5801, SEATUNNEL_API_URL in the platform .env). A node
+# must reach the source databases and the lake (Iceberg REST catalog + S3).
+#
+#   cp config/hazelcast.yaml.example config/hazelcast.yaml   # list node IPs
+#   docker compose -f docker-compose.seatunnel.yml build
+#   SEATUNNEL_HEAP=16g docker compose -f docker-compose.seatunnel.yml up -d
+# =============================================================================
+services:
+  seatunnel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${SEATUNNEL_IMAGE:-dataplatform-etl-seatunnel:2.3.13}
+    container_name: ${SEATUNNEL_CONTAINER:-etl_seatunnel}
+    network_mode: host
+    volumes:
+      - ./config/seatunnel.yaml:/opt/seatunnel/config/seatunnel.yaml:ro
+      - ./config/hazelcast.yaml:/opt/seatunnel/config/hazelcast.yaml:ro
+      - seatunnel_jobs:/opt/seatunnel/jobs
+    environment:
+      # oracle.jdbc.timezoneAsRegion=false: ojdbc sends the session time zone
+      # as an offset; Oracle 11g without the region file answers ORA-01882
+      # "timezone region not found" otherwise. JVM level: the catalog
+      # connection does not read the job's source properties.
+      - JAVA_OPTS=-Xms2g -Xmx${SEATUNNEL_HEAP:-8g} -Doracle.jdbc.timezoneAsRegion=false
+    # Foreground (exec java): the -d flag daemonises and the container exits.
+    command: ./bin/seatunnel-cluster.sh
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
+
+volumes:
+  seatunnel_jobs:

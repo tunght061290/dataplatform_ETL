@@ -1,0 +1,27 @@
+# Node
+node_modules
+dist
+dist-ssr
+*.local
+*.tsbuildinfo
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Playwright artifacts (auth state contains live JWT; results are throwaway)
+e2e/.auth/
+test-results/
+playwright-report/
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

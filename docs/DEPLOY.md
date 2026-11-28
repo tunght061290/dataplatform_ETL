@@ -1,0 +1,132 @@
+# Triển khai
+
+## 1. Thành phần và máy chủ
+
+| Thành phần | Chạy ở đâu | Gợi ý cấu hình |
+|---|---|---|
+| Stack ứng dụng (repo này): nginx, API, worker, Dagster, PostgreSQL, Redis | 1 máy Linux có Docker 24+ và Compose v2 | 8 vCPU, 32 GB RAM, 200 GB SSD |
+| SeaTunnel Zeta 2.3.13 | 1..n máy (`seatunnel/`) | mỗi node 8+ vCPU, 32–48 GB RAM |
+| StarRocks 3.3+ (FE + BE/CN) | có sẵn của khách hàng | — |
+| Iceberg REST catalog | có sẵn (Lakekeeper, Polaris, Gravitino…) | — |
+| Object store S3 (MinIO…) | có sẵn | — |
+
+Bộ nhớ của stack ứng dụng do các biến `*_MEM_LIMIT` giới hạn (mặc định API 3G,
+worker 3G, Dagster daemon 8G, webserver 8G). Một lượt chạy pipeline thực thi bên
+trong container Dagster, nên giới hạn đó cũng chặn một lượt chạy bị phình bộ nhớ.
+
+## 2. Đường mạng cần mở
+
+| Từ | Tới | Cổng | Để làm gì |
+|---|---|---|---|
+| Người dùng | máy ứng dụng | `HTTP_PORT` | UI + API |
+| Máy ứng dụng | SeaTunnel | 5801 | gửi job, theo dõi |
+| Máy ứng dụng | Iceberg REST, S3 | 8181 / 9000 (tuỳ hệ thống) | công bố, thay dải, dọn snapshot |
+| Máy ứng dụng | StarRocks FE | 9030, 8030 | SQL Workspace, cờ đồng bộ, đối soát |
+| Máy ứng dụng | CSDL nguồn | cổng nguồn | quét danh mục, kiểm cờ sẵn sàng, đếm đối soát |
+| SeaTunnel | CSDL nguồn, Iceberg REST, S3 | như trên | đọc nguồn, ghi lake |
+| SeaTunnel ↔ SeaTunnel | — | 5801 | cụm Hazelcast |
+| Máy ứng dụng | api.telegram.org | 443 | cảnh báo (tuỳ chọn) |
+
+## 3. Build image
+
+Build cần Internet (Debian apt, download.oracle.com cho Instant Client 19,
+Maven cho ojdbc8, PyPI, npm). Nếu máy chủ không ra Internet, build ở máy khác rồi
+chuyển image:
+
+```bash
+docker compose --env-file .env build                         # backend
+docker compose -f seatunnel/docker-compose.seatunnel.yml build
+docker save dataplatform-etl-backend:latest | gzip > backend.tar.gz
+# máy đích: docker load < backend.tar.gz
+```
+
+Image backend dùng Oracle Instant Client **basic** (đầy đủ), không phải basic lite:
+bản lite không có bộ ký tự cũ (ví dụ VN8VN3) và báo ORA-28547.
+
+## 4. StarRocks
+
+1. Catalog Iceberg trỏ cùng REST catalog (tên khớp `STARROCKS_ICEBERG_CATALOG`):
+
+   ```sql
+   CREATE EXTERNAL CATALOG iceberg_catalog PROPERTIES (
+     "type" = "iceberg",
+     "iceberg.catalog.type" = "rest",
+     "iceberg.catalog.uri" = "http://<iceberg-rest>:8181",
+     "iceberg.catalog.warehouse" = "<warehouse>",
+     "aws.s3.endpoint" = "http://<s3>:9000",
+     "aws.s3.access_key" = "<key>",
+     "aws.s3.secret_key" = "<secret>",
+     "aws.s3.enable_path_style_access" = "true"
+   );
+   ```
+
+2. Tài khoản cho nền tảng (không dùng root, vì SQL Workspace chạy bằng tài khoản này):
+
+   ```sql
+   CREATE USER 'etl_app'@'%' IDENTIFIED BY '<mật khẩu>';
+   GRANT USAGE ON CATALOG iceberg_catalog TO USER 'etl_app'@'%';
+   SET CATALOG iceberg_catalog;
+   GRANT SELECT ON ALL TABLES IN ALL DATABASES TO USER 'etl_app'@'%';
+   SET CATALOG default_catalog;
+   -- Database native cho bảng cờ đồng bộ: tên = SYNC_FLAG_DATABASE,
+   -- hoặc LAKE_INGEST_NAMESPACE khi SYNC_FLAG_DATABASE để trống.
+   CREATE DATABASE IF NOT EXISTS raw;
+   GRANT ALL ON DATABASE raw TO USER 'etl_app'@'%';
+   ```
+
+3. Bảng cờ đồng bộ (chỉ khi `SYNC_FLAG_ENABLED=true`), sau khi stack đã chạy:
+
+   ```bash
+   docker compose --env-file .env exec app-api python -m scripts.create_sync_flag_tables
+   ```
+
+## 5. SeaTunnel
+
+Trên mỗi node SeaTunnel (sao chép thư mục `seatunnel/`):
+
+```bash
+cp config/hazelcast.yaml.example config/hazelcast.yaml   # điền member-list = IP các node
+docker compose -f docker-compose.seatunnel.yml up -d
+curl -s http://<node>:5801/hazelcast/rest/maps/running-jobs   # trả [] là đã chạy
+```
+
+`SEATUNNEL_HEAP` đặt heap JVM (mặc định 8g). Nếu chỉ một số node tới được nguồn,
+gắn `member-attributes` trong `hazelcast.yaml` của các node đó và đặt
+`SEATUNNEL_BATCH_TAG_FILTER` tương ứng trong `.env` của stack ứng dụng.
+
+## 6. Stack ứng dụng
+
+```bash
+git clone <repo> /opt/dataplatform_ETL && cd /opt/dataplatform_ETL
+cp .env.example .env && chmod 600 .env     # điền mọi <...> — docs/CONFIG.md
+docker compose --env-file .env --profile build run --rm frontend-build
+docker compose --env-file .env up -d
+docker compose --env-file .env ps          # mọi dịch vụ "healthy" sau ~2 phút
+```
+
+Lần đầu khởi động, API chạy toàn bộ migration và tạo tài khoản `admin`. Kiểm tra:
+
+```bash
+docker compose --env-file .env exec app-api python3 -c \
+  "import urllib.request;print(urllib.request.urlopen('http://localhost:8000/ready').read().decode())"
+```
+
+`postgres`, `dagster`, `minio`, `starrocks` đều phải `"ok": true`.
+
+Dagster UI và PostgreSQL chỉ mở trên 127.0.0.1 của máy ứng dụng. Truy cập qua
+SSH tunnel: `ssh -L 3000:127.0.0.1:3000 <máy ứng dụng>` rồi mở http://localhost:3000.
+
+Tuỳ chọn: `docker compose --env-file .env --profile autoheal up -d autoheal` để tự
+khởi động lại container mất healthcheck (cần quyền Docker socket).
+
+## 7. Sau khi lên
+
+1. Đăng nhập `admin`, đổi mật khẩu (Cài đặt → Hồ sơ).
+2. Cài đặt → Cấu hình hệ thống → **Telegram**: nhập bot token, thêm nhóm (Chat ID),
+   **Lưu**, rồi bấm **Kiểm tra** từng nhóm (gửi một tin thật; nhóm chưa kiểm tra
+   không nhận gì). Ở Phân luồng thông báo, bật các loại tin cho từng nhóm.
+3. Kết nối → thêm nguồn → **Test**. Test thành công sẽ quét danh mục nguồn một lần.
+4. Pipeline → Tạo pipeline. Chạy thử, xem tab Lượt chạy và kiểm dữ liệu trong SQL Workspace.
+5. Bật **Đối soát** ở tab Đối soát của pipeline nếu cần so số dòng hằng ngày.
+6. Cài bản tin hằng ngày: [deploy/digest/README.md](../deploy/digest/README.md).
+7. Kiểm thư mục sao lưu `METADATA_BACKUP_HOST_DIR` có tệp sau 01:40 đêm đầu tiên.
