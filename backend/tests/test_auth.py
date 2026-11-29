@@ -102,3 +102,33 @@ async def test_get_me_invalid_token(client: AsyncClient):
         headers={"Authorization": "Bearer not.a.valid.token"},
     )
     assert res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_refresh_with_empty_json_and_no_cookie_is_401_not_422(client: AsyncClient):
+    """The browser posts `{}` and relies on the cookie. With no cookie the UI
+    must get 401 (→ /login); a 422 left it on "Không kết nối được máy chủ"."""
+    res = await client.post("/api/v1/auth/refresh", json={})
+    assert res.status_code == 401, res.text
+
+
+@pytest.mark.asyncio
+async def test_refresh_with_empty_json_reads_the_cookie(client: AsyncClient, monkeypatch):
+    from app.core.config import settings
+    from app.core.exceptions import UnauthorizedException
+    from app.services.auth_service import AuthService
+
+    seen: list[str] = []
+
+    async def fake_refresh(self, token: str):
+        seen.append(token)
+        raise UnauthorizedException("stop here")
+
+    monkeypatch.setattr(AuthService, "refresh", fake_refresh)
+    res = await client.post(
+        "/api/v1/auth/refresh",
+        json={},
+        headers={"Cookie": f"{settings.AUTH_COOKIE_NAME_REFRESH}=cookie-token"},
+    )
+    assert res.status_code == 401, res.text
+    assert seen == ["cookie-token"]

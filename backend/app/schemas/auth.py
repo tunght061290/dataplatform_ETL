@@ -11,7 +11,10 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(..., min_length=1)
+    # Optional so cookie-based browser clients sending `{}` (or empty body)
+    # don't trip 422 validation before the route reads the httpOnly refresh
+    # cookie. A 422 left the UI on "Không kết nối được máy chủ" instead of /login.
+    refresh_token: str | None = Field(default=None, min_length=1)
 
 
 class TokenResponse(BaseModel):
