@@ -163,3 +163,37 @@ khởi động lại container mất healthcheck (cần quyền Docker socket).
 8. Chạy thử theo [KICH_BAN_DEMO.md](KICH_BAN_DEMO.md) (mỗi loại nguồn có kết quả mong
    đợi). Hướng dẫn thao tác chi tiết cho người dùng:
    [HUONG_DAN_SU_DUNG_ETL_HUB.docx](HUONG_DAN_SU_DUNG_ETL_HUB.docx).
+
+## 8. Triển khai có HA (môi trường thật)
+
+Các mục 1–7 dựng được trên một máy ứng dụng. Môi trường thật nên bỏ điểm lỗi đơn ở
+mọi lớp. Đề xuất cho quy mô 1–20 TB (10–30 hệ thống nguồn, vài trăm triệu dòng/ngày):
+
+| Thành phần | Số node | Mỗi node (vCPU · RAM · đĩa) | Cơ chế HA |
+|---|---|---|---|
+| Ứng dụng ETL Hub (+ HAProxy, Iceberg REST, Redis đặt chung) | 2 | 16 · 32 GB · 200 GB SSD | API, webserver, worker chạy cả 2 node; **Dagster daemon chỉ chạy 1 node** (Dagster không cho 2 daemon cùng lúc), node kia dự phòng |
+| PostgreSQL (metadata, Dagster, DB của REST catalog) | 3 | 8 · 32 GB · 500 GB SSD | Patroni + etcd, tự chuyển primary; nên bật sao chép đồng bộ |
+| SeaTunnel Zeta | 3 | 16 · 64 GB · 200 GB SSD | Cụm Hazelcast; mất 1 node vẫn chạy, bảng lỗi được thử lại tự động. `SEATUNNEL_HEAP` ≈ 32g |
+| Object store S3 (MinIO phân tán, Ceph…) | 4 | 8 · 32 GB · 4 × 8 TB | Erasure coding EC:4 trên 16 ổ ≈ 96 TB dùng được, chịu mất 1 node |
+| StarRocks FE | 3 | 8 · 32 GB · 200 GB SSD | 1 leader + 2 follower |
+| StarRocks CN | 3 | 16 · 64 GB · 1 TB NVMe | NVMe làm cache dữ liệu Iceberg |
+| **Tổng** | **18 VM** | ≈ 208 vCPU · 768 GB RAM | Mạng 10 GbE; 25 GbE giữa SeaTunnel, S3 và StarRocks |
+
+Ghi chú:
+
+- Ứng dụng kết nối mỗi dịch vụ qua **một địa chỉ**: đặt `DATABASE_URL*`, `DAGSTER_PG_URL`,
+  `REDIS_URL`, `SEATUNNEL_API_URL`, `ICEBERG_REST_URI`, `S3_ENDPOINT`, `STARROCKS_URL`
+  trỏ tới VIP/HAProxy, không trỏ vào một máy. Ứng dụng chưa hỗ trợ Redis Sentinel: dùng
+  primary/replica + VIP (keepalived).
+- Hai node ứng dụng chạy cùng một bản mã (cùng git revision, cùng `.env`, cùng
+  `backend/keys/`). Chuyển Dagster daemon sang node dự phòng: dừng daemon ở node cũ
+  (nếu còn sống) rồi khởi động ở node mới. Lượt đang chạy khi node chết mất tiến trình
+  điều khiển; job SeaTunnel mồ côi bị bộ quét dừng, lượt lịch bị lỡ được chạy bù.
+- Dung lượng S3: bảng nạp toàn bộ hằng ngày giữ snapshot 7 ngày, nên cần dung lượng dùng
+  được ít nhất 2–3 lần kích thước lake.
+- Dùng chung hạ tầng sẵn có (StarRocks, S3, PostgreSQL HA) thì bỏ các dòng tương ứng;
+  tối thiểu còn 8 VM: 2 ứng dụng + 3 PostgreSQL + 3 SeaTunnel.
+- Nền tảng dùng StarRocks làm engine nội bộ (kiểm đếm trước khi công bố, mốc nạp tăng
+  dần, đối soát, SQL Workspace). Các engine khác (Trino, Spark, Flink…) đọc trực tiếp
+  bảng Iceberg qua REST catalog, nhưng không được ghi vào các bảng do nền tảng quản lý.
+
