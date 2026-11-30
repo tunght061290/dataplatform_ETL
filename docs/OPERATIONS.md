@@ -1,5 +1,9 @@
 # Vận hành
 
+Thao tác trên giao diện (kèm ảnh chụp từng bước) nằm trong
+[HUONG_DAN_SU_DUNG_ETL_HUB.docx](HUONG_DAN_SU_DUNG_ETL_HUB.docx). Tài liệu này dành cho
+người vận hành hệ thống.
+
 ## Hằng ngày
 
 - **Tổng quan** (trang chủ): pipeline/bảng lỗi ở lượt gần nhất, phân tích theo hệ thống nguồn.
@@ -16,7 +20,8 @@ Tin "chờ dữ liệu nguồn" không phải lỗi nền tảng: lượt lịch
 | Muốn | Làm |
 |---|---|
 | Chạy lại cả pipeline | Chi tiết pipeline → **Chạy ngay** |
-| Chạy lại vài bảng | Tab Bảng → chọn bảng → chạy bảng đã chọn |
+| Chạy lại một bảng | Tab Tổng quan → khung Bảng → nút ▶ ở dòng bảng đó |
+| Chạy lại các bảng lỗi của một lượt | Tab Lịch sử chạy → biểu tượng ↻ cạnh trạng thái "Thành công một phần" |
 | Lấy lại đúng một dải ngày/kỳ | **Nạp bù** → dải từ–đến. Đích bị xoá đúng dải đó (trong phạm vi bộ lọc `where` của bảng) rồi nạp lại |
 | Lấy lại nhiều kỳ | Chiến dịch nạp bù: các phần chạy tuần tự, tạm dừng khi lỗi, nhường giờ `BATCH_BACKFILL_QUIET_WINDOW` |
 | Nạp lại toàn bộ bảng | Chỉ khi chắc chắn nguồn còn đủ lịch sử. Bảng nguồn chỉ giữ N ngày thì nạp lại toàn bộ sẽ **mất** lịch sử cũ trong lake |
@@ -72,14 +77,15 @@ do hệ thống object store và REST catalog đảm nhiệm.
 | Cắt tháng cũ còn ngày cuối tháng (`LAKE_MONTH_END_RETENTION`) | 13:00 ngày 5 | Bật (không làm gì khi biến trống) |
 | Sao lưu metadata | 01:40 | Bật |
 | Quét danh mục nguồn | `CATALOG_SCHEDULE_CRON` | Theo `CATALOG_SCHEDULE_ENABLED` |
-| Dọn PostgreSQL: `query_profiles`, `audit_logs` (Chủ nhật), `notifications`, `pipeline_runs`, `query_history`, API key hết hạn | 03:30–05:15 | **Tắt** |
+| Dọn PostgreSQL: `query_profiles`, `audit_logs` (Chủ nhật), `notifications`, `pipeline_runs`, `query_history`, API key hết hạn | 03:30–05:15 | Bật |
 
 Job dọn lake chỉ đụng các bảng do pipeline của chính nền tảng này ghi. Bảng do hệ
 thống khác ghi vào cùng catalog không bị động tới.
 
-Các job dọn PostgreSQL tắt sẵn để không xoá nhật ký kiểm toán ngoài ý muốn. Bật trong
-Dagster UI (Automation → Schedules) nếu cần. Thời gian giữ: `RETENTION_PROFILE=dev`
-→ audit 30 ngày, query profile 7 ngày; `prod` → audit 365 ngày, query profile 30 ngày.
+Các job dọn PostgreSQL chạy tự động theo lịch (tạm tắt hoặc bật lại trong
+Dagster UI → Automation → Schedules nếu cần). Thời gian giữ: `RETENTION_PROFILE=dev`
+→ audit 30 ngày, query profile 7 ngày; `prod` (mặc định khi `ENVIRONMENT=production`)
+→ audit 365 ngày, query profile 30 ngày.
 Thông báo giữ 365 ngày, lượt chạy và lịch sử truy vấn 90 ngày.
 
 ## Nâng cấp
@@ -114,6 +120,10 @@ Endpoint `/ready` của API trả trạng thái từng phụ thuộc (dùng cho 
 | "Readiness timeout" | Cờ nguồn chưa về trong thời gian chờ. Lượt lịch kế tiếp tự lấy bù |
 | Nhóm Telegram không nhận tin | Nhóm chưa bấm Kiểm tra sau khi lưu, hoặc tuyến chưa bật cho nhóm đó |
 | UI báo lưu xong nhưng tải lại thấy giá trị cũ | Bộ nhớ đệm cài đặt có phiên bản trong Redis. Kiểm tra Redis còn sống |
+| Test kết nối báo "Thao tác thất bại do lỗi hệ thống (mã lỗi: xxxxxxxx)" | Lỗi gốc nằm trong log API: `docker compose --env-file .env logs app-api \| grep xxxxxxxx`. Với Oracle thường là `ORA-01017` (sai tài khoản/mật khẩu) hoặc `ORA-12514` (sai service name) |
+| Mọi nguồn PostgreSQL lỗi "Protocol error. Session setup failed" | Node SeaTunnel chạy image gốc còn driver openGauss. Dùng image build từ `seatunnel/Dockerfile` (DEPLOY.md mục 5) |
+| `COUNT(*)` trong SQL Workspace chưa đổi sau lượt chạy | StarRocks giữ metadata Iceberg 10–60 giây. Nếu kéo dài, kiểm tra tài khoản StarRocks có quyền `REFRESH` (DEPLOY.md mục 4) |
+| Giờ của cột thời gian lệch 7 tiếng | Cột PostgreSQL `timestamptz` được lưu theo UTC ở lake; ranh giới lát/cửa sổ ngày cũng tính theo UTC |
 
 ## Giới hạn đã biết
 
@@ -126,4 +136,8 @@ Endpoint `/ready` của API trả trạng thái từng phụ thuộc (dùng cho 
   cột decimal, khiến phép lọc `=` trả 0 dòng.
 - Một cụm SeaTunnel có thể dùng chung giữa nhiều nền tảng. Mỗi lượt chạy chỉ dừng job
   mang tên của chính pipeline đó (`dp_pipeline_<8 ký tự đầu id>_…`).
-- Lịch dọn PostgreSQL tắt sẵn (xem Bảo trì tự động).
+- Test kết nối Oracle chưa diễn giải `ORA-01017` / `ORA-12514`: giao diện chỉ báo
+  "lỗi hệ thống" kèm mã lỗi (xem bảng Lỗi thường gặp).
+- Chưa có máy SQL Server trong lab: nạp SQL Server chưa được chạy thử thực tế. Cột
+  `datetimeoffset` có thể cần xử lý như `timestamptz` của PostgreSQL.
+- Nguồn tệp và REST API chỉ nạp toàn bộ. Bản này không có đồng bộ thời gian thực (CDC).

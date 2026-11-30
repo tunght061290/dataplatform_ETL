@@ -35,6 +35,22 @@ def _test_db_conninfo() -> dict:
         "password": u.password or "root_password",
     }
 
+@pytest.fixture
+def allow_internal_test_db(monkeypatch):
+    """The test database lives on the compose network (a private address).
+    The SSRF guard rightly blocks it unless allowed; these tests exercise the
+    driver, not the guard, so they opt in explicitly."""
+    monkeypatch.setattr(settings, "ALLOW_INTERNAL_DB_TEST", True)
+    # A successful test fires a catalog crawl at the real Dagster, which then
+    # fails on a connection that exists only in the test database.
+    from app.services.catalog_service import CatalogService
+
+    async def _no_crawl(self, *args, **kwargs):
+        return None
+
+    monkeypatch.setattr(CatalogService, "trigger_refresh_if_stale", _no_crawl)
+
+
 async def _login(client: AsyncClient, username: str, password: str) -> str:
     res = await client.post(
         "/api/v1/auth/login", json={"username": username, "password": password}
@@ -140,19 +156,40 @@ async def test_invalid_db_type_422(client: AsyncClient, admin_user: User):
 
 
 @pytest.mark.asyncio
-async def test_create_singlestore_accepted(client: AsyncClient, admin_user: User):
-    """[2026-06-10] SingleStore = MySQL wire-compat. Schema phải accept; row
-    persist với db_type='singlestore'; codegen JDBC dùng mysql driver."""
+@pytest.mark.parametrize("db_type", ["singlestore", "starrocks", "s3", "mongodb"])
+async def test_create_unsupported_source_type_rejected(
+    client: AsyncClient, admin_user: User, db_type: str
+):
+    """Only types with a crawler/declared schema and a SeaTunnel generator may
+    be created; the UI no longer offers the others either."""
     token = await _admin_token(client)
     res = await client.post(
         "/api/v1/connections",
         headers={"Authorization": f"Bearer {token}"},
-        json=_mk_payload(name="s2_test", db_type="singlestore", port=3306),
+        json=_mk_payload(name=f"x_{db_type}", db_type=db_type, port=3306),
+    )
+    assert res.status_code == 422, res.text
+    assert "chưa hỗ trợ tạo" in res.text
+
+
+@pytest.mark.asyncio
+async def test_create_keeps_custom_sink_table_prefix(client: AsyncClient, admin_user: User):
+    """The prefix typed on create used to be dropped (the ORM default
+    replaced it with the slug)."""
+    token = await _admin_token(client)
+    res = await client.post(
+        "/api/v1/connections",
+        headers={"Authorization": f"Bearer {token}"},
+        json=_mk_payload(name="billing_prod", sink_table_prefix="billing"),
     )
     assert res.status_code == 201, res.text
-    assert res.json()["db_type"] == "singlestore"
+    body = res.json()
+    assert body["slug"] == "billing_prod"
+    assert body["sink_table_prefix"] == "billing"
 
-    # JDBC codegen smoke-check
+
+def test_singlestore_jdbc_codegen_still_available():
+    """Existing SingleStore connections keep generating JDBC config."""
     from app.services.codegen._jdbc import jdbc_driver, jdbc_url
     assert jdbc_driver("singlestore") == "com.mysql.cj.jdbc.Driver"
     assert jdbc_url("singlestore", "s2.host", 3306, "memsql") == "jdbc:mysql://s2.host:3306/memsql"
@@ -297,7 +334,9 @@ async def test_rbac_da_forbidden(client: AsyncClient, admin_user: User, da_user:
 
 # ─── Test connection (real driver) ───────────────────────────────────────
 @pytest.mark.asyncio
-async def test_test_connection_inline_postgres_ok(client: AsyncClient, admin_user: User):
+async def test_test_connection_inline_postgres_ok(
+    client: AsyncClient, admin_user: User, allow_internal_test_db
+):
     """Test thật tới container postgres (đang chạy ở host 'postgres' trong test env)."""
     token = await _admin_token(client)
     payload = {
@@ -321,7 +360,7 @@ async def test_test_connection_inline_postgres_ok(client: AsyncClient, admin_use
 
 @pytest.mark.asyncio
 async def test_test_connection_inline_wrong_password(
-    client: AsyncClient, admin_user: User
+    client: AsyncClient, admin_user: User, allow_internal_test_db
 ):
     token = await _admin_token(client)
     res = await client.post(
@@ -366,7 +405,7 @@ async def test_test_connection_unsupported_driver(client: AsyncClient, admin_use
 
 @pytest.mark.asyncio
 async def test_test_connection_by_id_persists_status(
-    client: AsyncClient, admin_user: User
+    client: AsyncClient, admin_user: User, allow_internal_test_db
 ):
     token = await _admin_token(client)
     headers = {"Authorization": f"Bearer {token}"}

@@ -67,3 +67,18 @@ async def test_one_character_query_is_not_searched(client: AsyncClient, admin_us
     )
     assert res.status_code == 200
     assert res.json()["pipelines"] == []
+
+
+@pytest.mark.asyncio
+async def test_connection_found_by_host_database_and_type(db_session: AsyncSession):
+    from app.models.connection import Connection
+
+    db_session.add(Connection(
+        name="Kho billing", slug="kho_billing", db_type="oracle", host="10.9.8.7",
+        port=1521, database_name="BILLPDB", username="r", roles=["source"],
+    ))
+    await db_session.commit()
+    svc = GlobalSearchService(db=db_session)
+    for q in ("10.9.8", "billpdb", "oracle", "kho_bill"):
+        out = await svc.search(q)
+        assert [c.name for c in out.connections] == ["Kho billing"], q

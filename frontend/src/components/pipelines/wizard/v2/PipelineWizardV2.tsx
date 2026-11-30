@@ -389,7 +389,10 @@ export default function PipelineWizardV2({
   // [C1-C6 2026-05-18] Use connection slug as the technical prefix for
   // sink table names. Empty fallback before sourceConn hydrates — the
   // submit path re-computes after sourcesQ resolves.
-  const sourceSlug = sourceConn?.slug ?? '';
+  // The connection's target-table prefix wins, as on the backend
+  // (effective_sink_table_prefix); the slug is only its fallback. Using the
+  // slug ignored a prefix the operator set on the connection.
+  const sourceSlug = sourceConn?.sink_table_prefix || sourceConn?.slug || '';
   const sinkConn = sinksQ.data?.items.find((c) => c.id === sinkId);
   // [2026-05-26] Reverted to source-slug prefix. Multiple sources can land
   // in the same `raw` namespace; using sinkSlug ("lake") for ALL sources

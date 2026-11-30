@@ -21,12 +21,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NotificationsTab } from './NotificationsTab';
-import { ApiKeysTab } from './ApiKeysTab';
 import JobsManagementTab from './JobsManagementTab';
 import AdminUsersPage from '@/pages/admin/AdminUsersPage';
 import SystemSettingsPage from '@/pages/admin/SystemSettingsPage';
 import AuditTab from '@/pages/settings/AuditTab';
-import OrganizationsPage from '@/pages/admin/OrganizationsPage';
 import RoleAccessTab from '@/pages/settings/RoleAccessTab';
 import DroppedTablesPage from '@/pages/admin/DroppedTablesPage';
 import { hasRole } from '@/lib/roles';
@@ -50,7 +48,6 @@ function useSettingsGroups(): NavGroup[] {
       items: [
         { key: 'profile', label: t('settings.nav.profile') },
         { key: 'notifications', label: t('settings.nav.notifications') },
-        { key: 'api-keys', label: t('settings.nav.apiKeys') },
       ],
     },
     {
@@ -58,8 +55,6 @@ function useSettingsGroups(): NavGroup[] {
       items: [
         { key: 'users', label: t('settings.nav.users'), adminOnly: true },
         { key: 'role-access', label: t('settings.nav.roleAccess', 'Vai trò & truy cập'), adminOnly: true },
-        // Organization tree (HO/REGION/BRANCH/DEPT) that users belong to.
-        { key: 'organizations', label: t('settings.nav.organizations', 'Tổ chức'), adminOnly: true },
         // 2026-06-12 — Audit gồm 2 sub-tab: nhật ký hệ thống + truy cập dữ liệu
         // (gộp /admin/access-history vào — cùng theme forensic).
         { key: 'audit', label: t('settings.nav.audit'), adminOnly: true },
@@ -188,10 +183,8 @@ export default function SettingsPage() {
       <main className="flex-1 min-w-0">
         {active === 'profile' && <ProfileSection />}
         {active === 'notifications' && <NotificationsTab />}
-        {active === 'api-keys' && <ApiKeysTab />}
         {active === 'users' && isAdmin && <AdminUsersPage />}
         {active === 'role-access' && isAdmin && <RoleAccessTab />}
-        {active === 'organizations' && isAdmin && <OrganizationsPage />}
         {active === 'audit' && isAdmin && <AuditTab />}
         {active === 'system' && isAdmin && <SystemSettingsPage />}
         {active === 'jobs' && isAdmin && <JobsManagementTab />}

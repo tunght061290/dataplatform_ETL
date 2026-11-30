@@ -1,299 +1,307 @@
-// [081 / 2026-06-10] Type-specific config fields cho db_type=file/rest_api.
-// Tách khỏi ConnectionFormDialog để không phình file gốc.
-// Form state shape khớp `extra` JSONB ở BE — xem app/schemas/connection.py.
-import { useTranslation } from 'react-i18next';
-import type { UseFormReturn } from 'react-hook-form';
+// Trường cấu hình riêng cho nguồn không phải RDBMS: tệp, REST API, thư mục
+// snapshot qua SSH. Giá trị nằm trong `extra` (JSONB ở BE — xem
+// app/schemas/connection.py FileExtra / RestApiExtra / SnapshotFolderExtra).
+import type { ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { CopyButton } from '@/components/ui/copy-button';
+import { cn } from '@/lib/utils';
 
-type AnyForm = UseFormReturn<Record<string, unknown>>;
+type Extra = Record<string, unknown>;
 
-interface Props {
-  // useForm trả về typed FormData ở caller, nhưng ta cast `any` tại biên giới
-  // vì shape phụ thuộc db_type — kiểm RT thay vì compile-time union.
-  form: AnyForm;
-  dbType: string;
+export interface ExtraFieldProps {
+  extra: Extra;
+  setExtra: (patch: Extra) => void;
+  errors: Record<string, string | undefined>;
 }
 
-export function ConnectionExtraFields({ form, dbType }: Props) {
-  const { t } = useTranslation();
-  const extra = (form.watch('extra') ?? {}) as Record<string, unknown>;
+/** Nhóm nút chọn một — rõ ràng hơn dropdown khi chỉ có 2–4 lựa chọn. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={ariaLabel} className="inline-flex flex-wrap rounded-md border bg-muted/40 p-0.5">
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              'min-h-8 rounded px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              active ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
-  const setExtra = (patch: Record<string, unknown>) => {
-    form.setValue('extra', { ...extra, ...patch }, { shouldValidate: true });
-  };
+export function Field({
+  label,
+  required,
+  hint,
+  error,
+  className,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: ReactNode;
+  error?: string;
+  className?: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn('space-y-1.5', className)}>
+      <Label htmlFor={htmlFor} className="text-sm font-medium">
+        {label}
+        {required ? <span className="ml-0.5 text-destructive" aria-hidden>*</span> : (
+          <span className="ml-1.5 text-xs font-normal text-muted-foreground">(tùy chọn)</span>
+        )}
+      </Label>
+      {children}
+      {error ? (
+        <p role="alert" className="text-xs font-medium text-destructive">{error}</p>
+      ) : hint ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
 
-  if (dbType === 'file') {
-    return (
-      <div className="space-y-3 rounded-md border border-fuchsia-300/30 bg-fuchsia-50/30 dark:bg-fuchsia-950/10 p-3">
-        <p className="text-[11px] font-medium text-fuchsia-700 dark:text-fuchsia-300 uppercase tracking-wide">
-          {t('connections.extra.fileTitle', 'Cấu hình file')}
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <Label className="text-xs">
-              {t('connections.extra.storage', 'Lưu trữ')}
-            </Label>
-            <Select
-              value={(extra.storage as string) || 'local'}
-              onValueChange={(v) => setExtra({ storage: v })}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="local">Local (trong container)</SelectItem>
-                <SelectItem value="s3">S3 / MinIO</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label className="text-xs">
-              {t('connections.extra.format', 'Định dạng')}
-            </Label>
-            <Select
-              value={(extra.format as string) || 'csv'}
-              onValueChange={(v) => setExtra({ format: v })}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="csv">CSV</SelectItem>
-                <SelectItem value="json">JSON</SelectItem>
-                <SelectItem value="parquet">Parquet</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label className="text-xs">
-              {t('connections.extra.encoding', 'Encoding')}
-            </Label>
-            <Input
-              value={(extra.encoding as string) || 'utf-8'}
-              onChange={(e) => setExtra({ encoding: e.target.value })}
-            />
-          </div>
-        </div>
-        <div>
-          <Label className="text-xs">
-            {t('connections.extra.path', 'Đường dẫn')}
-          </Label>
-          <Input
-            value={(extra.path as string) || ''}
-            onChange={(e) => setExtra({ path: e.target.value })}
-            placeholder={
-              extra.storage === 's3'
-                ? 's3://landing/customers.csv'
-                : '/data/ingest/customers.csv'
-            }
+const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
+
+export function FileFields({ extra, setExtra, errors }: ExtraFieldProps) {
+  const storage = str(extra.storage, 'local') as 'local' | 's3';
+  const format = str(extra.format, 'csv') as 'csv' | 'json' | 'parquet';
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Nơi lưu tệp" required>
+          <Segmented
+            ariaLabel="Nơi lưu tệp"
+            value={storage}
+            onChange={(v) => setExtra({ storage: v })}
+            options={[
+              { value: 'local', label: 'Máy chủ SeaTunnel' },
+              { value: 's3', label: 'MinIO / S3' },
+            ]}
           />
-          <p className="text-[11px] text-muted-foreground mt-1">
-            {extra.storage === 's3'
-              ? t('connections.extra.pathHintS3', 'Bucket + key. S3 credentials dùng từ cấu hình MinIO platform.')
-              : t('connections.extra.pathHintLocal', 'Đường dẫn TUYỆT ĐỐI trong container dp_api (mount volume hoặc copy vào trước).')}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            {t('connections.extra.pathFolderHint', 'Trỏ tới 1 file, hoặc tới thư mục (kết thúc /) để nạp tất cả file cùng định dạng trong đó.')}
-          </p>
-        </div>
-        {extra.format === 'csv' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <Label className="text-xs">
-                {t('connections.extra.delimiter', 'Delimiter')}
-              </Label>
-              <Input
-                value={(extra.delimiter as string) || ','}
-                onChange={(e) => setExtra({ delimiter: e.target.value })}
-                maxLength={4}
-              />
-            </div>
-            <div>
-              <Label className="text-xs">
-                {t('connections.extra.quoteChar', 'Quote char')}
-              </Label>
-              <Input
-                value={(extra.quote_char as string) || '"'}
-                onChange={(e) => setExtra({ quote_char: e.target.value })}
-                maxLength={2}
-              />
-            </div>
-            <div className="flex items-end pb-1">
-              <label className="flex items-center gap-2 text-xs">
-                <Switch
-                  checked={(extra.has_header as boolean) ?? true}
-                  onCheckedChange={(v) => setExtra({ has_header: v })}
-                />
-                {t('connections.extra.hasHeader', 'Có dòng header')}
-              </label>
-            </div>
-          </div>
-        )}
-        {extra.format === 'json' && (
-          <div>
-            <Label className="text-xs">
-              {t('connections.extra.jsonRoot', 'JSON root path (JSONPath)')}
-            </Label>
-            <Input
-              value={(extra.json_root_path as string) || ''}
-              onChange={(e) => setExtra({ json_root_path: e.target.value })}
-              placeholder="$.data.items"
-            />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {t('connections.extra.jsonRootHint', 'Để trống nếu response là array gốc.')}
-            </p>
-          </div>
-        )}
+        </Field>
+        <Field label="Định dạng" required>
+          <Segmented
+            ariaLabel="Định dạng tệp"
+            value={format}
+            onChange={(v) => setExtra({ format: v })}
+            options={[
+              { value: 'csv', label: 'CSV' },
+              { value: 'json', label: 'JSON' },
+              { value: 'parquet', label: 'Parquet' },
+            ]}
+          />
+        </Field>
       </div>
-    );
-  }
-
-  if (dbType === 'rest_api') {
-    return (
-      <div className="space-y-3 rounded-md border border-purple-300/30 bg-purple-50/30 dark:bg-purple-950/10 p-3">
-        <p className="text-[11px] font-medium text-purple-700 dark:text-purple-300 uppercase tracking-wide">
-          {t('connections.extra.restTitle', 'Cấu hình REST API')}
-        </p>
-        <div>
-          <Label className="text-xs">
-            {t('connections.extra.baseUrl', 'Base URL')}
-          </Label>
-          <Input
-            value={(extra.base_url as string) || ''}
-            onChange={(e) => setExtra({ base_url: e.target.value })}
-            placeholder="https://api.example.com/v1/orders"
-          />
+      <Field
+        label="Đường dẫn"
+        required
+        htmlFor="extra-path"
+        error={errors.path}
+        hint={
+          storage === 's3'
+            ? 'Dạng s3://bucket/đường/dẫn/tệp.csv. Dùng thông tin truy cập MinIO của nền tảng. Kết thúc bằng / để nạp cả thư mục.'
+            : 'Đường dẫn tuyệt đối trên máy chạy SeaTunnel (không phải máy của bạn). Kết thúc bằng / để nạp mọi tệp cùng định dạng trong thư mục.'
+        }
+      >
+        <Input
+          id="extra-path"
+          className="font-mono"
+          value={str(extra.path)}
+          onChange={(e) => setExtra({ path: e.target.value })}
+          placeholder={storage === 's3' ? 's3://landing/khach_hang.csv' : '/data/ingest/khach_hang.csv'}
+          aria-invalid={!!errors.path}
+        />
+      </Field>
+      {format === 'csv' && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Ký tự phân tách" required>
+            <Input
+              className="font-mono"
+              value={str(extra.delimiter, ',')}
+              onChange={(e) => setExtra({ delimiter: e.target.value })}
+              maxLength={4}
+            />
+          </Field>
+          <Field label="Ký tự bao chuỗi" required>
+            <Input
+              className="font-mono"
+              value={str(extra.quote_char, '"')}
+              onChange={(e) => setExtra({ quote_char: e.target.value })}
+              maxLength={2}
+            />
+          </Field>
+          <Field label="Mã hóa ký tự" required>
+            <Input value={str(extra.encoding, 'utf-8')} onChange={(e) => setExtra({ encoding: e.target.value })} />
+          </Field>
+          <label className="flex items-center gap-2 text-sm sm:col-span-3">
+            <Switch
+              checked={(extra.has_header as boolean) ?? true}
+              onCheckedChange={(v) => setExtra({ has_header: v })}
+            />
+            Dòng đầu tiên là tên cột
+          </label>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <Label className="text-xs">
-              {t('connections.extra.authKind', 'Loại auth')}
-            </Label>
-            <Select
-              value={(extra.auth_kind as string) || 'none'}
-              onValueChange={(v) => setExtra({ auth_kind: v })}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Không xác thực</SelectItem>
-                <SelectItem value="bearer">Bearer token</SelectItem>
-                <SelectItem value="basic">Basic (user:pass)</SelectItem>
-                <SelectItem value="api_key">API Key (header)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {extra.auth_kind === 'api_key' && (
-            <div>
-              <Label className="text-xs">
-                {t('connections.extra.apiKeyHeader', 'Header name')}
-              </Label>
-              <Input
-                value={(extra.api_key_header as string) || 'X-API-Key'}
-                onChange={(e) => setExtra({ api_key_header: e.target.value })}
-              />
-            </div>
-          )}
-        </div>
-        {!!extra.auth_kind && extra.auth_kind !== 'none' && (
-          <p className="text-[11px] text-muted-foreground">
-            {extra.auth_kind === 'basic'
-              ? t('connections.extra.basicHint', 'Trường "password" dưới điền dạng user:pass.')
-              : t('connections.extra.tokenHint', 'Trường "password" dưới = token / API key.')}
-          </p>
-        )}
-        <div>
-          <Label className="text-xs">
-            {t('connections.extra.responsePath', 'Response path (JSONPath)')}
-          </Label>
+      )}
+      {format === 'json' && (
+        <Field label="Đường dẫn tới mảng bản ghi (JSONPath)" hint="Để trống nếu tệp là một mảng JSON ở gốc.">
           <Input
-            value={(extra.response_path as string) || ''}
-            onChange={(e) => setExtra({ response_path: e.target.value })}
+            className="font-mono"
+            value={str(extra.json_root_path)}
+            onChange={(e) => setExtra({ json_root_path: e.target.value })}
             placeholder="$.data.items"
           />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <Label className="text-xs">
-              {t('connections.extra.pagination', 'Phân trang')}
-            </Label>
-            <Select
-              value={(extra.pagination_kind as string) || 'none'}
-              onValueChange={(v) => setExtra({ pagination_kind: v })}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Không phân trang</SelectItem>
-                <SelectItem value="page">Theo trang (?page=N&size=L)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-end pb-1">
-            <label className="flex items-center gap-2 text-xs">
-              <Switch
-                checked={(extra.verify_ssl as boolean) ?? true}
-                onCheckedChange={(v) => setExtra({ verify_ssl: v })}
-              />
-              {t('connections.extra.verifySsl', 'Verify SSL cert')}
-            </label>
-          </div>
-        </div>
+        </Field>
+      )}
+    </div>
+  );
+}
 
-        {/* [081 P2] Cấu hình phân trang theo trang — total_pages bắt buộc ≥1
-            (SeaTunnel không loop-until-empty an toàn). */}
-        {extra.pagination_kind === 'page' && (
-          <div className="space-y-3 rounded-md border border-purple-300/40 bg-purple-50/40 dark:bg-purple-950/10 p-3">
-            <p className="text-[11px] text-amber-700">
-              {t('connections.extra.paginationNote', 'Phải biết trước tổng số trang — hệ thống gọi page=1..N rồi dừng. Không hỗ trợ "đọc tới khi hết" (tránh chạy loạn).')}
-            </p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-              <div>
-                <Label className="text-xs">{t('connections.extra.totalPages', 'Tổng số trang')}</Label>
-                <NumericInput
-                  integer
-                  min={1}
-                  emptyValue={1}
-                  value={(extra.total_pages as number) ?? 1}
-                  onValueChange={(v) => setExtra({ total_pages: v ?? 1 })}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">{t('connections.extra.pageSize', 'Số dòng/trang')}</Label>
-                <NumericInput
-                  integer
-                  min={1}
-                  emptyValue={100}
-                  value={(extra.page_size as number) ?? 100}
-                  onValueChange={(v) => setExtra({ page_size: v ?? 100 })}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">{t('connections.extra.pageParam', 'Param trang')}</Label>
-                <Input
-                  value={(extra.page_param as string) ?? 'page'}
-                  onChange={(e) => setExtra({ page_param: e.target.value })}
-                  placeholder="page"
-                />
-              </div>
-              <div>
-                <Label className="text-xs">{t('connections.extra.pageSizeParam', 'Param size')}</Label>
-                <Input
-                  value={(extra.page_size_param as string) ?? 'size'}
-                  onChange={(e) => setExtra({ page_size_param: e.target.value })}
-                  placeholder="size"
-                />
-              </div>
-            </div>
+export function RestEndpointFields({ extra, setExtra, errors }: ExtraFieldProps) {
+  const paging = str(extra.pagination_kind, 'none') as 'none' | 'page';
+  return (
+    <div className="space-y-4">
+      <Field label="URL endpoint (GET)" required htmlFor="extra-url" error={errors.base_url}
+        hint="Hệ thống gọi đúng URL này bằng phương thức GET và đọc phản hồi JSON.">
+        <Input
+          id="extra-url"
+          className="font-mono"
+          value={str(extra.base_url)}
+          onChange={(e) => setExtra({ base_url: e.target.value })}
+          placeholder="https://api.example.com/v1/orders"
+          aria-invalid={!!errors.base_url}
+        />
+      </Field>
+      <Field label="Đường dẫn tới mảng bản ghi (JSONPath)" hint="Để trống nếu phản hồi là một mảng JSON ở gốc.">
+        <Input
+          className="font-mono"
+          value={str(extra.response_path)}
+          onChange={(e) => setExtra({ response_path: e.target.value })}
+          placeholder="$.data.items"
+        />
+      </Field>
+      <Field label="Phân trang" required>
+        <Segmented
+          ariaLabel="Phân trang"
+          value={paging}
+          onChange={(v) => setExtra({ pagination_kind: v, total_pages: v === 'page' ? Math.max(1, Number(extra.total_pages) || 1) : 0 })}
+          options={[
+            { value: 'none', label: 'Không phân trang' },
+            { value: 'page', label: 'Theo số trang' },
+          ]}
+        />
+      </Field>
+      {paging === 'page' && (
+        <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+          <p className="text-xs text-muted-foreground">
+            Hệ thống gọi <code className="font-mono">?{str(extra.page_param, 'page')}=1…N&amp;{str(extra.page_size_param, 'size')}={String(extra.page_size ?? 100)}</code> rồi dừng — cần biết trước tổng số trang.
+          </p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Field label="Tổng số trang" required>
+              <NumericInput integer min={1} emptyValue={1} value={(extra.total_pages as number) || 1}
+                onValueChange={(v) => setExtra({ total_pages: v ?? 1 })} />
+            </Field>
+            <Field label="Số dòng mỗi trang" required>
+              <NumericInput integer min={1} emptyValue={100} value={(extra.page_size as number) ?? 100}
+                onValueChange={(v) => setExtra({ page_size: v ?? 100 })} />
+            </Field>
+            <Field label="Tham số trang" required>
+              <Input className="font-mono" value={str(extra.page_param, 'page')} onChange={(e) => setExtra({ page_param: e.target.value })} />
+            </Field>
+            <Field label="Tham số cỡ trang" required>
+              <Input className="font-mono" value={str(extra.page_size_param, 'size')} onChange={(e) => setExtra({ page_size_param: e.target.value })} />
+            </Field>
           </div>
-        )}
-      </div>
-    );
+        </div>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <Switch checked={(extra.verify_ssl as boolean) ?? true} onCheckedChange={(v) => setExtra({ verify_ssl: v })} />
+        Xác minh chứng chỉ HTTPS
+      </label>
+    </div>
+  );
+}
+
+export const REST_AUTH_OPTIONS = [
+  { value: 'none', label: 'Không' },
+  { value: 'bearer', label: 'Bearer token' },
+  { value: 'api_key', label: 'API key' },
+  { value: 'basic', label: 'Basic' },
+] as const;
+
+export function restSecretLabel(authKind: string): { label: string; placeholder: string; hint: string } {
+  if (authKind === 'basic') {
+    return { label: 'Tài khoản và mật khẩu', placeholder: 'user:matkhau', hint: 'Nhập theo dạng user:matkhau.' };
   }
+  if (authKind === 'api_key') {
+    return { label: 'API key', placeholder: 'Dán API key', hint: 'Gửi trong header bên trên ở mỗi lần gọi.' };
+  }
+  return { label: 'Bearer token', placeholder: 'Dán token', hint: 'Gửi dạng Authorization: Bearer <token>.' };
+}
 
-  return null;
+export function SnapshotFields({ extra, setExtra, errors }: ExtraFieldProps) {
+  const cmd = 'ssh-keyscan -t ed25519 <máy chủ> | ssh-keygen -lf -';
+  return (
+    <div className="space-y-4">
+      <Field label="Thư mục gốc chứa snapshot" required htmlFor="extra-base" error={errors.remote_base_path}
+        hint="Thư mục chứa các folder snapshot theo thời điểm (vd F:\FTP\HRM\20261128_2300).">
+        <Input
+          id="extra-base"
+          className="font-mono"
+          value={str(extra.remote_base_path)}
+          onChange={(e) => setExtra({ remote_base_path: e.target.value })}
+          placeholder={'F:\\FTP\\HRM'}
+          aria-invalid={!!errors.remote_base_path}
+        />
+      </Field>
+      <Field
+        label="SSH fingerprint"
+        required
+        htmlFor="extra-fp"
+        error={errors.ssh_fingerprint}
+        hint={
+          <span className="inline-flex flex-wrap items-center gap-1">
+            Lấy bằng lệnh <code className="rounded bg-muted px-1 font-mono">{cmd}</code>
+            <CopyButton value={cmd} label="Sao chép lệnh" />
+          </span>
+        }
+      >
+        <Input
+          id="extra-fp"
+          className="font-mono"
+          value={str(extra.ssh_fingerprint)}
+          onChange={(e) => setExtra({ ssh_fingerprint: e.target.value.trim() })}
+          placeholder="SHA256:AbC123…"
+          aria-invalid={!!errors.ssh_fingerprint}
+        />
+      </Field>
+    </div>
+  );
 }

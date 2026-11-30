@@ -29,10 +29,13 @@ paramiko>=3.5,<4
 pymssql==2.3.*
 
 # ─── ORCHESTRATION ──────────────────────────────────────────────────────────
-dagster==1.8.*
-dagster-webserver==1.8.*
-dagster-postgres==0.24.*
-dagster-graphql==1.8.*
+dagster==1.13.31
+dagster-webserver==1.13.31
+dagster-postgres==0.29.31
+dagster-graphql==1.13.31
+# Used directly (cron previews, readiness windows); Dagster 1.13 no longer
+# pulls it in transitively as 1.8 did.
+croniter==7.0.0
 
 # ─── SECURITY ───────────────────────────────────────────────────────────────
 python-jose[cryptography]==3.3.*

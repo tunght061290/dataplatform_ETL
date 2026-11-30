@@ -514,7 +514,7 @@ class NotificationService:
                 resp = await client.post(url, json={
                     "chat_id": sub.telegram_chat_id,
                     "text": (
-                        f"🔐 Mã xác minh Data Platform: *{code}*\n"
+                        f"🔐 Mã xác minh ETL Hub: *{code}*\n"
                         f"Hết hạn sau 5 phút."
                     ),
                     "parse_mode": "Markdown",

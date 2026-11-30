@@ -43,7 +43,7 @@ class SectionUpdate(BaseModel):
 
 # ── Branding (public) ──────────────────────────────────────────────────────
 class PublicBranding(BaseModel):
-    app_name: str = "Data Platform"
+    app_name: str = "ETL Hub"
     logo_url: Optional[str] = None
     favicon_url: Optional[str] = None
     primary_color: str = "#0ea5e9"

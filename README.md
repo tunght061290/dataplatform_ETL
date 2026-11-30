@@ -51,8 +51,17 @@ docker compose --env-file .env up -d
 Mở `http://<host>:<HTTP_PORT>`, đăng nhập `admin` bằng mật khẩu trong
 `ADMIN_INITIAL_PASSWORD` (hoặc tệp `backend/keys/initial_admin_password`), đổi mật khẩu.
 
-Chi tiết: [docs/DEPLOY.md](docs/DEPLOY.md) · [docs/CONFIG.md](docs/CONFIG.md) ·
-[docs/OPERATIONS.md](docs/OPERATIONS.md) · bản tin Telegram: [deploy/digest/README.md](deploy/digest/README.md)
+## Tài liệu
+
+| Tài liệu | Dành cho |
+|---|---|
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Cài đặt: máy chủ, đường mạng, StarRocks, SeaTunnel, stack ứng dụng |
+| [docs/CONFIG.md](docs/CONFIG.md) | Ý nghĩa từng biến trong `.env` |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Vận hành: chạy lại, nạp bù, sao lưu, nâng cấp, lỗi thường gặp |
+| [docs/HUONG_DAN_SU_DUNG_ETL_HUB.docx](docs/HUONG_DAN_SU_DUNG_ETL_HUB.docx) | Hướng dẫn sử dụng giao diện, có ảnh chụp từng bước |
+| [docs/GIOITHIEU_ETL_HUB.pptx](docs/GIOITHIEU_ETL_HUB.pptx) | Slide giới thiệu nền tảng và kiến trúc |
+| [docs/KICH_BAN_DEMO.md](docs/KICH_BAN_DEMO.md) | Kịch bản demo/kiểm thử theo loại nguồn, kèm kết quả mong đợi |
+| [deploy/digest/README.md](deploy/digest/README.md) | Bản tin Telegram hằng ngày |
 
 ## Cấu trúc
 

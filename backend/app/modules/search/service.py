@@ -7,10 +7,8 @@ so the API contract does not change.
 """
 from __future__ import annotations
 
-import asyncio
-
 import structlog
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.connection import Connection
@@ -36,12 +34,13 @@ class GlobalSearchService:
                 assets=[], pipelines=[], connections=[], transforms=[],
                 saved_queries=[], columns=[], users=[],
             )
-        pipelines, connections, saved_queries = await asyncio.gather(
-            self._search_pipelines(q, limit_per_category),
-            self._search_connections(q, limit_per_category),
-            self._search_saved_queries(q, limit_per_category),
-            return_exceptions=True,
-        )
+        # Sequential on purpose: the three queries share one AsyncSession,
+        # which does not allow concurrent operations. Under asyncio.gather the
+        # first search of every request lost two categories to "concurrent
+        # operations are not permitted", swallowed by the fail-soft handling.
+        pipelines = await self._soft(self._search_pipelines(q, limit_per_category))
+        connections = await self._soft(self._search_connections(q, limit_per_category))
+        saved_queries = await self._soft(self._search_saved_queries(q, limit_per_category))
         return GlobalSearchResponse(
             assets=[],
             pipelines=pipelines if isinstance(pipelines, list) else [],
@@ -51,6 +50,18 @@ class GlobalSearchService:
             columns=[],
             users=[],
         )
+
+    async def _soft(self, coro):
+        """One failing category returns empty instead of failing the palette."""
+        try:
+            return await coro
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("global_search_category_failed", error=str(exc)[:200])
+            try:
+                await self.db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            return exc
 
     async def _search_pipelines(self, q: str, limit: int) -> list[PipelineHit]:
         from app.repositories.pipeline_repository import (
@@ -88,10 +99,22 @@ class GlobalSearchService:
         ]
 
     async def _search_connections(self, q: str, limit: int) -> list[ConnectionHit]:
-        pattern = f"%{q}%"
+        pattern = f"%{q.strip()}%"
+        # Operators look a source up by where it lives as often as by its
+        # name: host, database/service name, slug, prefix or type
+        # ("<oracle-host>", "govdb", "postgres").
         stmt = (
             select(Connection)
-            .where(Connection.name.ilike(pattern))
+            .where(
+                or_(
+                    Connection.name.ilike(pattern),
+                    Connection.slug.ilike(pattern),
+                    Connection.sink_table_prefix.ilike(pattern),
+                    Connection.host.ilike(pattern),
+                    Connection.database_name.ilike(pattern),
+                    Connection.db_type.ilike(pattern),
+                )
+            )
             .order_by(Connection.updated_at.desc())
             .limit(limit)
         )

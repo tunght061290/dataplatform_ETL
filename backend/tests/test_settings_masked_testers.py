@@ -137,3 +137,25 @@ async def test_ldap_tester_rejects_never_policy_in_production():
 
     assert result.ok is False
     assert "không được phép" in result.message
+
+
+@pytest.mark.asyncio
+async def test_telegram_route_unsaved_chat_id_uses_model_copy_update():
+    from app.modules.settings.api import test_telegram_route
+    from app.modules.settings.schemas import TestResult
+
+    payload = TelegramTestRequest(bot_token="123:abc", chat_id="-100999")
+    svc = MagicMock(
+        get_section=AsyncMock(return_value=SimpleNamespace(items={"bot_token": "123:abc", "destinations": []}))
+    )
+    with (
+        patch("app.modules.settings.api.SettingsService", return_value=svc),
+        patch(
+            "app.modules.settings.api.test_telegram",
+            AsyncMock(return_value=TestResult(ok=True, message="ok", details={})),
+        ),
+    ):
+        res = await test_telegram_route(payload, _=MagicMock(), db=MagicMock())
+
+    assert res.ok is True
+    assert "chưa trùng bản đã lưu" in res.message

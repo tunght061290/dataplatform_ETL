@@ -105,6 +105,28 @@ async def test_get_me_invalid_token(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_refresh_and_logout_with_cookie_and_empty_body(
+    client: AsyncClient, admin_user: User, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "Admin@123456"},
+    )
+    assert login.status_code == 200
+
+    refresh_mock = AsyncMock(return_value=login.json())
+    monkeypatch.setattr("app.api.v1.auth.AuthService.refresh", refresh_mock)
+    refresh_res = await client.post("/api/v1/auth/refresh", json={})
+    assert refresh_res.status_code == 200, refresh_res.text
+    refresh_mock.assert_awaited_once()
+
+    logout_res = await client.post("/api/v1/auth/logout", json={})
+    assert logout_res.status_code == 204, logout_res.text
+
+
+@pytest.mark.asyncio
 async def test_refresh_with_empty_json_and_no_cookie_is_401_not_422(client: AsyncClient):
     """The browser posts `{}` and relies on the cookie. With no cookie the UI
     must get 401 (→ /login); a 422 left it on "Không kết nối được máy chủ"."""

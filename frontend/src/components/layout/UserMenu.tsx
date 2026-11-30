@@ -1,6 +1,7 @@
 // UserMenu — avatar + name + role + dropdown (profile / language / logout).
 // Dùng chung cho Sidebar (chế độ workspace, side="top") và Header (non-workspace
 // routes, side="bottom"). Trích từ Sidebar 2026-05-16.
+import { useLogoutConfirm } from '@/components/auth/useLogoutConfirm';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { Languages, LogOut, User as UserIcon } from 'lucide-react';
@@ -33,7 +34,7 @@ interface Props {
 export default function UserMenu({ variant = 'compact', side = 'bottom' }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { user, logout } = useAuthStore();
+  const { user } = useAuthStore();
   const { locale } = useUIStore();
   const userRoles = user?.roles ?? [];
 
@@ -52,12 +53,10 @@ export default function UserMenu({ variant = 'compact', side = 'bottom' }: Props
     setLocale(loc);
   };
 
-  const onLogout = async () => {
-    await logout();
-    navigate('/login', { replace: true });
-  };
+  const { requestLogout: onLogout, logoutDialog } = useLogoutConfirm();
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -113,5 +112,7 @@ export default function UserMenu({ variant = 'compact', side = 'bottom' }: Props
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {logoutDialog}
+    </>
   );
 }

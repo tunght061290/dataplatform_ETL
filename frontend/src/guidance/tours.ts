@@ -42,32 +42,32 @@ export const TOURS: Tour[] = [
     steps: [
       {
         target: 'center',
-        title: '👋 Chào mừng đến Data Platform',
-        body: 'Đây là nền tảng dữ liệu giúp bạn: nạp dữ liệu từ nhiều nguồn → biến đổi → quản trị chất lượng & lineage → giám sát. Mình đi nhanh 1 vòng nhé (khoảng 1 phút). Bấm "Tiếp" để bắt đầu.',
+        title: '👋 Chào mừng đến ETL Hub',
+        body: 'ETL Hub nạp dữ liệu batch từ các hệ thống nguồn (Oracle, PostgreSQL, MySQL, SQL Server, tệp, REST API) vào lakehouse Iceberg, truy vấn bằng StarRocks. Mình đi nhanh 1 vòng (khoảng 1 phút). Bấm "Tiếp" để bắt đầu.',
         placement: 'center',
       },
       {
         target: 'a[href="/connections"]',
         title: 'Kết nối nguồn',
-        body: 'Khai báo nguồn dữ liệu (Oracle, PostgreSQL, MySQL, SQL Server, tệp/S3…). Mọi pipeline đều bắt đầu từ một kết nối ở đây.',
+        body: 'Khai báo nguồn dữ liệu. Chọn loại nguồn là form tự hiện đúng thông tin cần nhập kèm danh sách "Cần chuẩn bị". Mọi pipeline đều bắt đầu từ một kết nối ở đây.',
         placement: 'right',
       },
       {
         target: 'a[href="/pipelines"]',
         title: 'Pipeline — nạp dữ liệu',
-        body: 'Tạo luồng nạp dữ liệu Batch theo lịch: đầy đủ, nạp bù theo kỳ, nạp tệp qua SSH/SFTP. Đây là nơi dữ liệu chảy từ nguồn vào lakehouse.',
+        body: 'Tạo luồng nạp theo lịch: Nạp toàn bộ (thay cả bảng đích) hoặc Nạp tăng dần (chỉ lấy dữ liệu mới theo cột mốc, hoặc theo ngày/cửa sổ gần nhất). Đây là nơi dữ liệu chảy từ nguồn vào lakehouse.',
         placement: 'right',
       },
       {
         target: 'a[href="/monitoring"]',
         title: 'Giám sát',
-        body: 'Theo dõi pipeline thành công/lỗi, sức khỏe hệ thống và các cảnh báo đang hoạt động.',
+        body: 'Xem toàn bộ lượt chạy, xu hướng thành công/lỗi theo ngày và sức khỏe các dịch vụ nền tảng.',
         placement: 'right',
       },
       {
         target: 'a[href="/settings"]',
         title: 'Cài đặt',
-        body: 'Cấu hình SMTP/Telegram (nhận cảnh báo), người dùng & phân quyền, thương hiệu. Khu vực quản trị hệ thống.',
+        body: 'Hồ sơ và thông báo của bạn; với quản trị viên: người dùng, vai trò, nhật ký kiểm toán, SMTP/Telegram/LDAP, thương hiệu, lịch quét nguồn.',
         placement: 'right',
       },
       {
@@ -83,19 +83,19 @@ export const TOURS: Tour[] = [
   {
     id: 'pipelines',
     label: 'Hướng dẫn trang Pipeline',
-    description: 'Cách tạo pipeline Batch / CDC và theo dõi chạy.',
+    description: 'Cách tạo pipeline nạp dữ liệu và theo dõi các lượt chạy.',
     route: '/pipelines',
     steps: [
       {
         target: '[data-tour="pipeline-tabs"]',
-        title: 'Hai loại pipeline',
-        body: 'Batch = nạp theo lịch (full/incremental). CDC = bắt thay đổi real-time từ nguồn (binlog/WAL). Đối soát = kiểm tra khớp số liệu nguồn ↔ đích.',
+        title: 'Batch và Đối soát',
+        body: 'Batch = pipeline nạp theo lịch, chế độ Toàn bộ (thay cả bảng đích) hoặc Tăng dần (chỉ lấy dữ liệu mới theo cột mốc). Đối soát = kiểm tra số dòng nguồn ↔ đích.',
         placement: 'bottom',
       },
       {
         target: '[data-tour="pipeline-new"]',
         title: 'Tạo pipeline mới',
-        body: 'Bấm đây để mở wizard: chọn nguồn → chọn bảng → cấu hình schema → chế độ đồng bộ → đặt lịch. Mỗi bước có gợi ý sẵn.',
+        body: 'Mở wizard 4 bước: chọn nguồn → chọn bảng → chế độ đồng bộ (toàn bộ / tăng dần) → đặt tên, lịch và tạo. Tên pipeline và tên bảng đích được gợi ý sẵn.',
         placement: 'left',
       },
       {
@@ -107,7 +107,7 @@ export const TOURS: Tour[] = [
       {
         target: 'center',
         title: 'Mẹo vận hành nguồn',
-        body: 'Với nguồn lớn (Oracle ngân hàng): ưu tiên Incremental theo watermark thay vì Full để giảm tải nguồn; tránh refresh/crawl liên tục. Pipeline lỗi sẽ sinh cảnh báo ở trang Giám sát + Thông báo.',
+        body: 'Bảng lớn: dùng Nạp tăng dần để giảm tải nguồn. Dữ liệu nguồn hay bị sửa: dùng "Theo ngày/kỳ của lần chạy" với nhiều ngày để nạp lại cả cửa sổ. Pipeline lỗi hiện ngay ở trang Tổng quan và gửi thông báo.',
         placement: 'center',
       },
     ],
@@ -123,19 +123,19 @@ export const TOURS: Tour[] = [
       {
         target: '[data-tour="connections-status"]',
         title: 'Tình trạng kết nối',
-        body: 'Tổng quan số nguồn Khỏe / Lỗi / Chưa test. Bấm vào từng thẻ để lọc nhanh danh sách bên dưới.',
+        body: 'Số kết nối Hoạt động tốt / Lỗi / Chưa kiểm tra. Bấm vào từng thẻ để lọc nhanh danh sách bên dưới.',
         placement: 'bottom',
       },
       {
         target: '[data-tour="connections-new"]',
         title: 'Tạo kết nối mới',
-        body: 'Chọn template (Oracle, SQL Server, MySQL, PostgreSQL, S3, SSH/SFTP…), điền host/cổng/tài khoản, bấm "Test" để kiểm tra thật, rồi "Lưu". Mật khẩu được mã hóa AES‑256‑GCM.',
+        body: 'Chọn loại nguồn ở cột trái (Oracle, PostgreSQL, MySQL, SQL Server, Tệp, REST API, Snapshot SSH). Form bên phải đổi theo loại, có chuỗi kết nối xem trước. Điền xong bấm "Kiểm tra kết nối" rồi "Lưu và kiểm tra".',
         placement: 'left',
       },
       {
         target: 'center',
         title: 'Test trước khi lưu & bảo mật',
-        body: 'Luôn bấm "Test kết nối" trước khi lưu — hệ thống thử kết nối THẬT tới nguồn. Mật khẩu lưu mã hóa AES‑256‑GCM, không hiển thị lại. Sau khi lưu, kết nối này dùng được ở Pipeline (nạp dữ liệu) và crawl Catalog.',
+        body: 'Kiểm tra là kết nối THẬT tới nguồn; lỗi được giải thích ngay dưới form. Mật khẩu lưu mã hóa AES‑256‑GCM, không hiển thị lại. Lưu thành công là danh mục bảng của nguồn được quét tự động để dùng trong wizard pipeline.',
         placement: 'center',
       },
     ],
@@ -145,19 +145,19 @@ export const TOURS: Tour[] = [
   {
     id: 'monitoring',
     label: 'Hướng dẫn Giám sát',
-    description: 'Theo dõi pipeline, sức khỏe, cảnh báo.',
+    description: 'Lượt chạy, xu hướng và sức khỏe nền tảng.',
     route: '/monitoring',
     steps: [
       {
         target: '[data-tour="monitoring-tabs"]',
         title: 'Các khu vực giám sát',
-        body: 'Overview (KPI 24h), Pipelines & Runs (trạng thái chạy), Alerts (cảnh báo + quy tắc), System health (CPU/RAM/đĩa), Storage (dung lượng kho theo lớp).',
+        body: 'Lượt chạy (mọi lần chạy, lọc theo trạng thái), Xu hướng (thành công/lỗi theo ngày), Sức khỏe hệ thống (API, worker, Dagster, SeaTunnel, StarRocks, MinIO…).',
         placement: 'bottom',
       },
       {
         target: 'center',
         title: 'Khi nào dùng khu vực nào',
-        body: 'Pipeline báo lỗi → tab Pipelines & Runs xem log. Hệ thống có khỏe không → System health (CPU/RAM/đĩa). Sợ đầy kho → Storage (dung lượng theo lớp raw/mart). Cấu hình ai nhận cảnh báo → tab Alerts + trang Cài đặt.',
+        body: 'Pipeline lỗi → tab Lượt chạy, mở lượt chạy để xem từng bảng và log. Muốn biết tình hình tuần/tháng → Xu hướng. Nghi hệ thống có vấn đề → Sức khỏe hệ thống. Ai nhận thông báo → Cài đặt.',
         placement: 'center',
       },
     ],
@@ -173,7 +173,7 @@ export const TOURS: Tour[] = [
       {
         target: '[data-tour="settings-nav"]',
         title: 'Khu vực cài đặt',
-        body: 'Tài khoản (hồ sơ, thông báo, API keys) và Quản trị (người dùng, phân quyền, Cấu hình hệ thống). Vào "Cấu hình hệ thống" để đặt SMTP/Telegram (cảnh báo).',
+        body: 'Tài khoản (hồ sơ, thông báo) và Quản trị (người dùng, vai trò & truy cập, nhật ký kiểm toán, cấu hình hệ thống, quét nguồn, bảng đã xóa).',
         placement: 'right',
       },
       {
@@ -189,19 +189,25 @@ export const TOURS: Tour[] = [
   {
     id: 'dashboard',
     label: 'Hướng dẫn Trang chủ',
-    description: 'Đọc nhanh sức khỏe nền tảng & lối tắt công việc.',
+    description: 'Đọc nhanh tình hình nạp dữ liệu và việc cần xử lý.',
     route: '/',
     steps: [
       {
         target: 'center',
-        title: '🏠 Trang chủ',
-        body: 'Đây là nơi tổng hợp nhanh tình hình nền tảng để bắt đầu ngày làm việc: pipeline đang chạy/lỗi, điểm chất lượng dữ liệu (DQ), cảnh báo mới và các tài sản dữ liệu nổi bật.',
+        title: '🏠 Tổng quan',
+        body: 'Dòng đầu tiên là kết luận: xanh = mọi thứ ổn, xanh dương = đang nạp, đỏ = có lỗi cần xử lý (bấm "Xem lỗi" để tới ngay danh sách).',
         placement: 'center',
       },
       {
+        target: '[data-tour="dashboard-kpis"]',
+        title: 'Bốn con số chính',
+        body: 'Số pipeline, số lượt chạy và tỷ lệ thành công trong 24 giờ, số bảng đang lỗi. Bấm thẻ để đi tới danh sách tương ứng.',
+        placement: 'bottom',
+      },
+      {
         target: 'center',
-        title: 'Các thẻ chỉ số',
-        body: 'Mỗi thẻ là một chỉ số (KPI): số pipeline, điểm DQ trung bình, cảnh báo đang mở, dung lượng kho. Bấm vào thẻ để đi thẳng tới trang chi tiết tương ứng.',
+        title: 'Pipeline và việc cần xử lý',
+        body: 'Bên trái là kết quả lần chạy gần nhất của từng pipeline (lỗi xếp lên đầu). Bên phải là các bảng đang lỗi và tình trạng các dịch vụ nền tảng. Phân tích sâu hơn nằm ở trang Giám sát.',
         placement: 'center',
       },
       {
@@ -223,7 +229,7 @@ export const TOURS: Tour[] = [
       {
         target: 'center',
         title: '🧪 SQL Workspace',
-        body: 'Nơi chạy truy vấn SQL tùy ý lên kho (mart ở StarRocks + vùng raw ở Iceberg) — kiểu Snowflake Snowsight. Dùng để khám phá dữ liệu, kiểm thử nhanh trước khi tạo model biến đổi.',
+        body: 'Nơi chạy truy vấn SQL tùy ý lên kho (mart ở StarRocks + vùng raw ở Iceberg) — kiểu Snowflake Snowsight. Dùng để đối chiếu số dòng sau mỗi lượt nạp và khám phá dữ liệu (vd SELECT COUNT(*) FROM iceberg_catalog.raw.<BẢNG>).',
         placement: 'center',
       },
       {
@@ -251,7 +257,7 @@ export const TOURS: Tour[] = [
       {
         target: 'center',
         title: '🔔 Hộp thư thông báo',
-        body: 'Tập hợp mọi sự kiện liên quan tới bạn: pipeline lỗi, rule chất lượng vi phạm, có bảng mới ở nguồn, yêu cầu cần duyệt… Chuông ở thanh trên cùng hiện số chưa đọc.',
+        body: 'Tập hợp mọi sự kiện liên quan tới bạn: pipeline lỗi, nguồn có bảng mới, schema nguồn thay đổi cần duyệt… Chuông ở thanh trên cùng hiện số chưa đọc.',
         placement: 'center',
       },
       {
@@ -273,7 +279,7 @@ export const TOURS: Tour[] = [
       {
         target: 'center',
         title: '📨 Ma trận đăng ký thông báo',
-        body: 'Bảng cấu hình tập trung: hàng là loại sự kiện (pipeline lỗi, DQ vi phạm…), cột là vai trò/kênh (email, Telegram, in-app). Tích ô để bật ai-nhận-gì cho toàn hệ thống.',
+        body: 'Bảng cấu hình tập trung: hàng là loại sự kiện (pipeline lỗi, schema thay đổi…), cột là vai trò/kênh (email, Telegram, in-app). Tích ô để bật ai-nhận-gì cho toàn hệ thống.',
         placement: 'center',
       },
       {
@@ -317,7 +323,7 @@ export const TOURS: Tour[] = [
       {
         target: 'center',
         title: '🧾 Báo cáo tuân thủ',
-        body: 'Tổng hợp số liệu kiểm soát trong một kỳ: số lần truy cập dữ liệu PII, thay đổi quyền, vi phạm chất lượng, hoạt động phê duyệt… để nộp cho bộ phận tuân thủ/kiểm toán.',
+        body: 'Tổng hợp số liệu kiểm soát trong một kỳ: số lần truy cập dữ liệu, thay đổi quyền, đăng nhập thất bại, thao tác quản trị… để nộp cho bộ phận tuân thủ/kiểm toán.',
         placement: 'center',
       },
       {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -28,9 +28,6 @@ import {
 import type { User } from '@/types/user';
 import { useCreateUser, useUpdateUser } from '@/hooks/useUsers';
 import { useRoleAccessConfig } from '@/hooks/useRoleAccess';
-import { useOrganizationsFlat } from '@/hooks/useOrganizations';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 const FALLBACK_ROLES = [
   'admin',
@@ -75,16 +72,6 @@ interface Props {
 
 export default function UserFormDialog({ open, onOpenChange, user }: Props) {
   const { t } = useTranslation();
-  // ABAC attributes — the policy engine reads them, but nothing in the UI
-  // could set them (personas scoped by unit / clearance never matched).
-  const { data: orgs = [] } = useOrganizationsFlat();
-  const [orgId, setOrgId] = useState<string>('');
-  const [clearance, setClearance] = useState<number>(1);
-  useEffect(() => {
-    if (!open) return;
-    setOrgId(user?.org_id ?? '');
-    setClearance(user?.clearance_level ?? 1);
-  }, [open, user]);
   const isEdit = !!user;
   const createMut = useCreateUser();
   const updateMut = useUpdateUser();
@@ -126,14 +113,12 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
   const onSubmit = async (data: CreateFormData) => {
     try {
       if (isEdit && user) {
-        const payload: EditFormData & { org_id?: string | null; clearance_level?: number } = {
+        const payload: EditFormData = {
           email: data.email,
           full_name: data.full_name,
           roles: data.roles,
           note: data.note || undefined,
         };
-        if ((user.org_id ?? '') !== orgId) payload.org_id = orgId || null;
-        if ((user.clearance_level ?? 1) !== clearance) payload.clearance_level = clearance;
         await updateMut.mutateAsync({ id: user.id, payload });
         toast.success(t('admin.users.updated'));
       } else {
@@ -301,38 +286,6 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
               )}
             />
 
-            {isEdit && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="user-org">{t('admin.users.org', 'Đơn vị')}</Label>
-                  <Select value={orgId || '__none__'} onValueChange={(v) => setOrgId(v === '__none__' ? '' : v)}>
-                    <SelectTrigger id="user-org"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">{t('admin.users.orgNone', '— Chưa gán —')}</SelectItem>
-                      {orgs.map((o) => (
-                        <SelectItem key={o.id} value={o.id}>{o.code} · {o.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="user-clearance">{t('admin.users.clearance', 'Mức bảo mật')}</Label>
-                  <Select value={String(clearance)} onValueChange={(v) => setClearance(Number(v))}>
-                    <SelectTrigger id="user-clearance"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <SelectItem key={n} value={String(n)}>
-                          {t('admin.users.clearanceLevel', 'Cấp {{n}}', { n })}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <p className="text-xs text-muted-foreground sm:col-span-2">
-                  {t('admin.users.abacHint', 'Dùng cho phân quyền theo đơn vị và persona yêu cầu mức bảo mật tối thiểu.')}
-                </p>
-              </div>
-            )}
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

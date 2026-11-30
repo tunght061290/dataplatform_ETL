@@ -148,6 +148,9 @@ class ConnectionService:
         conn = Connection(
             name=payload.name,
             slug=payload.slug,
+            # The prefix the operator typed must survive create; leaving it
+            # out let the ORM default overwrite it with the slug.
+            sink_table_prefix=payload.sink_table_prefix or payload.slug,
             db_type=payload.db_type,
             host=payload.host,
             port=payload.port,

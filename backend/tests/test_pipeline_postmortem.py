@@ -923,6 +923,45 @@ async def test_evaluate_incremental_no_snapshot_is_failed(
 
 
 @pytest.mark.asyncio
+async def test_evaluate_empty_first_slice_is_success_but_cursor_first_run_is_not(
+    monkeypatch, pipe_with_tables
+):
+    """A day slice / rolling window with no row yet (table created, nothing
+    committed) is an empty result; the slice is read again next run. A
+    cumulative `> cursor` first run that commits nothing still fails."""
+    pipe, tables = pipe_with_tables
+    await _set_table_sync_mode(pipe.id, "incremental")
+    conn = await asyncpg.connect(_asyncpg_dsn())
+    try:
+        await conn.execute(
+            "UPDATE pipeline_tables SET watermark_column='updated_at', watermark_initial=$2 "
+            "WHERE pipeline_id=$1 AND sink_table='customers'",
+            pipe.id, "{{ run_date_offset(days=-6) }}..{{ run_date }}",
+        )
+        await conn.execute(
+            "UPDATE pipeline_tables SET watermark_column='updated_at', watermark_initial='2026-01-01' "
+            "WHERE pipeline_id=$1 AND sink_table='orders'",
+            pipe.id,
+        )
+    finally:
+        await conn.close()
+    started = datetime.now(timezone.utc) - timedelta(minutes=1)
+    run_id = await _mk_run_with_table_runs(pipe, tables, started_at=started)
+    fresh = int((started + timedelta(seconds=10)).timestamp() * 1000)
+    _install_fake_catalog(monkeypatch, {
+        ("raw", "customers"): _FakeTable(None),   # window empty: created, no snapshot
+        ("raw", "orders"): _FakeTable(None),      # cursor first run read nothing
+        ("raw", "products"): _FakeTable(_FakeSnapshot(fresh, {"added-records": "5"})),
+    })
+    await PipelinePostmortemService(_asyncpg_dsn()).evaluate_run(run_id)
+    by_sink = {r["sink_table"]: r for r in await _fetch_table_runs(run_id)}
+    assert by_sink["customers"]["status"] == "success"
+    assert by_sink["customers"]["rows_written"] == 0
+    assert by_sink["orders"]["status"] == "failed"
+    assert by_sink["products"]["status"] == "success"
+
+
+@pytest.mark.asyncio
 async def test_evaluate_raises_on_missing_run():
     service = PipelinePostmortemService(_asyncpg_dsn())
     with pytest.raises(ValueError, match="not found"):

@@ -65,6 +65,9 @@ import asyncpg
 import structlog
 from pyiceberg.exceptions import NoSuchTableError
 
+
+# The sink created the table but committed nothing: the source sent no row.
+_EMPTY_TABLE_MSG = "Iceberg table tồn tại nhưng chưa có snapshot"
 logger = structlog.get_logger(__name__)
 
 
@@ -286,7 +289,7 @@ def _detect_table_iceberg(
 
     snapshot = table.current_snapshot()
     if snapshot is None:
-        return ("no_snapshot", 0, "Iceberg table tồn tại nhưng chưa có snapshot")
+        return ("no_snapshot", 0, _EMPTY_TABLE_MSG)
 
     # snapshot.timestamp_ms = milliseconds since epoch (Iceberg spec). Always
     # treat as UTC — PyIceberg returns absolute ms regardless of local tz.
@@ -416,6 +419,7 @@ class PipelinePostmortemService:
                 SELECT ptr.id, ptr.sink_table, ptr.status, ptr.ordinal,
                        ptr.source_schema, ptr.source_table,
                        COALESCE(pt.sync_mode, $2, 'full_load') AS sync_mode,
+                       pt.watermark_initial,
                        COALESCE((
                            SELECT prev_ptr.rows_written
                            FROM pipeline_table_runs prev_ptr
@@ -549,6 +553,23 @@ class PipelinePostmortemService:
                     # = bảng CHƯA TỪNG ghi → vẫn failed dù incremental, để KHÔNG
                     # che lỗi first-run/watermark sai (bảng không bao giờ ingest).
                     # full_load stale cũng rơi xuống else = failed (đúng).
+                    status = "success"
+                    err_msg = None
+                    rows_written = 0
+                elif (
+                    outcome == "no_snapshot"
+                    and err == _EMPTY_TABLE_MSG
+                    and r["sync_mode"] == "incremental"
+                    and "{{" in str(r["watermark_initial"] or "")
+                    and not row_fallback_error
+                    and not job_failed
+                ):
+                    # A day/period slice or rolling window that holds no row
+                    # yet (yesterday had no data). The slice is re-read on the
+                    # next run — no cursor moves — so an empty first load is a
+                    # result, not a failure. A cumulative `> cursor` first run
+                    # that reads nothing still fails above: that is usually a
+                    # wrong start value (QA 30/11/2026).
                     status = "success"
                     err_msg = None
                     rows_written = 0

@@ -22,22 +22,36 @@ logger = structlog.get_logger(__name__)
 
 _SR_ATTEMPTS = 3
 _SR_RETRY_SEC = 5
+# A ref StarRocks has not loaded yet is not an outage: without the REFRESH
+# privilege the catalog cache catches up on its own refresh cycle (~60 s by
+# default), so that one error waits longer before the publish is refused.
+_SR_STALE_REF_WAIT_SEC = 120
+_SR_STALE_REF_RETRY_SEC = 10
+_STALE_REF_MARKERS = ("cannot find snapshot with reference name", "cannot find snapshot")
 
 
 class PublishRefused(RuntimeError):
     """The branch is not provably what the source sent; main is untouched."""
 
 
-async def _starrocks_scalar(sql: str) -> Any:
+async def _starrocks_scalar(sql: str, refresh_sql: Optional[str] = None) -> Any:
     """First column of the first row, on the same kind of session the
-    watermark reader uses (so the same time zone). Retried, then refused."""
+    watermark reader uses (so the same time zone). Retried, then refused.
+
+    ``refresh_sql`` (a ``REFRESH EXTERNAL TABLE``) runs first on every attempt:
+    StarRocks caches Iceberg metadata, and a branch the writer created seconds
+    ago answered "Cannot find snapshot with reference name" through all three
+    retries — the load was refused although the branch was complete (QA
+    30/11/2026, rolling-window reload of a PostgreSQL table)."""
     import aiomysql
 
     from app.core.starrocks_dsn import parse_starrocks_dsn
 
     cfg = parse_starrocks_dsn(settings.STARROCKS_URL)
     last: Optional[Exception] = None
-    for attempt in range(_SR_ATTEMPTS):
+    attempt = 0
+    stale_waited = 0
+    while True:
         try:
             conn = await aiomysql.connect(
                 **cfg.aiomysql_kwargs(connect_timeout=10), autocommit=True,
@@ -45,6 +59,11 @@ async def _starrocks_scalar(sql: str) -> Any:
             try:
                 async with conn.cursor() as cur:
                     await cur.execute(f"SET CATALOG `{settings.STARROCKS_ICEBERG_CATALOG}`")
+                    if refresh_sql:
+                        try:
+                            await cur.execute(refresh_sql)
+                        except Exception as exc:  # noqa: BLE001 — the query decides
+                            logger.info("starrocks_refresh_failed", error=str(exc)[:200])
                     await cur.execute(sql)
                     row = await cur.fetchone()
                     return row[0] if row else None
@@ -52,8 +71,21 @@ async def _starrocks_scalar(sql: str) -> Any:
                 conn.close()
         except Exception as exc:  # noqa: BLE001 — retried, then surfaced
             last = exc
-            if attempt < _SR_ATTEMPTS - 1:
+            if any(m in str(exc).lower() for m in _STALE_REF_MARKERS):
+                if stale_waited < _SR_STALE_REF_WAIT_SEC:
+                    logger.info("starrocks_ref_not_loaded_yet", waited_s=stale_waited, error=str(exc)[:200])
+                    await asyncio.sleep(_SR_STALE_REF_RETRY_SEC)
+                    stale_waited += _SR_STALE_REF_RETRY_SEC
+                    continue
+                raise PublishRefused(
+                    "StarRocks chưa nhận ra nhánh tạm sau "
+                    f"{_SR_STALE_REF_WAIT_SEC} giây (cache metadata Iceberg): {exc}"
+                ) from exc
+            attempt += 1
+            if attempt < _SR_ATTEMPTS:
                 await asyncio.sleep(_SR_RETRY_SEC)
+                continue
+            break
     raise PublishRefused(f"StarRocks không trả lời: {last}")
 
 
@@ -65,7 +97,13 @@ async def _starrocks_count(
     sql = f"SELECT COUNT(*) FROM `{namespace}`.`{table}` FOR VERSION AS OF {ref}"
     if where:
         sql += f" WHERE {where}"
-    return int(await _starrocks_scalar(sql) or 0)
+    # A named ref (staging branch, rollback tag) is usually seconds old; make
+    # StarRocks reload the table's refs before it is asked about one.
+    refresh = (
+        f"REFRESH EXTERNAL TABLE `{namespace}`.`{table}`"
+        if not isinstance(version, int) else None
+    )
+    return int(await _starrocks_scalar(sql, refresh) or 0)
 
 
 async def starrocks_session_zone() -> str:

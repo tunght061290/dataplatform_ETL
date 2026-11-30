@@ -119,6 +119,7 @@ import {
 import { useConnections } from '@/hooks/useConnections';
 import { rowLinkProps } from '@/lib/rowLink';
 import type { Pipeline, PipelineStatus, SyncMode } from '@/types/pipeline';
+import SnapshotPipelineDialog from './SnapshotPipelineDialog';
 import PipelineWizardV2 from './wizard/v2/PipelineWizardV2';
 import RunPill, { isInFlight } from './RunPill';
 import { draftCount } from '@/lib/wizardDraft';
@@ -349,6 +350,8 @@ export default function IngestionList() {
   // typeahead search; defer cho Phase 4.
   const connsQ = useConnections({ role: 'source', page_size: 100 });
   const [wizardV2Open, setWizardV2Open] = useState(false);
+  const [snapshotCreateOpen, setSnapshotCreateOpen] = useState(false);
+  const hasSnapshotSource = (connsQ.data?.items ?? []).some((c) => c.db_type === 'snapshot_folder');
   const [confirmDelete, setConfirmDelete] = useState<Pipeline | null>(null);
   // 2026-05-21 — styled run confirm (replaces window.confirm).
   const [confirmRun, setConfirmRun] = useState<Pipeline | null>(null);
@@ -1031,6 +1034,15 @@ export default function IngestionList() {
               </Link>
             </Button>
           )}
+          {/* Snapshot SSH sources do not go through the table wizard; the
+              dedicated dialog was reachable only for editing an existing one,
+              so a new snapshot connection had no way to get a pipeline. */}
+          {hasSnapshotSource && (
+            <Button variant="outline" onClick={() => setSnapshotCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              Pipeline snapshot SSH
+            </Button>
+          )}
           <Button
             data-tour="pipeline-new"
             onClick={() => {
@@ -1185,6 +1197,12 @@ export default function IngestionList() {
           </Button>
         </div>
       )}
+
+      <SnapshotPipelineDialog
+        open={snapshotCreateOpen}
+        onOpenChange={setSnapshotCreateOpen}
+        onCreated={(id) => navigate(`/pipelines/${id}`)}
+      />
 
       <PipelineWizardV2
         open={wizardV2Open}

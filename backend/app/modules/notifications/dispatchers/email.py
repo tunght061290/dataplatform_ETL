@@ -64,7 +64,7 @@ def _render_html(notification: Notification) -> str:
         f"{resource_html}"
         f"<p>{body_html}</p>"
         f"{action_html}"
-        f"<hr><p style='color:#888;font-size:12px;'>Data Platform — "
+        f"<hr><p style='color:#888;font-size:12px;'>ETL Hub — "
         f"Thông báo tự động</p>"
         f"</div>"
     )

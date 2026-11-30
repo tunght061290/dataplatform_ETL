@@ -45,8 +45,8 @@ import {
   useDeleteConnection,
   useTestConnectionById,
 } from '@/hooks/useConnections';
-import { DB_TYPES } from '@/types/connection';
 import type { Connection, DbType, TestStatus } from '@/types/connection';
+import { SOURCE_TYPES, sourceChip, sourceLabel } from './sourceTypes';
 import { Plug } from 'lucide-react';
 import ConnectionFormDialog from './ConnectionFormDialog';
 
@@ -78,37 +78,30 @@ function StatusBadge({ status, latencyMs }: { status: TestStatus; latencyMs?: nu
   return <Badge variant="outline">{t('connections.statusUntested')}</Badge>;
 }
 
-// Per-DB visual identity — small 2-letter chip + tint color. Keeps the table
-// scannable without pulling in brand SVGs / extra deps.
-const DB_CHIP: Record<DbType, { label: string; cls: string }> = {
-  mysql: { label: 'MY', cls: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' },
-  postgresql: { label: 'PG', cls: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400' },
-  starrocks: { label: 'SR', cls: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
-  singlestore: { label: 'S2', cls: 'bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-400' },
-  sqlserver: { label: 'MS', cls: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-400' },
-  oracle: { label: 'OR', cls: 'bg-red-500/15 text-red-600 dark:text-red-400' },
-  mongodb: { label: 'MG', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
-  s3: { label: 'S3', cls: 'bg-orange-500/15 text-orange-600 dark:text-orange-400' },
-  rest_api: { label: 'AP', cls: 'bg-purple-500/15 text-purple-600 dark:text-purple-400' },
-  file: { label: 'FI', cls: 'bg-slate-500/15 text-slate-700 dark:text-slate-300' },
-  snapshot_folder: { label: 'SH', cls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300' },
-};
-
 function DbTypeChip({ type }: { type: DbType }) {
-  const c = DB_CHIP[type];
+  const c = sourceChip(type);
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
         className={cn(
           'inline-flex h-5 w-7 items-center justify-center rounded text-[10px] font-bold tracking-tight tabular',
-          c.cls,
+          c.chip,
         )}
       >
-        {c.label}
+        {c.abbr}
       </span>
-      <span className="text-xs">{type === 'snapshot_folder' ? 'Snapshot SSH' : type.toLowerCase()}</span>
+      <span className="text-xs">{sourceLabel(type)}</span>
     </span>
   );
+}
+
+/** Where the connection points — host:port/db for servers, path/URL otherwise. */
+function endpointOf(c: Connection): string {
+  const ex = (c.extra ?? {}) as Record<string, unknown>;
+  if (c.db_type === 'file') return String(ex.path ?? '—');
+  if (c.db_type === 'rest_api') return String(ex.base_url ?? '—');
+  if (c.db_type === 'snapshot_folder') return `${c.host ?? ''}:${c.port ?? 22} ${String(ex.remote_base_path ?? '')}`.trim();
+  return `${c.host ?? ''}:${c.port ?? ''}${c.database_name ? `/${c.database_name}` : ''}`;
 }
 
 // KPI tile — clickable, highlights when matched by current status filter.
@@ -166,7 +159,6 @@ export default function ConnectionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlQ = searchParams.get('q') ?? '';
   const urlDbType = searchParams.get('db_type') ?? ANY;
-  const urlRole = searchParams.get('role') ?? ANY;
   const urlStatus = (searchParams.get('status') ?? ANY) as StatusFilter;
   const urlPage = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
   const [search, setSearch] = useState(urlQ);
@@ -175,7 +167,6 @@ export default function ConnectionsPage() {
   const setUrlState = (next: {
     q?: string;
     db_type?: string;
-    role?: string;
     status?: StatusFilter;
     page?: number;
   }) => {
@@ -187,7 +178,6 @@ export default function ConnectionsPage() {
     };
     setOrDel('q', next.q, '');
     setOrDel('db_type', next.db_type, ANY);
-    setOrDel('role', next.role, ANY);
     setOrDel('status', next.status, ANY);
     if (next.page !== undefined) {
       if (next.page > 1) params.set('page', String(next.page));
@@ -198,7 +188,6 @@ export default function ConnectionsPage() {
 
   const page = urlPage;
   const dbTypeFilter = urlDbType;
-  const roleFilter = urlRole;
   const statusFilter = urlStatus;
   const setPage = (next: number) => setUrlState({ page: next });
   const onSearchChange = (next: string) => {
@@ -206,14 +195,13 @@ export default function ConnectionsPage() {
     setUrlState({ q: next, page: 1 });
   };
   const setDbTypeFilter = (next: string) => setUrlState({ db_type: next, page: 1 });
-  const setRoleFilter = (next: string) => setUrlState({ role: next, page: 1 });
   const setStatusFilter = (next: StatusFilter) => setUrlState({ status: next, page: 1 });
 
   // Single un-filtered fetch — drives both KPI counts and the table. Filters
   // are applied client-side so counts stay accurate when user narrows the view.
   const { data, isLoading } = useConnections({ page: 1, page_size: FETCH_LIMIT });
 
-  const allItems = data?.items ?? [];
+  const allItems = useMemo(() => data?.items ?? [], [data?.items]);
 
   // KPI counts derived from the unfiltered fetch.
   const counts = useMemo(() => {
@@ -233,8 +221,6 @@ export default function ConnectionsPage() {
     const q = debouncedSearch.trim().toLowerCase();
     return allItems.filter((c) => {
       if (dbTypeFilter !== ANY && c.db_type !== dbTypeFilter) return false;
-      if (roleFilter !== ANY && !c.roles.includes(roleFilter as 'source' | 'sink'))
-        return false;
       if (statusFilter !== ANY && c.last_test_status !== statusFilter) return false;
       if (q) {
         const haystack = [
@@ -244,6 +230,8 @@ export default function ConnectionsPage() {
           c.sink_table_prefix,
           c.db_type,
           c.database_name,
+          sourceLabel(c.db_type),
+          endpointOf(c),
         ]
           .filter(Boolean)
           .map((s) => String(s).toLowerCase());
@@ -251,7 +239,7 @@ export default function ConnectionsPage() {
       }
       return true;
     });
-  }, [allItems, dbTypeFilter, roleFilter, statusFilter, debouncedSearch]);
+  }, [allItems, dbTypeFilter, statusFilter, debouncedSearch]);
 
   // [P1-2 2026-05-19] BE total may exceed FETCH_LIMIT — server-side total is
   // authoritative. Warn user that not all rows are loaded.
@@ -263,7 +251,6 @@ export default function ConnectionsPage() {
   // filter is on so user doesn't mis-read "30 healthy" as "30 PG healthy".
   const filterActive =
     dbTypeFilter !== ANY ||
-    roleFilter !== ANY ||
     debouncedSearch.trim().length > 0;
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -449,24 +436,11 @@ export default function ConnectionsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ANY}>{t('connections.allTypes')}</SelectItem>
-                {DB_TYPES.map((dbt) => (
+                {[...new Set([...SOURCE_TYPES.map((s) => s.dbType), ...allItems.map((c) => c.db_type)])].map((dbt) => (
                   <SelectItem key={dbt} value={dbt}>
-                    {dbt}
+                    {sourceLabel(dbt)}
                   </SelectItem>
                 ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={roleFilter}
-              onValueChange={(v) => setRoleFilter(v)}
-            >
-              <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder={t('connections.role')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>{t('connections.allRoles')}</SelectItem>
-                <SelectItem value="source">source</SelectItem>
-                <SelectItem value="sink">sink</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -481,8 +455,7 @@ export default function ConnectionsPage() {
                 <TableHead className="w-[88px]">{t('admin.users.actions')}</TableHead>
                 <TableHead>{t('connections.name')}</TableHead>
                 <TableHead>{t('connections.dbType')}</TableHead>
-                <TableHead>{t('connections.host')}</TableHead>
-                <TableHead>{t('connections.role')}</TableHead>
+                <TableHead>{t('connections.endpoint', 'Địa chỉ')}</TableHead>
                 <TableHead>{t('connections.usedBy')}</TableHead>
                 <TableHead>{t('connections.status')}</TableHead>
               </TableRow>
@@ -490,14 +463,14 @@ export default function ConnectionsPage() {
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
                     {t('common.loading')}
                   </TableCell>
                 </TableRow>
               )}
               {!isLoading && filtered.length === 0 && allItems.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="p-0">
+                  <TableCell colSpan={6} className="p-0">
                     <EmptyState
                       icon={Plug}
                       title={t('connections.emptyTitle')}
@@ -514,7 +487,7 @@ export default function ConnectionsPage() {
               )}
               {!isLoading && filtered.length === 0 && allItems.length > 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
                     {t('connections.noMatch')}
                   </TableCell>
                 </TableRow>
@@ -558,12 +531,12 @@ export default function ConnectionsPage() {
                   </TableCell>
                   <TableCell>
                     <div className="font-medium">{c.name}</div>
-                    {c.roles.includes('source') && (
+                    {c.db_type !== 'snapshot_folder' && (
                       <div
                         className="text-[11px] text-muted-foreground"
-                        title={t('connections.sinkPrefixLabel', 'Prefix tên bảng SS')}
+                        title={t('connections.sinkPrefixLabel')}
                       >
-                        SS: <code className="font-mono uppercase">{c.sink_table_prefix || c.slug}</code>
+                        {t('connections.sinkPrefixShort', 'Tiền tố bảng')}: <code className="font-mono uppercase">{c.sink_table_prefix || c.slug}</code>
                       </div>
                     )}
                   </TableCell>
@@ -571,27 +544,18 @@ export default function ConnectionsPage() {
                     <DbTypeChip type={c.db_type} />
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="font-mono tabular">
-                        {c.host}:{c.port}{c.database_name ? `/${c.database_name}` : ''}
+                    <span className="inline-flex max-w-[320px] items-center gap-1">
+                      <span className="truncate font-mono tabular" title={endpointOf(c)}>
+                        {endpointOf(c)}
                       </span>
                       <span onClick={(e) => e.stopPropagation()}>
                         <CopyButton
-                          value={`${c.host}:${c.port}${c.database_name ? `/${c.database_name}` : ''}`}
-                          label="Copy host"
+                          value={endpointOf(c)}
+                          label={t('common.copy', 'Sao chép')}
                           successToast={t('common.copied', 'Copied')}
                         />
                       </span>
                     </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {c.roles.map((r) => (
-                        <Badge key={r} variant="outline" className="uppercase">
-                          {r}
-                        </Badge>
-                      ))}
-                    </div>
                   </TableCell>
                   <TableCell>
                     {/* Used by — blast-radius signal. Zero = safe to delete;

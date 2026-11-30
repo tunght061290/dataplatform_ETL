@@ -32,7 +32,7 @@ async def test_smtp(req: TestSmtpRequest) -> TestResult:
         msg = EmailMessage()
         msg["From"] = req.from_addr
         msg["To"] = req.to_addr
-        msg["Subject"] = "Data Platform — SMTP test"
+        msg["Subject"] = "ETL Hub — SMTP test"
         msg.set_content("Đây là email kiểm tra cấu hình SMTP.")
 
         kwargs: dict[str, Any] = {"hostname": req.host, "port": req.port}
@@ -58,7 +58,7 @@ async def test_telegram(req: TestTelegramRequest) -> TestResult:
                 url,
                 json={
                     "chat_id": req.chat_id,
-                    "text": "✅ Data Platform: gửi thử Telegram thành công. Nhóm đã sẵn sàng nhận thông báo vận hành.",
+                    "text": "✅ ETL Hub: gửi thử Telegram thành công. Nhóm đã sẵn sàng nhận thông báo vận hành.",
                     "disable_web_page_preview": True,
                 },
             )

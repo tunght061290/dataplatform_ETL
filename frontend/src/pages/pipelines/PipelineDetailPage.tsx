@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -270,18 +270,37 @@ export default function PipelineDetailPage() {
 
   // Manual refresh — operator click khi muốn ép cập nhật ngay (ví dụ vừa
   // sửa config bên ngoài). Refresh tất cả query của pipeline scope.
-  const onRefresh = async () => {
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number>(() => Date.now());
+  const refreshAll = useCallback(async (manual: boolean) => {
     if (!id) return;
-    setIsRefreshing(true);
+    if (manual) setIsRefreshing(true);
     try {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['pipelines', id] }),
         qc.invalidateQueries({ queryKey: ['readiness-checks', id] }),
       ]);
+      setLastUpdatedAt(Date.now());
     } finally {
-      setIsRefreshing(false);
+      if (manual) setIsRefreshing(false);
     }
-  };
+  }, [id, qc]);
+  const onRefresh = () => { void refreshAll(true); };
+  // The whole page refreshes itself — every 10 s while a run is in flight,
+  // every 30 s otherwise — and only while the tab is visible. Operators used
+  // to sit on a stale page until they thought of the "Làm mới" button.
+  const autoRefreshSec = isRunInFlight ? 10 : 30;
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === 'visible') void refreshAll(false);
+    };
+    const handle = window.setInterval(tick, autoRefreshSec * 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(handle);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [autoRefreshSec, refreshAll]);
 
   // [ISS-06] Skeleton-based loading mirrors actual layout: header strip +
   // 4 KPI cards + runs table. Previously a bare "Đang tải..." line caused
@@ -477,6 +496,8 @@ export default function PipelineDetailPage() {
         onPrimaryAction={onPrimary}
         onStop={() => setStopConfirmOpen(true)}
         onRefresh={onRefresh}
+        autoRefreshSec={autoRefreshSec}
+        lastUpdatedAt={lastUpdatedAt}
       />
       <ConfirmDialog
         open={stopConfirmOpen}

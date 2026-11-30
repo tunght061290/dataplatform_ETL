@@ -30,8 +30,9 @@ logger = structlog.get_logger(__name__)
 
 
 def _retention_days(profile_default_dev: int, profile_default_prod: int) -> int:
-    """Pick retention horizon based on RETENTION_PROFILE env."""
-    profile = os.getenv("RETENTION_PROFILE", "dev").lower()
+    """Pick retention horizon based on RETENTION_PROFILE env (prod when ENVIRONMENT=production)."""
+    default_profile = "prod" if settings.ENVIRONMENT == "production" else "dev"
+    profile = (os.getenv("RETENTION_PROFILE") or default_profile).lower()
     return profile_default_prod if profile == "prod" else profile_default_dev
 
 
@@ -178,7 +179,12 @@ def query_profile_cleanup_job():
     query_profile_cleanup_op()
 
 
-@schedule(cron_schedule="30 3 * * *", job=query_profile_cleanup_job, execution_timezone=settings.APP_TIMEZONE)
+@schedule(
+    cron_schedule="30 3 * * *",
+    job=query_profile_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)
 def query_profile_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(run_key=f"qprof-cleanup-{context.scheduled_execution_time:%Y%m%d}")
 
@@ -219,7 +225,12 @@ def audit_log_cleanup_job():
     audit_log_cleanup_op()
 
 
-@schedule(cron_schedule="0 4 * * 0", job=audit_log_cleanup_job, execution_timezone=settings.APP_TIMEZONE)  # Sunday 04:00
+@schedule(
+    cron_schedule="0 4 * * 0",
+    job=audit_log_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)  # Sunday 04:00
 def audit_log_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(run_key=f"audit-cleanup-{context.scheduled_execution_time:%Y%m%d}")
 
@@ -269,7 +280,12 @@ def notifications_cleanup_job():
 
 # 04:15 daily — slot sau audit_log_cleanup (weekly 04:00); chạy daily vì
 # notification volume cao hơn audit_logs nhiều lần.
-@schedule(cron_schedule="15 4 * * *", job=notifications_cleanup_job, execution_timezone=settings.APP_TIMEZONE)
+@schedule(
+    cron_schedule="15 4 * * *",
+    job=notifications_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)
 def notifications_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(
         run_key=f"notif-cleanup-{context.scheduled_execution_time:%Y%m%d}"
@@ -318,7 +334,12 @@ def pipeline_runs_cleanup_job():
     pipeline_runs_cleanup_op()
 
 
-@schedule(cron_schedule="30 4 * * *", job=pipeline_runs_cleanup_job, execution_timezone=settings.APP_TIMEZONE)
+@schedule(
+    cron_schedule="30 4 * * *",
+    job=pipeline_runs_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)
 def pipeline_runs_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(
         run_key=f"pipeline-runs-cleanup-{context.scheduled_execution_time:%Y%m%d}"
@@ -346,7 +367,12 @@ def query_history_cleanup_job():
     query_history_cleanup_op()
 
 
-@schedule(cron_schedule="0 5 * * *", job=query_history_cleanup_job, execution_timezone=settings.APP_TIMEZONE)
+@schedule(
+    cron_schedule="0 5 * * *",
+    job=query_history_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)
 def query_history_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(
         run_key=f"qhist-cleanup-{context.scheduled_execution_time:%Y%m%d}"
@@ -386,7 +412,12 @@ def expired_pats_cleanup_job():
     expired_pats_cleanup_op()
 
 
-@schedule(cron_schedule="15 5 * * *", job=expired_pats_cleanup_job, execution_timezone=settings.APP_TIMEZONE)
+@schedule(
+    cron_schedule="15 5 * * *",
+    job=expired_pats_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)
 def expired_pats_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(
         run_key=f"pat-cleanup-{context.scheduled_execution_time:%Y%m%d}"

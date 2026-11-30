@@ -102,11 +102,6 @@ export default function ConfigCollapsible({
   // legacy retry_count here previously promised automation that did not exist.
   const scheduleSecondary = t('pipelines.detail.config.manualRetryLabel');
 
-  // Post-ingest secondary
-  const dbtPrimary = pipe.dbt_model_name ?? '—';
-  const dbtSecondary = pipe.dbt_model_name
-    ? t('pipelines.detail.config.dbtSubtitle')
-    : t('pipelines.detail.config.noDbt');
 
   return (
     <Card className="overflow-hidden">
@@ -130,7 +125,10 @@ export default function ConfigCollapsible({
       </button>
       {open && (
         <div className="px-6 pb-4 space-y-3">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* No "after load" tile: dbt staging files are generated but no
+              transform runs after a load, so naming a model there promised
+              a step that never happens. */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <MiniTile
               label={t('pipelines.cardSource')}
               primary={connName}
@@ -145,11 +143,6 @@ export default function ConfigCollapsible({
               label={t('pipelines.cardSchedule')}
               primary={t(`pipelines.scheduleType.${pipe.schedule_type}`)}
               secondary={scheduleSecondary}
-            />
-            <MiniTile
-              label={t('pipelines.detail.config.postIngest')}
-              primary={dbtPrimary}
-              secondary={dbtSecondary}
             />
           </div>
 

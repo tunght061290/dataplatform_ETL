@@ -79,7 +79,7 @@ export async function fetchPublicBranding(): Promise<PublicBranding> {
   const r = await fetch('/api/v1/public/branding');
   if (!r.ok) {
     return {
-      app_name: 'Data Platform',
+      app_name: 'ETL Hub',
       logo_url: null,
       favicon_url: null,
       primary_color: '#0ea5e9',

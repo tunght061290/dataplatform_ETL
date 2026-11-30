@@ -28,6 +28,14 @@ WITH latest_tables AS (
   JOIN pipeline_runs r ON r.id = t.run_id
   JOIN pipelines p ON p.id = r.pipeline_id
   LEFT JOIN users u ON u.id = p.created_by
+  -- Only tables the pipeline still loads: a table dropped at the source and
+  -- removed from the pipeline kept its last failure on the home page forever.
+  WHERE EXISTS (
+    SELECT 1 FROM pipeline_tables pt
+    WHERE pt.pipeline_id = r.pipeline_id
+      AND pt.source_table = t.source_table
+      AND COALESCE(pt.source_schema, '') = COALESCE(t.source_schema, '')
+  )
   ORDER BY r.pipeline_id, t.source_schema, t.source_table,
            r.created_at DESC, r.run_number DESC, t.created_at DESC, t.id DESC
 ), table_issues AS (

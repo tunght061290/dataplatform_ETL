@@ -136,7 +136,7 @@ export const router = createBrowserRouter([
               { path: '/monitoring', element: <MonitoringPage /> },
               {
                 path: '/monitoring/overview',
-                element: <Navigate to="/monitoring?tab=overview" replace />,
+                element: <Navigate to="/monitoring?tab=runs" replace />,
               },
               {
                 path: '/monitoring/pipelines',
@@ -144,11 +144,11 @@ export const router = createBrowserRouter([
               },
               {
                 path: '/monitoring/alerts',
-                element: <Navigate to="/monitoring?tab=alerts" replace />,
+                element: <Navigate to="/monitoring?tab=runs" replace />,
               },
               {
                 path: '/monitoring/rules',
-                element: <Navigate to="/monitoring?tab=rules" replace />,
+                element: <Navigate to="/monitoring?tab=runs" replace />,
               },
               // System Health consolidated as 6th tab inside MonitoringPage; legacy URL redirects.
               {

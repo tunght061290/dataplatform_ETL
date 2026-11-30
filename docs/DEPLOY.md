@@ -14,6 +14,21 @@ Bộ nhớ của stack ứng dụng do các biến `*_MEM_LIMIT` giới hạn (m
 worker 3G, Dagster daemon 8G, webserver 8G). Một lượt chạy pipeline thực thi bên
 trong container Dagster, nên giới hạn đó cũng chặn một lượt chạy bị phình bộ nhớ.
 
+Phiên bản đang chạy trong môi trường lab (11/2026): PostgreSQL 16.16, Redis 8.12,
+nginx 1.30.8, Dagster 1.13.31 (ghim trong `docker-compose.yml` và
+`backend/requirements.txt`); StarRocks 4.1.8, Lakekeeper 0.15.1, MinIO
+RELEASE.2024-10-13 (hạ tầng ngoài repo).
+
+Lưu ý khi tự dựng hạ tầng lake:
+
+- **MinIO** bản cộng đồng đã ngừng phát triển và image không còn trên Docker Hub
+  (từ 09/2026): máy mới không pull được nữa. Dùng image đã lưu sẵn, hoặc một S3
+  tương thích khác. SeaweedFS 4.55 đã chạy thử đạt với Lakekeeper, PyIceberg,
+  SeaTunnel và StarRocks (ghi chậm hơn MinIO khoảng 30–60% trên một node).
+- **Lakekeeper 0.15 + MinIO RELEASE.2024-10**: lệnh xoá hàng loạt của Lakekeeper
+  không gửi header `Content-MD5`, MinIO bản này từ chối, nên xoá bảng (purge) để lại
+  tệp. Bật `legacy-md5-behavior: true` trong storage profile của warehouse.
+
 ## 2. Đường mạng cần mở
 
 | Từ | Tới | Cổng | Để làm gì |
@@ -67,12 +82,21 @@ bản lite không có bộ ký tự cũ (ví dụ VN8VN3) và báo ORA-28547.
    GRANT USAGE ON CATALOG iceberg_catalog TO USER 'etl_app'@'%';
    SET CATALOG iceberg_catalog;
    GRANT SELECT ON ALL TABLES IN ALL DATABASES TO USER 'etl_app'@'%';
+   -- REFRESH: sau khi công bố, nền tảng chạy REFRESH EXTERNAL TABLE để StarRocks
+   -- thấy dữ liệu mới. Thiếu quyền này lệnh thất bại không báo lỗi.
+   GRANT REFRESH ON ALL TABLES IN ALL DATABASES TO USER 'etl_app'@'%';
    SET CATALOG default_catalog;
-   -- Database native cho bảng cờ đồng bộ: tên = SYNC_FLAG_DATABASE,
+   GRANT OPERATE ON SYSTEM TO USER 'etl_app'@'%';
+   -- Database native cho bảng cờ đồng bộ: tên = SYNC_FLAG_DATABASE (lab dùng `mart`),
    -- hoặc LAKE_INGEST_NAMESPACE khi SYNC_FLAG_DATABASE để trống.
-   CREATE DATABASE IF NOT EXISTS raw;
-   GRANT ALL ON DATABASE raw TO USER 'etl_app'@'%';
+   CREATE DATABASE IF NOT EXISTS mart;
+   GRANT ALL ON DATABASE mart TO USER 'etl_app'@'%';
+   -- GRANT ALL ON DATABASE không bao gồm quyền trên bảng bên trong:
+   GRANT ALL ON ALL TABLES IN DATABASE mart TO USER 'etl_app'@'%';
    ```
+
+   Lệnh `GRANT … IN DATABASE` không nhận tiền tố catalog (`iceberg_catalog.raw`):
+   chọn catalog bằng `SET CATALOG` trước, như trên.
 
 3. Bảng cờ đồng bộ (chỉ khi `SYNC_FLAG_ENABLED=true`), sau khi stack đã chạy:
 
@@ -89,6 +113,12 @@ cp config/hazelcast.yaml.example config/hazelcast.yaml   # điền member-list =
 docker compose -f docker-compose.seatunnel.yml up -d
 curl -s http://<node>:5801/hazelcast/rest/maps/running-jobs   # trả [] là đã chạy
 ```
+
+Dùng image build từ `seatunnel/Dockerfile` (`dataplatform-etl-seatunnel:2.3.13`),
+không chạy thẳng `apache/seatunnel:2.3.13`. Image tự build thay ojdbc8, bật REST API
+của Hazelcast và gỡ driver openGauss có sẵn trong image gốc. Driver này chiếm tên
+lớp `org.postgresql.Driver`, khiến mọi nguồn PostgreSQL lỗi "Protocol error.
+Session setup failed".
 
 `SEATUNNEL_HEAP` đặt heap JVM (mặc định 8g). Nếu chỉ một số node tới được nguồn,
 gắn `member-attributes` trong `hazelcast.yaml` của các node đó và đặt
@@ -130,3 +160,6 @@ khởi động lại container mất healthcheck (cần quyền Docker socket).
 5. Bật **Đối soát** ở tab Đối soát của pipeline nếu cần so số dòng hằng ngày.
 6. Cài bản tin hằng ngày: [deploy/digest/README.md](../deploy/digest/README.md).
 7. Kiểm thư mục sao lưu `METADATA_BACKUP_HOST_DIR` có tệp sau 01:40 đêm đầu tiên.
+8. Chạy thử theo [KICH_BAN_DEMO.md](KICH_BAN_DEMO.md) (mỗi loại nguồn có kết quả mong
+   đợi). Hướng dẫn thao tác chi tiết cho người dùng:
+   [HUONG_DAN_SU_DUNG_ETL_HUB.docx](HUONG_DAN_SU_DUNG_ETL_HUB.docx).

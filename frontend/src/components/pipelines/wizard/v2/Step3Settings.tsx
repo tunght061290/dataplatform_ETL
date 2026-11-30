@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -121,6 +121,14 @@ export default function Step3Settings({
   );
   const showSuggestion =
     !!suggestedName && !meta.name.trim().toUpperCase().startsWith(suggestedName);
+  // Prefill an empty name once with the suggestion. As a placeholder it looked
+  // filled in while "Triển khai" stayed disabled with "Nhập tên pipeline".
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current || pipelineIdForExclude || !suggestedName) return;
+    prefilledRef.current = true;
+    if (!meta.name.trim()) setMeta({ ...meta, name: suggestedName });
+  }, [suggestedName, pipelineIdForExclude, meta, setMeta]);
   const crossQ = useCheckCrossPipelineCollisions(
     sinkSchema,
     sinkNames,
@@ -145,11 +153,12 @@ export default function Step3Settings({
       <Section title={t('pipelines.wizardV2.step5.secMeta', 'Thông tin pipeline')}>
         <div className="grid max-w-xl gap-3">
           <div className="space-y-1.5">
-            <Label className="text-sm">
+            <Label htmlFor="wizard-pipeline-name" className="text-sm">
               {t('pipelines.wizardV2.step5.fldName', 'Tên pipeline')}{' '}
               <span className="text-destructive">*</span>
             </Label>
             <Input
+              id="wizard-pipeline-name"
               value={meta.name}
               placeholder={suggestedName || t('pipelines.wizardV2.step5.fldNamePlaceholder')}
               onChange={(event) => setMeta({ ...meta, name: event.target.value })}

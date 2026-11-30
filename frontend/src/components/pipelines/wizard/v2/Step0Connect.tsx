@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Circle, Lock, XCircle } from 'lucide-react';
 import { Label } from '@/components/ui/label';
@@ -13,6 +14,7 @@ import { useConnections } from '@/hooks/useConnections';
 import { useAppConfig } from '@/hooks/useAppConfig';
 import CatalogStatusWidget from '@/components/catalog/CatalogStatusWidget';
 import type { Connection } from '@/types/connection';
+import { WIZARD_SOURCE_TYPES, sourceLabel } from '@/pages/connections/sourceTypes';
 
 interface Props {
   sourceConnectionId: string;
@@ -34,7 +36,12 @@ export default function Step0Connect({
   const sinkLabel = appConfig.data?.sink_label ?? 'Lakehouse';
   const i18nSinkVars = { lakehouseDb, sinkLabel };
 
-  const sources = sourcesQ.data?.items ?? [];
+  // Snapshot SSH has its own create flow and legacy types have no crawler or
+  // generator — offering them here led straight to an empty table picker.
+  // A pipeline being edited keeps showing its own source whatever its type.
+  const sources = (sourcesQ.data?.items ?? []).filter(
+    (c) => WIZARD_SOURCE_TYPES.includes(c.db_type) || c.id === sourceConnectionId,
+  );
 
   const source = useMemo(
     () => sources.find((c) => c.id === sourceConnectionId),
@@ -67,11 +74,20 @@ export default function Step0Connect({
             <SelectContent>
               {sources.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
-                  {c.name} <span className="text-xs text-muted-foreground">({c.db_type})</span>
+                  {c.name} <span className="text-xs text-muted-foreground">· {sourceLabel(c.db_type)}</span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {!sourcesQ.isLoading && sources.length === 0 && (
+            <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+              Chưa có kết nối nguồn nào.{' '}
+              <Link to="/connections?new=1" className="font-medium text-primary underline-offset-4 hover:underline">
+                Tạo kết nối nguồn
+              </Link>{' '}
+              rồi quay lại đây.
+            </p>
+          )}
           {source && <ConnectionHealthIndicator conn={source} />}
           {readOnly && (
             <p className="text-[11px] text-muted-foreground">

@@ -54,8 +54,8 @@ export interface PortfolioParams {
   group: string;
   page: number;
 }
-export function usePipelinePortfolio(params: PortfolioParams, live: boolean) {
-  return useQuery({queryKey:['pipeline-portfolio', params],
+export function usePipelinePortfolio(params: PortfolioParams, live: boolean, enabled = true) {
+  return useQuery({queryKey:['pipeline-portfolio', params], enabled,
     queryFn: () => api.get<Portfolio>('/monitoring/dashboard/portfolio', {params}).then(r=>r.data),
     staleTime:15_000, retry:1, refetchInterval:live ? 30_000 : false,
     refetchOnWindowFocus:live, refetchIntervalInBackground:false});

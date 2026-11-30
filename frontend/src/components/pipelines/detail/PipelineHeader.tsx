@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toastApiError } from '@/lib/apiError';
 import { MoreHorizontal, ArrowLeft, Bell, BellOff, Hourglass, Loader2, Pencil, Play, RotateCw, Square } from 'lucide-react';
@@ -46,6 +47,9 @@ interface Props {
   onPrimaryAction: () => void;
   onStop: () => void;
   onRefresh?: () => void;
+  /** Auto-refresh cadence in seconds and when the page last refreshed. */
+  autoRefreshSec?: number;
+  lastUpdatedAt?: number;
 }
 
 /**
@@ -75,8 +79,18 @@ export default function PipelineHeader({
   onPrimaryAction,
   onStop,
   onRefresh,
+  autoRefreshSec,
+  lastUpdatedAt,
 }: Props) {
   const { t } = useTranslation();
+  // Re-render every 5 s so "x giây trước" keeps moving between refreshes.
+  const [nowTick, setNowTick] = useState(Date.now);
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const agoSec = lastUpdatedAt ? Math.max(0, Math.round((nowTick - lastUpdatedAt) / 1000)) : null;
+  const agoLabel = agoSec == null ? '' : agoSec < 5 ? 'vừa xong' : agoSec < 60 ? `${agoSec} giây trước` : `${Math.round(agoSec / 60)} phút trước`;
   const { data: sub } = useSubscription();
   const watchMu = useWatch();
   const unwatchMu = useUnwatch();
@@ -158,18 +172,19 @@ export default function PipelineHeader({
         )}
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        {/* Auto-refresh status instead of a "Làm mới" button: the page
+            refreshes itself; a click still forces it now. */}
         {onRefresh && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="hidden sm:inline-flex"
+          <button
+            type="button"
             onClick={onRefresh}
             disabled={isRefreshing}
-            title={t('pipelines.detail.header.refreshTooltip')}
+            title={`Tự cập nhật mỗi ${autoRefreshSec ?? 30} giây (10 giây khi đang chạy). Bấm để cập nhật ngay.`}
+            className="hidden min-h-9 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:inline-flex"
           >
-            <RotateCw className={`mr-1 h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            {t('pipelines.detail.header.refresh')}
-          </Button>
+            <RotateCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden />
+            <span>Tự cập nhật{agoLabel ? ` · ${agoLabel}` : ''}</span>
+          </button>
         )}
         <Button
           variant={isWatching ? 'default' : 'outline'}
@@ -226,7 +241,7 @@ export default function PipelineHeader({
         </Button>
         <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="sm:hidden" aria-label={t('batchWorkflow.moreActions')}><MoreHorizontal className="h-4 w-4"/></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={isRefreshing} onSelect={onRefresh}>{t('pipelines.detail.header.refresh')}</DropdownMenuItem>
+            <DropdownMenuItem disabled={isRefreshing} onSelect={onRefresh}>Cập nhật ngay</DropdownMenuItem>
             <DropdownMenuItem disabled={isWatchPending} onSelect={toggleWatch}>{t(isWatching ? 'notifications.unwatch' : 'notifications.watch')}</DropdownMenuItem>
             <DropdownMenuItem disabled={isUpdating || isRunInFlight} onSelect={onEdit}>{t('pipelines.editAction')}</DropdownMenuItem>
           </DropdownMenuContent>

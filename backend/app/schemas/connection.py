@@ -42,6 +42,19 @@ DB_TYPES = {
 
 VALID_ROLES = {"source", "sink"}
 
+# Types a NEW connection may use: each one has a connection test, a catalog
+# crawler or a declared schema, and a SeaTunnel generator behind it. The rest
+# of DB_TYPES stays valid so connections created earlier still load.
+CREATABLE_DB_TYPES = {
+    "oracle",
+    "postgresql",
+    "mysql",
+    "sqlserver",
+    "file",
+    "rest_api",
+    "snapshot_folder",
+}
+
 
 # ─── Extra config per non-DB type ────────────────────────────────────────
 class FileExtra(BaseModel):
@@ -258,7 +271,13 @@ class ConnectionCreate(BaseModel):
     @field_validator("db_type")
     @classmethod
     def _check_db_type(cls, v: str) -> str:
-        return _validate_db_type(v)
+        v = _validate_db_type(v)
+        if v not in CREATABLE_DB_TYPES:
+            raise ValueError(
+                f"db_type '{v}' chưa hỗ trợ tạo kết nối mới "
+                f"(hỗ trợ: {', '.join(sorted(CREATABLE_DB_TYPES))})"
+            )
+        return v
 
     @field_validator("roles")
     @classmethod

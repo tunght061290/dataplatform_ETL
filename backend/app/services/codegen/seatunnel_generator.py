@@ -336,6 +336,43 @@ def _build_source_query(pipe: Pipeline, source_slug: str = "") -> str:
     return sql
 
 
+_PG_TZ_TYPES = ("timestamp with time zone", "timestamptz")
+
+
+def _pg_quote(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _pg_select_list(
+    columns: list[dict], wanted: list[str] | None = None,
+) -> str | None:
+    """Explicit PostgreSQL projection that reads `timestamptz` as UTC `timestamp`.
+
+    SeaTunnel 2.3.13 reads timestamptz as `OffsetDateTime`, creates the Iceberg
+    column as STRING, and its row converter then fails on every row ("Java 8
+    date/time type OffsetDateTime not supported", found 30/11/2026). Shifting to
+    UTC in the query keeps a real timestamp in the Lake. The JDBC session runs
+    in UTC (SeaTunnel's JVM zone), so the `col > '<watermark>'` cursor still
+    compares like with like.
+
+    None when there is nothing to rewrite (no tz column, or a mapped column
+    missing from the cache) — the caller keeps its plain projection.
+    """
+    by_name = {str(c.get("name") or ""): c for c in columns}
+    names = wanted if wanted else [str(c.get("name") or "") for c in columns]
+    if not names or any(n not in by_name for n in names):
+        return None
+    def is_tz(col: dict) -> bool:
+        return str(col.get("data_type") or "").strip().lower() in _PG_TZ_TYPES
+    if not any(is_tz(by_name[n]) for n in names):
+        return None
+    parts = []
+    for n in names:
+        q = _pg_quote(n)
+        parts.append(f"(src.{q} AT TIME ZONE 'UTC') AS {q}" if is_tz(by_name[n]) else f"src.{q}")
+    return ", ".join(parts)
+
+
 def _build_table_source_query(
     table: PipelineTable,
     pipeline_sync_mode: str,
@@ -406,6 +443,11 @@ def _build_table_source_query(
                     table_ordinal=getattr(table, "ordinal", None),
                 )
                 table_ref = f"{base_table} src"
+        elif db_type == "postgresql" and cached_columns and not singlestore_temporal_compat:
+            explicit = _pg_select_list(cached_columns, [c.strip('"') for c in cols])
+            if explicit:
+                select_list = explicit
+                table_ref = f"{base_table} src"
     else:
         select_list = "src.*"
         table_ref = f"{base_table} src"
@@ -420,6 +462,10 @@ def _build_table_source_query(
                 singlestore_temporal_compat=singlestore_temporal_compat,
                 table_ordinal=getattr(table, "ordinal", None),
             )
+            if explicit:
+                select_list = explicit
+        elif db_type == "postgresql" and cached_columns and not singlestore_temporal_compat:
+            explicit = _pg_select_list(cached_columns)
             if explicit:
                 select_list = explicit
     if physical_scope is not None:

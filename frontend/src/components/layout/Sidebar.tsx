@@ -1,7 +1,8 @@
 // Sidebar — Snowsight-style: logo, search trigger, nav, bottom user profile
 // area (avatar + name + notif + theme). Owns Cmd+K listener + GlobalCommand
 // Palette so toolbar shortcut works everywhere (no global Header needed).
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useLogoutConfirm } from '@/components/auth/useLogoutConfirm';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   LayoutDashboard,
@@ -55,19 +56,15 @@ const BOTTOM: NavItem[] = [{ to: '/settings', i18nKey: 'nav.settings', icon: Set
 
 export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { sidebarCollapsed, toggleSidebar, theme, toggleTheme } = useUIStore();
-  const { user, logout } = useAuthStore();
+  const { user } = useAuthStore();
   const moduleAccessQ = useMyModuleAccess(user?.id, Boolean(user));
   const isAdmin = hasRole(user, 'admin');
 
   // 2026-05-25 — surface Logout in the sidebar (under Settings) to match
   // OpenMetadata's UX. Logout is also available in the avatar dropdown
   // (UserMenu) for the /workspace route which hides the top header.
-  const onLogout = async () => {
-    await logout();
-    navigate('/login', { replace: true });
-  };
+  const { requestLogout: onLogout, logoutDialog } = useLogoutConfirm();
   // [Module 12 P0-4 2026-05-19] Palette state ở Zustand store + keyboard
   // listener consolidated trong useGlobalKeyboardShortcuts (AppLayout).
   // Sidebar chỉ dispatch open() cho click button.
@@ -239,6 +236,7 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
             </li>
           </ul>
         </nav>
+        {logoutDialog}
 
         {/* Quick actions row — chỉ hiện ở /workspace, các route khác đã đẩy
             lên Header. Nút collapse/expand vẫn cần ở mọi route nhưng đặt

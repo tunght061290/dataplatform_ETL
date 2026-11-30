@@ -1,42 +1,32 @@
-import { useEffect, useState } from 'react';
-import { toastApiError } from '@/lib/apiError';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n';
 import { toast } from 'sonner';
-import { CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, XCircle, Zap } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Info,
+  Loader2,
+  Lock,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import { toastApiError } from '@/lib/apiError';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   useCreateConnection,
   useTestConnectionById,
@@ -44,113 +34,96 @@ import {
   useUpdateConnection,
 } from '@/hooks/useConnections';
 import { useUpdateCrawlFilter } from '@/hooks/useCatalog';
-import { ConnectionTemplateGallery } from './ConnectionTemplates';
-import { ConnectionExtraFields } from './ConnectionExtraFields';
-import type { UseFormReturn } from 'react-hook-form';
 import {
-  CONN_ROLES,
   DB_TYPES,
   EMPTY_CRAWL_FILTER,
-  TESTABLE_DB_TYPES,
   type Connection,
   type ConnectionTestResult,
   type DbType,
 } from '@/types/connection';
 import { hasNonAscii, isValidSlug, slugify } from '@/lib/naming';
+import { cn } from '@/lib/utils';
+import {
+  Field,
+  FileFields,
+  REST_AUTH_OPTIONS,
+  RestEndpointFields,
+  Segmented,
+  SnapshotFields,
+  restSecretLabel,
+} from './ConnectionExtraFields';
+import {
+  MODE_LABEL,
+  SOURCE_TYPES,
+  sourceLabel,
+  sourceSpec,
+  type SourceKind,
+  type SourceTypeSpec,
+} from './sourceTypes';
 
-const DEFAULT_PORTS: Record<DbType, number> = {
-  postgresql: 5432,
-  mysql: 3306,
-  starrocks: 9030,
-  singlestore: 3306,
-  sqlserver: 1433,
-  oracle: 1521,
-  mongodb: 27017,
-  s3: 443,
-  rest_api: 443,
-  file: 0,
-  snapshot_folder: 22,
-};
-
-// [2026-05-22] Localized error messages — Zod default English ("String must
-// contain at least 1 character(s)") không phù hợp. Resolved via the i18n
-// singleton because the schema is module-scope (built once at the locale
-// active on load); covers the common set-language-then-reload flow.
-const REQUIRED_MSG = i18n.t('connections.requiredField', {
-  defaultValue: 'Bắt buộc nhập trường này',
-});
-
-// [081 / 2026-06-10] db_type ∈ {file, rest_api}: host/port/username/password
-// có thể trống (BE Pydantic enforce theo `extra.kind`). Field optional ở
-// schema layer, validation per-type qua superRefine ở dưới.
-const baseSchema = z.object({
-  name: z.string().min(1, REQUIRED_MSG).max(100),
+const schema = z.object({
+  name: z.string().max(100),
   slug: z.string().max(30),
   sink_table_prefix: z.string().max(30),
   db_type: z.enum(DB_TYPES),
-  host: z.string().max(255).optional().or(z.literal('')),
-  // port=0 cho file (không applicable); zod cần allow.
-  port: z.coerce.number().int().min(0).max(65535).optional(),
+  host: z.string().max(255),
+  port: z.coerce.number().int().min(0).max(65535),
   database_name: z.string().max(255),
-  username: z.string().max(64).optional().or(z.literal('')),
-  password: z.string().max(256).optional().or(z.literal('')),
+  username: z.string().max(64),
+  password: z.string().max(256),
   ssl_enabled: z.boolean(),
-  ca_certificate: z.string().max(16_384).optional().or(z.literal('')).refine(
-    (v) => !v || v.includes('-----BEGIN CERTIFICATE-----'),
-    {
-      message: i18n.t('connections.caPemInvalid', {
-        defaultValue: 'PEM không hợp lệ — phải bắt đầu bằng -----BEGIN CERTIFICATE-----',
-      }),
-    },
-  ),
+  ca_certificate: z.string().max(16_384),
   conn_timeout: z.coerce.number().int().min(1).max(300),
   max_pool_size: z.coerce.number().int().min(1).max(100),
-  roles: z.array(z.enum(CONN_ROLES)).min(1),
-  description: z.string().max(500).optional().or(z.literal('')),
-  // [081] Type-specific config; FileExtra | RestApiExtra union ở BE.
-  // Validate per-type ở submit handler (KHÔNG superRefine để giữ .extend() cho create mode).
+  description: z.string().max(500),
   extra: z.record(z.unknown()).optional(),
 });
+type FormData = z.infer<typeof schema>;
+type Extra = Record<string, unknown>;
 
-type FormData = z.infer<typeof baseSchema>;
+const FILE_EXTRA_DEFAULT: Extra = {
+  kind: 'file', storage: 'local', path: '', format: 'csv', encoding: 'utf-8',
+  delimiter: ',', has_header: true, quote_char: '"', json_root_path: '',
+};
+const REST_EXTRA_DEFAULT: Extra = {
+  kind: 'rest_api', base_url: '', method: 'GET', auth_kind: 'none', api_key_header: 'X-API-Key',
+  extra_headers: {}, response_path: '', pagination_kind: 'none', page_param: 'page', page_size: 100,
+  page_size_param: 'size', total_pages: 0, timeout_seconds: 30, verify_ssl: true,
+};
+const SNAPSHOT_EXTRA_DEFAULT: Extra = { kind: 'snapshot_folder', remote_base_path: '', ssh_fingerprint: '' };
 
-// File/REST_API defaults — gen sẵn khi user đổi db_type sang file/rest_api.
-const FILE_EXTRA_DEFAULT = {
-  kind: 'file',
-  storage: 'local',
-  path: '',
-  format: 'csv',
-  encoding: 'utf-8',
-  delimiter: ',',
-  has_header: true,
-  quote_char: '"',
-  json_root_path: '',
-} as const;
-const REST_EXTRA_DEFAULT = {
-  kind: 'rest_api',
-  base_url: '',
-  method: 'GET',
-  auth_kind: 'none',
-  api_key_header: 'X-API-Key',
-  extra_headers: {},
-  response_path: '',
-  // [081 P2] page-number pagination (SeaTunnel pageing). total_pages ≥1 khi bật.
-  pagination_kind: 'none',
-  page_param: 'page',
-  page_size: 100,
-  page_size_param: 'size',
-  total_pages: 1,
-  timeout_seconds: 30,
-  verify_ssl: true,
-} as const;
+function extraDefaults(kind: SourceKind): Extra | undefined {
+  if (kind === 'file') return { ...FILE_EXTRA_DEFAULT };
+  if (kind === 'rest_api') return { ...REST_EXTRA_DEFAULT };
+  if (kind === 'snapshot') return { ...SNAPSHOT_EXTRA_DEFAULT };
+  return undefined;
+}
 
-const SNAPSHOT_EXTRA_DEFAULT = {
-  kind: 'snapshot_folder',
-  remote_base_path: 'F:\\FTP\\HRM',
-  ssh_fingerprint: '',
-} as const;
+// Kết nối cũ thuộc loại không còn tạo mới (starrocks, singlestore…) vẫn sửa
+// được tên/ghi chú/thông tin máy chủ — dùng nhãn chung.
+function fallbackSpec(dbType: DbType): SourceTypeSpec {
+  return {
+    ...SOURCE_TYPES[1],
+    dbType,
+    label: sourceLabel(dbType),
+    tagline: 'Loại kết nối cũ — không còn hỗ trợ tạo pipeline mới',
+    databaseLabel: 'Database',
+    databasePlaceholder: '',
+    databaseHint: undefined,
+    databaseRequired: false,
+    prerequisites: [],
+    modes: [],
+    preview: undefined,
+  };
+}
 
-const IS_HOSTLESS = (dt: string) => dt === 'file' || dt === 'rest_api';
+const EMPTY: FormData = {
+  name: '', slug: '', sink_table_prefix: '', db_type: 'oracle', host: '', port: 1521,
+  database_name: '', username: '', password: '', ssl_enabled: false, ca_certificate: '',
+  conn_timeout: 30, max_pool_size: 10, description: '', extra: undefined,
+};
+
+const SSH_FP_RE = /^SHA256:[A-Za-z0-9+/]+={0,2}$/;
 
 interface Props {
   open: boolean;
@@ -159,1129 +132,713 @@ interface Props {
 }
 
 export default function ConnectionFormDialog({ open, onOpenChange, connection }: Props) {
-  const { t } = useTranslation();
   const isEdit = !!connection;
   const createMut = useCreateConnection();
   const updateMut = useUpdateConnection();
-  const testMut = useTestConnectionInline();
-  // [P1-1 2026-05-19] After create-success, if inline test was successful, fire
-  // test_by_id on the new connection so `last_test_status` persists. Without
-  // this, row shows "Untested" until user clicks Zap — confusing & inflates
-  // KPI Untested count.
+  const testInlineMut = useTestConnectionInline();
   const testByIdMut = useTestConnectionById();
+  const updateCrawlFilterMut = useUpdateCrawlFilter();
 
   const [showPwd, setShowPwd] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
-  // [C1 2026-05-18] Track whether user manually edited slug — if not, we
-  // auto-derive from `name` on every keystroke. Once user touches slug
-  // field, stop auto-deriving (preserve their intent).
+  const [testedDirty, setTestedDirty] = useState(false);
   const [slugTouched, setSlugTouched] = useState(false);
-  const [sinkPrefixTouched, setSinkPrefixTouched] = useState(false);
-  // Default ON for a new connection so "connect a source → see it in
-  // Catalog" works without a second edit trip. An existing connection
-  // hydrates from whatever it had persisted, in the reset-form effect below.
-  const [syncToOm, setSyncToOm] = useState(true);
-  // [D-127] Oracle only: crawl views too. Off by default — a source can hold
-  // thousands of (often INVALID) views.
+  const [prefixTouched, setPrefixTouched] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [extraErrors, setExtraErrors] = useState<Record<string, string | undefined>>({});
   const [includeViews, setIncludeViews] = useState(false);
-  const updateCrawlFilterMut = useUpdateCrawlFilter();
-
-  const form = useForm<FormData>({
-    resolver: zodResolver(
-      // Password requirement is type-dependent and enforced in onSubmit.
-      baseSchema,
-    ),
-    defaultValues: {
-      name: '',
-      slug: '',
-      sink_table_prefix: '',
-      db_type: 'postgresql',
-      host: '',
-      port: 5432,
-      database_name: '',
-      username: '',
-      password: '',
-      ssl_enabled: false,
-      ca_certificate: '',
-      conn_timeout: 30,
-      max_pool_size: 10,
-      roles: ['source'],
-      description: '',
-      extra: undefined,
-    },
-  });
-
-  // [P1-5 2026-05-19] Collapsible "SSL nâng cao" — only relevant when
-  // ssl_enabled. Default-open in edit mode if existing connection already
-  // stores a CA cert (so it's discoverable). Hidden block when ssl=false.
-  const [sslAdvancedOpen, setSslAdvancedOpen] = useState(false);
-  // Set once "Lưu & Kiểm tra" created the connection in this dialog session.
-  // If its test failed the dialog stays open; the next Save must UPDATE that
-  // row — it used to create a second connection.
+  const [schemaScope, setSchemaScope] = useState('');
+  // Set once "Lưu và kiểm tra" created the row in this dialog session: if the
+  // test then failed the dialog stays open, and the next save must UPDATE that
+  // row instead of creating a second one.
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const form = useForm<FormData>({ resolver: zodResolver(schema), defaultValues: EMPTY });
 
   useEffect(() => {
-    // [M3-M3 audit round 3] Clear testResult on both open AND close to
-    // prevent stale result flash during Dialog exit animation or reopen.
-    if (!open) {
-      setTestResult(null);
-      return;
-    }
-    if (open) {
-      setTestResult(null);
-      setShowPwd(false);
-      setCreatedId(null);
-      // Edit mode: slug already exists → mark touched so we don't auto-derive.
-      setSlugTouched(!!connection);
-      setSinkPrefixTouched(!!connection);
-      form.reset(
-        connection
-          ? {
-              name: connection.name,
-              slug: connection.slug,
-              sink_table_prefix: connection.sink_table_prefix || connection.slug,
-              db_type: connection.db_type,
-              host: connection.host ?? '',
-              port: connection.port ?? 0,
-              database_name: connection.database_name,
-              username: connection.username ?? '',
-              password: '',
-              ssl_enabled: connection.ssl_enabled,
-              ca_certificate: connection.ca_certificate ?? '',
-              conn_timeout: connection.conn_timeout,
-              max_pool_size: connection.max_pool_size,
-              roles: connection.roles,
-              description: connection.description ?? '',
-              extra: connection.extra && Object.keys(connection.extra).length > 0
-                ? connection.extra
-                : undefined,
-            }
-          : {
-              name: '',
-              slug: '',
-              sink_table_prefix: '',
-              db_type: 'postgresql',
-              host: '',
-              port: 5432,
-              database_name: '',
-              username: '',
-              password: '',
-              ssl_enabled: false,
-              ca_certificate: '',
-              conn_timeout: 30,
-              max_pool_size: 10,
-              roles: ['source'],
-              description: '',
-              extra: undefined,
-            },
-      );
-      // Auto-expand CA cert block if existing connection already has one stored.
-      setSslAdvancedOpen(!!connection?.ca_certificate);
-      setSyncToOm(connection ? !!connection.crawl_filter?.sync_to_om : true);
-      setIncludeViews(!!connection?.crawl_filter?.include_views);
-    }
+    setTestResult(null);
+    if (!open) return;
+    setShowPwd(false);
+    setCreatedId(null);
+    setExtraErrors({});
+    setSlugTouched(!!connection);
+    setPrefixTouched(!!connection);
+    setIncludeViews(!!connection?.crawl_filter?.include_views);
+    setSchemaScope((connection?.crawl_filter?.schema_includes ?? []).join(', '));
+    setAdvancedOpen(false);
+    form.reset(
+      connection
+        ? {
+            name: connection.name,
+            slug: connection.slug,
+            sink_table_prefix: connection.sink_table_prefix || connection.slug,
+            db_type: connection.db_type,
+            host: connection.host ?? '',
+            port: connection.port ?? 0,
+            database_name: connection.database_name ?? '',
+            username: connection.username ?? '',
+            password: '',
+            ssl_enabled: connection.ssl_enabled,
+            ca_certificate: connection.ca_certificate ?? '',
+            conn_timeout: connection.conn_timeout,
+            max_pool_size: connection.max_pool_size,
+            description: connection.description ?? '',
+            extra: connection.extra && Object.keys(connection.extra).length > 0 ? connection.extra : undefined,
+          }
+        : EMPTY,
+    );
   }, [open, connection, form]);
 
-  // [C1 2026-05-18] Auto-derive slug from name while user hasn't touched
-  // slug field. Once they edit slug manually, lock it.
-  const nameWatch = form.watch('name');
+  const values = form.watch();
+  const dbType = values.db_type;
+  const spec = sourceSpec(dbType) ?? fallbackSpec(dbType);
+  const kind = spec.kind;
+  const extra = (values.extra ?? {}) as Extra;
+  const secretStored = isEdit && !!connection?.secret_configured;
+  const authKind = String(extra.auth_kind ?? 'none');
+  const needsSecret = kind === 'database' || kind === 'snapshot' || (kind === 'rest_api' && authKind !== 'none');
+  const showPrefix = kind !== 'snapshot';
+  const prefixLocked = isEdit && (connection?.pipelines_count ?? 0) > 0;
+
+  // Slug + tiền tố tự sinh từ tên cho tới khi người dùng tự sửa.
   useEffect(() => {
     if (isEdit) return;
-    if (slugTouched) return;
-    const next = slugify(nameWatch || '');
-    form.setValue('slug', next === 'c_unnamed' ? '' : next, {
-      shouldValidate: false,
+    const next = slugify(values.name || '');
+    const derived = next === 'c_unnamed' ? '' : next;
+    if (!slugTouched) form.setValue('slug', derived);
+    if (!prefixTouched) form.setValue('sink_table_prefix', derived);
+  }, [values.name, slugTouched, prefixTouched, isEdit, form]);
+
+  const selectType = (s: SourceTypeSpec) => {
+    if (s.dbType === dbType) return;
+    form.setValue('db_type', s.dbType);
+    form.setValue('port', s.defaultPort);
+    form.setValue('extra', extraDefaults(s.kind));
+    form.setValue('database_name', '');
+    form.clearErrors();
+    setExtraErrors({});
+    setTestResult(null);
+    bodyRef.current?.scrollTo({ top: 0 });
+  };
+
+  const setExtra = (patch: Extra) => {
+    form.setValue('extra', { ...extra, ...patch }, { shouldDirty: true });
+    setExtraErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(patch).forEach((k) => delete next[k]);
+      return next;
     });
-    if (!sinkPrefixTouched) {
-      form.setValue('sink_table_prefix', next === 'c_unnamed' ? '' : next, {
-        shouldValidate: false,
-      });
+  };
+
+  const slugError = !values.slug
+    ? 'Cần mã kỹ thuật'
+    : hasNonAscii(values.slug)
+      ? 'Không dùng dấu tiếng Việt'
+      : !isValidSlug(values.slug)
+        ? 'Chỉ a-z, 0-9, _; bắt đầu bằng chữ thường; 2–30 ký tự'
+        : null;
+  const prefixError = !showPrefix
+    ? null
+    : !values.sink_table_prefix
+      ? 'Cần tiền tố tên bảng'
+      : hasNonAscii(values.sink_table_prefix)
+        ? 'Không dùng dấu tiếng Việt'
+        : !isValidSlug(values.sink_table_prefix)
+          ? 'Chỉ a-z, 0-9, _; bắt đầu bằng chữ thường; 2–30 ký tự'
+          : null;
+
+  /** Kiểm tra theo từng loại; gắn lỗi vào đúng ô và cuộn tới ô đầu tiên. */
+  const validate = (full: boolean): boolean => {
+    form.clearErrors();
+    const v = form.getValues();
+    const ex = (v.extra ?? {}) as Extra;
+    const fieldErr: [keyof FormData, string][] = [];
+    const exErr: Record<string, string> = {};
+    if (kind === 'database' || kind === 'snapshot') {
+      if (!v.host.trim()) fieldErr.push(['host', 'Cần địa chỉ máy chủ']);
+      if (!v.port || v.port < 1) fieldErr.push(['port', 'Cổng 1–65535']);
+      if (kind === 'database' && spec.databaseRequired && !v.database_name.trim()) {
+        fieldErr.push(['database_name', `Cần ${spec.databaseLabel ?? 'database'}`]);
+      }
+      if (!v.username.trim()) fieldErr.push(['username', 'Cần tài khoản']);
     }
-  }, [nameWatch, slugTouched, sinkPrefixTouched, isEdit, form]);
-
-  const slugValue = form.watch('slug');
-  const sinkPrefixValue = form.watch('sink_table_prefix');
-  // Slug là định danh vận hành duy nhất. Source-only vẫn auto-derive từ name
-  // nhưng ẩn khỏi UI để giảm noise; sink_table_prefix bên dưới mới là phần
-  // người dùng cần kiểm soát cho naming bảng SS.
-  const rolesValue = form.watch('roles') ?? [];
-  const slugInvalidForCreate =
-    !connection && (!slugValue || !isValidSlug(slugValue) || hasNonAscii(slugValue));
-  // An invalid slug must be fixable: when it would block Save, show the field
-  // even for source-only connections (it used to stay hidden while Save sat
-  // disabled with no explanation).
-  const showSlugField = rolesValue.includes('sink') || slugInvalidForCreate;
-  const slugHasUnicode = hasNonAscii(slugValue || '');
-  const slugFormatOk = !slugValue || isValidSlug(slugValue);
-  const slugError = slugHasUnicode
-    ? t('connections.slugUnicodeError', 'Slug không được chứa dấu tiếng Việt')
-    : !slugFormatOk
-      ? t(
-          'connections.slugFormatError',
-          'Slug không hợp lệ — chỉ a-z, 0-9, _; bắt đầu bằng chữ thường',
-        )
-      : null;
-  const sinkPrefixHasUnicode = hasNonAscii(sinkPrefixValue || '');
-  const sinkPrefixFormatOk = !sinkPrefixValue || isValidSlug(sinkPrefixValue);
-  const sinkPrefixError = sinkPrefixHasUnicode
-    ? t('connections.sinkPrefixUnicodeError', 'Prefix không được chứa dấu tiếng Việt')
-    : !sinkPrefixFormatOk
-      ? t(
-          'connections.sinkPrefixFormatError',
-          'Prefix không hợp lệ — chỉ a-z, 0-9, _; bắt đầu bằng chữ thường',
-        )
-      : null;
-  const sinkPrefixLocked = isEdit && (connection?.pipelines_count ?? 0) > 0;
-
-  // [M3-M2 audit round 3] Clear ghost CA cert when SSL toggled off
-  const sslEnabled = form.watch('ssl_enabled');
-  useEffect(() => {
-    if (!sslEnabled) {
-      form.setValue('ca_certificate', '', { shouldValidate: false });
+    if (needsSecret && !v.password && !secretStored) {
+      fieldErr.push(['password', kind === 'rest_api' ? 'Cần thông tin xác thực' : 'Cần mật khẩu']);
     }
-  }, [sslEnabled, form]);
-
-  const dbType = form.watch('db_type');
-  const isTestable = TESTABLE_DB_TYPES.includes(dbType);
-
-  // [081] Khi user đổi db_type sang file/rest_api, set extra defaults nếu chưa có.
-  // Khi chuyển NGƯỢC lại (vd rest_api → mysql), clear extra để không gửi rác lên BE.
-  useEffect(() => {
-    const currentExtra = form.getValues('extra');
-    if (dbType === 'file' && currentExtra?.kind !== 'file') {
-      form.setValue('extra', { ...FILE_EXTRA_DEFAULT }, { shouldValidate: false });
-    } else if (dbType === 'rest_api' && currentExtra?.kind !== 'rest_api') {
-      form.setValue('extra', { ...REST_EXTRA_DEFAULT }, { shouldValidate: false });
-    } else if (dbType === 'snapshot_folder' && currentExtra?.kind !== 'snapshot_folder') {
-      form.setValue('extra', { ...SNAPSHOT_EXTRA_DEFAULT }, { shouldValidate: false });
-      form.setValue('port', 22);
-      form.setValue('database_name', '');
-      form.setValue('roles', ['source']);
-    } else if (!IS_HOSTLESS(dbType) && dbType !== 'snapshot_folder' && currentExtra?.kind) {
-      form.setValue('extra', undefined, { shouldValidate: false });
+    if (kind === 'file' && !String(ex.path ?? '').trim()) exErr.path = 'Cần đường dẫn tệp hoặc thư mục';
+    if (kind === 'rest_api') {
+      const url = String(ex.base_url ?? '').trim();
+      if (!url) exErr.base_url = 'Cần URL endpoint';
+      else if (!/^https?:\/\/[^\s/]+/i.test(url)) exErr.base_url = 'URL phải bắt đầu bằng http:// hoặc https://';
     }
-  }, [dbType, form]);
+    if (kind === 'snapshot') {
+      if (!String(ex.remote_base_path ?? '').trim()) exErr.remote_base_path = 'Cần thư mục gốc';
+      const fp = String(ex.ssh_fingerprint ?? '');
+      if (!fp) exErr.ssh_fingerprint = 'Cần SSH fingerprint';
+      else if (!SSH_FP_RE.test(fp)) exErr.ssh_fingerprint = 'Dạng SHA256:… (kết quả của ssh-keygen -lf)';
+    }
+    if (full) {
+      if (!v.name.trim()) fieldErr.push(['name', 'Cần tên hiển thị']);
+      if (!isEdit && slugError) {
+        setAdvancedOpen(true);
+        fieldErr.push(['slug', slugError]);
+      }
+      if (prefixError && !prefixLocked) fieldErr.push(['sink_table_prefix', prefixError]);
+    }
+    fieldErr.forEach(([name, message]) => form.setError(name, { message }));
+    setExtraErrors(exErr);
+    const EXTRA_INPUT_ID: Record<string, string> = {
+      path: 'extra-path', base_url: 'extra-url', remote_base_path: 'extra-base', ssh_fingerprint: 'extra-fp',
+    };
+    const firstExtra = Object.keys(exErr)[0];
+    const id = fieldErr[0] ? `conn-${String(fieldErr[0][0])}` : firstExtra ? EXTRA_INPUT_ID[firstExtra] : null;
+    if (id) {
+      window.setTimeout(() => {
+        const el = document.getElementById(id);
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el?.focus({ preventScroll: true });
+      }, 0);
+      return false;
+    }
+    return true;
+  };
+
+  const testing = testInlineMut.isPending || testByIdMut.isPending;
+  const saving = createMut.isPending || updateMut.isPending || updateCrawlFilterMut.isPending;
 
   const onTest = async () => {
     setTestResult(null);
-    const pwdInForm = form.getValues('password');
-    const useStoredPwd = isEdit && !!connection?.secret_configured && !pwdInForm;
-    if (useStoredPwd && form.formState.isDirty) {
-      toast.info('Bạn đang có thay đổi chưa lưu. Hãy bấm “Lưu và kiểm tra” để test đúng cấu hình mới.');
-      return;
-    }
     const v = form.getValues();
-    // [081] File/REST_API: validate khác — host/port/username KHÔNG bắt buộc.
-    // File không có secret; rest_api có thể auth_kind=none.
-    const isHostless = IS_HOSTLESS(v.db_type);
-    const isSnapshot = v.db_type === 'snapshot_folder';
-    let fields: Parameters<typeof form.trigger>[0];
-    if (isHostless) {
-      fields = useStoredPwd ? ['db_type'] : ['db_type', 'password'];
-    } else if (isSnapshot) {
-      fields = useStoredPwd
-        ? ['db_type', 'host', 'port', 'username']
-        : ['db_type', 'host', 'port', 'username', 'password'];
-    } else {
-      fields = useStoredPwd
-        ? ['db_type', 'host', 'port', 'database_name', 'username']
-        : ['db_type', 'host', 'port', 'database_name', 'username', 'password'];
-    }
-    const ok = await form.trigger(fields);
-    if (!ok) return;
-    // Manual per-type validation
-    if (v.db_type === 'file') {
-      const ex = (v.extra ?? {}) as Record<string, unknown>;
-      if (!ex.path) {
-        toast.error(t('connections.extra.pathRequired', 'Đường dẫn file bắt buộc.'));
-        return;
-      }
-    } else if (v.db_type === 'rest_api') {
-      const ex = (v.extra ?? {}) as Record<string, unknown>;
-      if (!ex.base_url) {
-        toast.error(t('connections.extra.urlRequired', 'Base URL bắt buộc.'));
-        return;
-      }
-      if (ex.auth_kind && ex.auth_kind !== 'none' && !v.password && !useStoredPwd) {
-        toast.error(t('connections.passwordRequired'));
-        return;
-      }
-    } else if (v.db_type === 'snapshot_folder') {
-      const ex = (v.extra ?? {}) as Record<string, unknown>;
-      if (!v.host || !v.port || !v.username || !ex.remote_base_path || !ex.ssh_fingerprint || (!v.password && !useStoredPwd)) {
-        toast.error('Cần host, port, tài khoản, mật khẩu, thư mục gốc và SSH fingerprint.');
-        return;
-      }
-    } else if (!isEdit && !pwdInForm) {
-      toast.error(t('connections.passwordRequired'));
+    const useStored = secretStored && !v.password;
+    if (useStored && form.formState.isDirty) {
+      toast.info('Có thay đổi chưa lưu — bấm "Lưu và kiểm tra" để kiểm tra cấu hình mới, hoặc nhập lại mật khẩu.');
       return;
     }
+    if (!validate(false)) return;
+    const hostless = kind === 'file' || kind === 'rest_api';
     try {
-      const res = useStoredPwd
+      const res = useStored
         ? await testByIdMut.mutateAsync(connection!.id)
-        : await testMut.mutateAsync({
+        : await testInlineMut.mutateAsync({
             db_type: v.db_type,
-            host: isHostless ? undefined : v.host,
-            port: isHostless ? undefined : v.port,
-            database_name: isHostless || isSnapshot ? undefined : v.database_name,
-            username: isHostless ? undefined : v.username,
+            host: hostless ? undefined : v.host.trim(),
+            port: hostless ? undefined : v.port,
+            database_name: kind === 'database' ? v.database_name.trim() : undefined,
+            username: hostless ? undefined : v.username.trim(),
             password: v.password || undefined,
             ssl_enabled: v.ssl_enabled,
             ca_certificate: v.ssl_enabled && v.ca_certificate ? v.ca_certificate : null,
             conn_timeout: Math.min(v.conn_timeout, 60),
-            extra: isHostless || isSnapshot ? v.extra : undefined,
+            extra: kind === 'database' ? undefined : v.extra,
           });
       setTestResult(res);
+      setTestedDirty(form.formState.isDirty);
     } catch (e: unknown) {
-      toastApiError(e, t('connections.testFailed', 'Test kết nối thất bại'));
+      toastApiError(e, 'Kiểm tra kết nối thất bại');
     }
   };
 
-  const onSubmit = async (data: FormData) => {
-    // [C1 2026-05-18] Hard-block invalid slug on create. Edit mode skips
-    // (slug disabled + immutable). Defensive — Submit button is already
-    // disabled but a race or programmatic submit could slip through.
-    if (!isEdit) {
-      if (!isValidSlug(data.slug) || hasNonAscii(data.slug)) {
-        toast.error(
-          t(
-            'connections.slugFormatError',
-            'Slug không hợp lệ — chỉ a-z, 0-9, _; bắt đầu bằng chữ thường',
-          ),
-        );
-        return;
-      }
+  const crawlFilterFor = (base: Connection['crawl_filter'] | undefined) => {
+    const scope = schemaScope.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+    return {
+      ...EMPTY_CRAWL_FILTER,
+      ...(base ?? {}),
+      include_views: dbType === 'oracle' && includeViews,
+      schema_includes: scope,
+    };
+  };
+
+  const onSubmit = async () => {
+    if (!validate(true)) return;
+    const v = form.getValues();
+    const hostless = kind === 'file' || kind === 'rest_api';
+    const ssl = kind === 'database' && v.ssl_enabled;
+    const common: Record<string, unknown> = {
+      name: v.name.trim(),
+      ssl_enabled: ssl,
+      ca_certificate: ssl && v.ca_certificate ? v.ca_certificate : null,
+      conn_timeout: v.conn_timeout,
+      max_pool_size: v.max_pool_size,
+      description: v.description.trim() || null,
+    };
+    if (showPrefix && !prefixLocked) common.sink_table_prefix = v.sink_table_prefix;
+    if (!hostless) {
+      common.host = v.host.trim();
+      common.port = v.port;
+      common.database_name = kind === 'database' ? v.database_name.trim() : '';
+      common.username = v.username.trim();
     }
-    if (
-      !isValidSlug(data.sink_table_prefix) ||
-      hasNonAscii(data.sink_table_prefix)
-    ) {
-      toast.error(
-        t(
-          'connections.sinkPrefixFormatError',
-          'Prefix không hợp lệ — chỉ a-z, 0-9, _; bắt đầu bằng chữ thường',
-        ),
-      );
-      return;
-    }
-    const hostless = IS_HOSTLESS(data.db_type);
-    const snapshot = data.db_type === 'snapshot_folder';
-    const extra = (data.extra ?? {}) as Record<string, unknown>;
-    if (!hostless && !data.password && (!isEdit || !connection?.secret_configured)) {
-      toast.error(t('connections.passwordRequired'));
-      return;
-    }
-    if (
-      data.db_type === 'rest_api' &&
-      extra.auth_kind && extra.auth_kind !== 'none' &&
-      !data.password && (!isEdit || !connection?.secret_configured)
-    ) {
-      toast.error(t('connections.passwordRequired'));
-      return;
-    }
-    if (data.db_type === 'file' && !extra.path) {
-      toast.error(t('connections.extra.pathRequired', 'Đường dẫn file bắt buộc.'));
-      return;
-    }
-    if (snapshot && (!data.host || !data.port || !data.username || !extra.remote_base_path || !extra.ssh_fingerprint || (!data.password && (!isEdit || !connection?.secret_configured)))) {
-      toast.error('Cần host, port, tài khoản, mật khẩu, thư mục gốc và SSH fingerprint.');
-      return;
-    }
+    if (v.extra && kind !== 'database') common.extra = v.extra;
+    if (v.password) common.password = v.password;
+
     try {
-      // [P0-3 2026-05-19] db_type intentionally omitted from update payload —
-      // BE schema now rejects it; keep FE in lockstep.
-      // ca_certificate sent as null when ssl disabled to clear stale value.
-      const sslCert = data.ssl_enabled && data.ca_certificate ? data.ca_certificate : null;
-      const isHostless = IS_HOSTLESS(data.db_type);
-      // [081] File/REST_API: omit host/port/database/user; gửi extra.
       let savedId: string;
       if (isEdit && connection) {
-        const payload: Record<string, unknown> = {
-          name: data.name,
-          sink_table_prefix: data.sink_table_prefix,
-          ssl_enabled: data.ssl_enabled,
-          ca_certificate: sslCert,
-          conn_timeout: data.conn_timeout,
-          max_pool_size: data.max_pool_size,
-          roles: data.roles,
-          description: data.description || null,
-        };
-        if (!isHostless) {
-          payload.host = data.host;
-          payload.port = data.port;
-          payload.database_name = data.database_name;
-          payload.username = data.username;
-        }
-        if (data.extra) payload.extra = data.extra;
-        if (data.password) payload.password = data.password;
-        const updated = await updateMut.mutateAsync({ id: connection.id, payload });
+        const updated = await updateMut.mutateAsync({ id: connection.id, payload: common });
         savedId = updated.id;
-        // Only when it actually changed, and merged into the existing filter
-        // so schema_includes and friends are not wiped.
-        const prevSync = !!connection.crawl_filter?.sync_to_om;
-        const prevViews = !!connection.crawl_filter?.include_views;
-        const views = connection.db_type === 'oracle' && includeViews;
-        if (syncToOm !== prevSync || views !== prevViews) {
-          await updateCrawlFilterMut.mutateAsync({
-            connectionId: connection.id,
-            filter: { ...connection.crawl_filter, sync_to_om: syncToOm, include_views: views },
-          });
+        const before = connection.crawl_filter ?? EMPTY_CRAWL_FILTER;
+        const next = crawlFilterFor(before);
+        const changed =
+          !!before.include_views !== next.include_views ||
+          (before.schema_includes ?? []).join(',') !== next.schema_includes.join(',');
+        if (kind === 'database' && changed) {
+          await updateCrawlFilterMut.mutateAsync({ connectionId: connection.id, filter: next });
         }
       } else if (createdId) {
-        const payload: Record<string, unknown> = {
-          name: data.name,
-          sink_table_prefix: data.sink_table_prefix,
-          ssl_enabled: data.ssl_enabled,
-          ca_certificate: sslCert,
-          conn_timeout: data.conn_timeout,
-          max_pool_size: data.max_pool_size,
-          roles: data.roles,
-          description: data.description || null,
-        };
-        if (!isHostless) {
-          payload.host = data.host;
-          payload.port = data.port;
-          payload.database_name = snapshot ? '' : data.database_name;
-          payload.username = data.username;
-        }
-        if (data.extra) payload.extra = data.extra;
-        if (data.password) payload.password = data.password;
-        const updated = await updateMut.mutateAsync({ id: createdId, payload });
+        const updated = await updateMut.mutateAsync({ id: createdId, payload: common });
         savedId = updated.id;
       } else {
         const created = await createMut.mutateAsync({
-          name: data.name,
-          slug: data.slug,
-          sink_table_prefix: data.sink_table_prefix,
-          db_type: data.db_type,
-          // RDBMS-only fields — undefined cho file/rest_api để BE bỏ qua.
-          host: isHostless ? undefined : data.host,
-          port: isHostless ? undefined : data.port,
-          database_name: isHostless || snapshot ? '' : data.database_name,
-          username: isHostless ? undefined : data.username,
-          password: data.password || undefined,
-          ssl_enabled: data.ssl_enabled,
-          ca_certificate: sslCert,
-          conn_timeout: data.conn_timeout,
-          max_pool_size: data.max_pool_size,
-          roles: data.roles,
-          description: data.description || null,
-          extra: data.extra,
-        });
+          ...(common as object),
+          slug: v.slug,
+          db_type: v.db_type,
+          roles: ['source'],
+          database_name: (common.database_name as string) ?? '',
+          ...(kind === 'database' ? { crawl_filter: crawlFilterFor(undefined) } : {}),
+        } as Parameters<typeof createMut.mutateAsync>[0]);
         savedId = created.id;
         setCreatedId(created.id);
-        // Persist the flag on the freshly-created row. RDBMS sources only —
-        // a hostless source has no schema to mirror. Non-fatal: the operator
-        // can flip it later from the edit dialog. Only `sync_to_om` is sent;
-        // the crawl_filter defaults are applied server-side.
-        const views = data.db_type === 'oracle' && includeViews;
-        if ((syncToOm || views) && !isHostless && data.roles.includes('source')) {
-          updateCrawlFilterMut.mutate({
-            connectionId: created.id,
-            filter: { ...EMPTY_CRAWL_FILTER, sync_to_om: syncToOm, include_views: views },
-          });
-        }
       }
 
-      if (isTestable) {
-        const checked = await testByIdMut.mutateAsync(savedId);
-        setTestResult(checked);
-        if (!checked.success) {
-          toast.error('Đã lưu nhưng kết nối chưa đạt', {
-            description: checked.message,
-          });
-          // Giữ dialog mở để operator sửa ngay; trạng thái failed đã được BE lưu.
-          return;
-        }
-        toast.success(isEdit ? 'Đã lưu và kiểm tra thành công' : 'Đã tạo và kiểm tra thành công');
-      } else {
-        toast.success(isEdit ? t('connections.updated') : t('connections.created'));
+      const checked = await testByIdMut.mutateAsync(savedId);
+      setTestResult(checked);
+      setTestedDirty(false);
+      if (!checked.success) {
+        toast.error('Đã lưu, nhưng kết nối chưa thông', { description: checked.message });
+        return;
       }
+      toast.success(isEdit ? 'Đã lưu và kiểm tra thành công' : 'Đã tạo kết nối và kiểm tra thành công');
       onOpenChange(false);
     } catch (e: unknown) {
-      toastApiError(
-        e,
-        isEdit
-          ? t('connections.updateFailed', 'Cập nhật kết nối thất bại')
-          : t('connections.createFailed', 'Tạo kết nối thất bại'),
-      );
+      toastApiError(e, isEdit ? 'Cập nhật kết nối thất bại' : 'Tạo kết nối thất bại');
     }
   };
 
-  // [C1 2026-05-18] Disable submit if create-mode slug is invalid. Edit
-  // bypasses this gate since slug field is read-only.
-  const slugBlocksSubmit =
-    !isEdit && (!slugValue || !isValidSlug(slugValue) || hasNonAscii(slugValue));
-  // Only a field the user can see may block Save: the prefix input exists
-  // only for source connections that are not Snapshot SSH.
-  const sinkPrefixVisible = rolesValue.includes('source') && dbType !== 'snapshot_folder';
-  const sinkPrefixBlocksSubmit =
-    sinkPrefixVisible &&
-    (!sinkPrefixValue || !isValidSlug(sinkPrefixValue) || hasNonAscii(sinkPrefixValue));
+  const preview = spec.preview?.({ host: values.host, port: values.port, database: values.database_name });
+  const secret = kind === 'rest_api' ? restSecretLabel(authKind) : null;
+  const grouped = useMemo(
+    () => [
+      { title: 'Cơ sở dữ liệu', items: SOURCE_TYPES.filter((s) => s.group === 'database') },
+      { title: 'Tệp và API', items: SOURCE_TYPES.filter((s) => s.group === 'file_api') },
+    ],
+    [],
+  );
 
-  const submitting = createMut.isPending || updateMut.isPending || testByIdMut.isPending;
+  const reg = (name: keyof FormData) => ({ id: `conn-${name}`, 'aria-invalid': !!form.formState.errors[name] });
+  const err = (name: keyof FormData) => form.formState.errors[name]?.message as string | undefined;
+
+  const passwordField = needsSecret && (
+    <Field
+      label={secret?.label ?? (kind === 'snapshot' ? 'Mật khẩu SSH' : 'Mật khẩu')}
+      required={!secretStored}
+      htmlFor="conn-password"
+      error={err('password')}
+      hint={secretStored ? 'Đã lưu mật khẩu (mã hóa AES-256-GCM). Để trống để giữ nguyên.' : secret?.hint ?? 'Được mã hóa AES-256-GCM trước khi lưu.'}
+    >
+      <div className="relative">
+        <Input
+          {...form.register('password')}
+          {...reg('password')}
+          type={showPwd ? 'text' : 'password'}
+          autoComplete="new-password"
+          className="pr-10"
+          placeholder={secretStored ? '••••••••  (giữ nguyên)' : secret?.placeholder ?? 'Nhập mật khẩu'}
+        />
+        <button
+          type="button"
+          className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+          onClick={() => setShowPwd((s) => !s)}
+          aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+        >
+          {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+    </Field>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent dismissOnOutsideClick={false} className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>
-            {isEdit ? t('connections.editTitle') : t('connections.createTitle')}
+      <DialogContent
+        dismissOnOutsideClick={false}
+        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+      >
+        <DialogHeader className="border-b px-6 py-4 text-left">
+          <DialogTitle className="text-lg">
+            {isEdit ? `Sửa kết nối · ${connection?.name}` : 'Tạo kết nối nguồn'}
           </DialogTitle>
           <DialogDescription>
-            {isEdit ? t('connections.editDesc') : t('connections.createDesc')}
+            {isEdit
+              ? 'Cập nhật thông tin rồi bấm "Lưu và kiểm tra". Loại nguồn không đổi được sau khi tạo.'
+              : 'Chọn loại nguồn — form sẽ hiện đúng những thông tin cần nhập cho loại đó.'}
           </DialogDescription>
         </DialogHeader>
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
-            {/* UX_EVALUATION fix #3 — sticky test result at top of form so the
-                user doesn't need to scroll back down after clicking Test. The
-                duplicate block at the bottom is removed below. */}
-            {testResult && (
-              <div
-                className={`sticky top-0 z-10 -mx-1 mb-2 rounded-md border px-3 py-2 text-sm flex items-start gap-2 backdrop-blur ${
-                  testResult.success
-                    ? 'border-success/40 bg-success/10 text-success'
-                    : 'border-destructive/40 bg-destructive/10 text-destructive'
-                }`}
-              >
-                {testResult.success ? (
-                  <CheckCircle2 className="h-4 w-4 mt-0.5" />
-                ) : (
-                  <XCircle className="h-4 w-4 mt-0.5" />
-                )}
-                <div className="flex-1">
-                  <div className="font-medium">
-                    {testResult.success ? t('connections.testOk') : t('connections.testFailed')}
-                  </div>
-                  <div className="text-xs mt-0.5 break-all">
-                    {testResult.message}
-                    {testResult.success && testResult.latency_ms != null && (
-                      <span className="ml-1">· {testResult.latency_ms}ms</span>
-                    )}
-                  </div>
-                  {testResult.success && form.formState.isDirty && (
-                    <div className="mt-1 text-xs font-medium">
-                      Đây là kết quả test thử; thay đổi trên form chưa được lưu.
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            {/* C4 — Template gallery (create mode only). Edit keeps the form
-                clean since db_type rarely changes once provisioned. */}
-            {!isEdit && (
-              <ConnectionTemplateGallery
-                selectedDbType={dbType}
-                onSelect={(tpl) => {
-                  form.setValue('db_type', tpl.db_type, { shouldValidate: true });
-                  if (tpl.port > 0) form.setValue('port', tpl.port);
-                  // Only override roles if user hasn't already customised — the
-                  // initial default is `['source']`, so apply template roles
-                  // unconditionally on first pick (it's a fresh form).
-                  form.setValue('roles', tpl.roles);
-                }}
-              />
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <FormField
-                control={form.control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      {t('connections.nameDisplay', 'Display name')}
-                    </FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        placeholder={t('connections.namePlaceholder', 'Kế toán PROD')}
-                        autoComplete="off"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="db_type"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      {dbType === 'snapshot_folder' ? 'Loại kết nối' : t('connections.dbType')}
-                    </FormLabel>
-                    {/* [P0-3 2026-05-19] db_type immutable in edit mode —
-                        SeaTunnel codegen + partition mapping + collision check
-                        all depend on it. BE schema also rejects mutation. */}
-                    <Select
-                      value={field.value}
-                      onValueChange={(v) => {
-                        field.onChange(v);
-                        const next = DEFAULT_PORTS[v as DbType];
-                        if (next > 0) form.setValue('port', next);
-                      }}
-                      disabled={isEdit}
-                    >
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {DB_TYPES.map((dbt) => (
-                          <SelectItem key={dbt} value={dbt}>
-                            {dbt === 'snapshot_folder' ? 'Snapshot SSH' : dbt}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {isEdit && (
-                      <FormDescription className="text-xs">
-                        {t(
-                          'connections.dbTypeImmutableHint',
-                          dbType === 'snapshot_folder'
-                            ? 'Loại kết nối bất biến sau khi tạo.'
-                            : 'Loại DB bất biến sau khi tạo (ảnh hưởng SeaTunnel codegen).',
-                        )}
-                      </FormDescription>
-                    )}
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            {/* [C1 2026-05-18] Slug — operational key, immutable in edit mode.
-                [P1-7 2026-05-19] In edit mode render as code chip + Copy button
-                instead of disabled Input — disabled Input looks like an empty
-                editable field and confuses users.
-                Chỉ hiển thị lúc tạo nếu roles có 'sink'; source-only được
-                auto-derive. Trong edit mode luôn hiển thị để tra cứu. */}
-            {(showSlugField || (isEdit && dbType !== 'snapshot_folder')) && (
-            <FormField
-              control={form.control}
-              name="slug"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('connections.slugLabel', 'Slug (technical key)')}
-                  </FormLabel>
-                  {isEdit ? (
-                    <div className="flex items-center gap-2">
-                      <code className="inline-block font-mono text-sm bg-muted px-2 py-1 rounded border">
-                        {field.value || '—'}
-                      </code>
-                      {field.value && (
-                        <CopyButton
-                          value={field.value}
-                          label={t('common.copy', 'Copy')}
-                        />
-                      )}
-                    </div>
-                  ) : (
-                    <FormControl>
-                      <Input
-                        {...field}
-                        placeholder="ke_toan_prod"
-                        autoComplete="off"
-                        onChange={(e) => {
-                          setSlugTouched(true);
-                          field.onChange(e.target.value);
-                        }}
-                        aria-invalid={!!slugError}
-                      />
-                    </FormControl>
-                  )}
-                  <FormDescription className="text-xs">
-                    {isEdit
-                      ? t(
-                          'connections.slugImmutableHint',
-                          'Slug bất biến sau khi tạo — không đổi được.',
-                        )
-                      : t(
-                          'connections.slugHelpText',
-                          'Định danh kỹ thuật duy nhất cho connector/topic. Không dùng làm prefix bảng SS.',
-                        )}
-                  </FormDescription>
-                  {slugError && (
-                    <p className="text-xs text-destructive mt-1">{slugError}</p>
-                  )}
-                  {!isEdit && slugValue && slugFormatOk && !slugHasUnicode && (
-                    <p className="text-[11px] text-muted-foreground mt-1">
-                      {t(
-                        'connections.slugPreview',
-                        'Định danh vận hành:',
-                      )}{' '}
-                      <code className="font-mono">
-                        {slugValue}
-                      </code>
-                    </p>
-                  )}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            )}
-
-            {rolesValue.includes('source') && dbType !== 'snapshot_folder' && (
-              <FormField
-                control={form.control}
-                name="sink_table_prefix"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      {t('connections.sinkPrefixLabel', 'Prefix tên bảng SS')}
-                    </FormLabel>
-                    {sinkPrefixLocked ? (
-                      <div className="flex items-center gap-2">
-                        <code className="inline-block font-mono text-sm uppercase bg-muted px-2 py-1 rounded border">
-                          {field.value || '—'}
-                        </code>
-                        {field.value && (
-                          <CopyButton
-                            value={field.value}
-                            label={t('common.copy', 'Copy')}
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      <FormControl>
-                        <Input
-                          {...field}
-                          placeholder="tts"
-                          autoComplete="off"
-                          onChange={(e) => {
-                            setSinkPrefixTouched(true);
-                            field.onChange(e.target.value);
-                          }}
-                          aria-invalid={!!sinkPrefixError}
-                        />
-                      </FormControl>
-                    )}
-                    <FormDescription className="text-xs">
-                      {sinkPrefixLocked
-                        ? t(
-                            'connections.sinkPrefixImmutableHint',
-                            'Không thể đổi vì connection đã có pipeline.',
-                          )
-                        : t(
-                            'connections.sinkPrefixHelpText',
-                            'Có thể dùng chung cho nhiều connection cùng hệ thống. Slug vẫn dùng để phân biệt vận hành.',
-                          )}
-                    </FormDescription>
-                    {sinkPrefixError && (
-                      <p className="text-xs text-destructive mt-1">{sinkPrefixError}</p>
-                    )}
-                    {sinkPrefixValue && sinkPrefixFormatOk && !sinkPrefixHasUnicode && (
-                      <p className="text-[11px] text-muted-foreground mt-1">
-                        {t('connections.sinkPrefixPreview', 'Bảng SS sẽ có dạng:')}{' '}
-                        <code className="font-mono uppercase">
-                          {sinkPrefixValue}_&lt;schema&gt;_&lt;table&gt;
-                        </code>
-                      </p>
-                    )}
-                    <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                      {t(
-                        'connections.sinkPrefixCollisionHint',
-                        'Nếu hai nguồn có cùng schema và tên bảng, hệ thống sẽ chặn pipeline thứ hai để tránh ghi đè.',
-                      )}
-                    </p>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
-
-            {!isTestable && (
-              <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
-                {t('connections.driverNotTestable', { db_type: dbType })}
-              </p>
-            )}
-
-            {/* [081] File/REST_API: ẩn host/port/database/user — KHÔNG áp dụng.
-                Render khối extra-config riêng. Password vẫn dùng cho rest_api
-                token (auth_kind != none) → giữ visible bên dưới. */}
-            {IS_HOSTLESS(dbType) ? (
-              <ConnectionExtraFields
-                form={form as unknown as UseFormReturn<Record<string, unknown>>}
-                dbType={dbType}
-              />
-            ) : (
-              <>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <FormField
-                    control={form.control}
-                    name="host"
-                    render={({ field }) => (
-                      <FormItem className="md:col-span-2">
-                        <FormLabel>{t('connections.host')}</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder={dbType === 'snapshot_folder' ? 'fileserver.internal' : 'db.internal'} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="port"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('connections.port')}</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="number" min={1} max={65535} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {dbType !== 'snapshot_folder' && (
-                  <FormField
-                    control={form.control}
-                    name="database_name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          {t('connections.database')}{' '}
-                          <span className="text-xs text-muted-foreground font-normal">
-                            ({t('common.optional', 'tùy chọn')})
-                          </span>
-                        </FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            placeholder={t(
-                              'connections.databasePlaceholder',
-                              'tùy chọn — Oracle service_name / SS database / PG database',
-                            )}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  )}
-                  <FormField
-                    control={form.control}
-                    name="username"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('connections.username')}</FormLabel>
-                        <FormControl>
-                          <Input {...field} autoComplete="off" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              </>
-            )}
-
-            {dbType === 'snapshot_folder' && (
-              <ConnectionExtraFields
-                form={form as unknown as UseFormReturn<Record<string, unknown>>}
-                dbType={dbType}
-              />
-            )}
-
-            {dbType !== 'file' && (
-            <FormField
-              control={form.control}
-              name="password"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('connections.password')}
-                    {isEdit && connection?.secret_configured && (
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {t('connections.passwordEditHint')}
-                      </span>
-                    )}
-                    {isEdit && !connection?.secret_configured && (
-                      <span className="ml-2 text-xs font-normal text-destructive">
-                        {t('connections.passwordRequiredNotSaved', '(bắt buộc — chưa lưu mật khẩu)')}
-                      </span>
-                    )}
-                  </FormLabel>
-                  <FormControl>
-                    <div className="relative">
-                      <Input
-                        {...field}
-                        type={showPwd ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        // [M3-M4 audit round 3] Explicit label hint instead of ambiguous dots
-                        placeholder={isEdit && connection?.secret_configured
-                          ? t('connections.passwordKeepHint', 'Để trống = giữ mật khẩu hiện tại')
-                          : dbType === 'snapshot_folder'
-                            ? t('connections.passwordPlaceholderSsh', 'Nhập mật khẩu SSH')
-                            : t('connections.passwordPlaceholder', 'Nhập mật khẩu')}
-                      />
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          {!isEdit && (
+            <nav
+              aria-label="Loại nguồn"
+              className="flex shrink-0 gap-2 overflow-x-auto border-b bg-muted/30 p-3 md:w-64 md:flex-col md:gap-4 md:overflow-y-auto md:border-b-0 md:border-r md:p-4"
+            >
+              {grouped.map((g) => (
+                <div key={g.title} className="flex gap-2 md:flex-col md:gap-1">
+                  <p className="hidden px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground md:block">
+                    {g.title}
+                  </p>
+                  {g.items.map((s) => {
+                    const Icon = s.icon;
+                    const active = s.dbType === dbType;
+                    return (
                       <button
+                        key={s.dbType}
                         type="button"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
-                        onClick={() => setShowPwd((s) => !s)}
-                        aria-label={
-                          showPwd ? t('auth.hidePassword') : t('auth.showPassword')
-                        }
+                        onClick={() => selectType(s)}
+                        aria-pressed={active}
+                        className={cn(
+                          'flex min-w-max items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-w-0',
+                          active
+                            ? 'border-primary bg-background shadow-sm ring-1 ring-primary'
+                            : 'border-transparent hover:border-border hover:bg-background',
+                        )}
                       >
-                        {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', s.chip)}>
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium leading-tight">{s.label}</span>
+                          <span className="hidden truncate text-xs text-muted-foreground md:block">{s.tagline}</span>
+                        </span>
                       </button>
-                    </div>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            )}
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+          )}
 
-            {dbType !== 'snapshot_folder' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <FormField
-                control={form.control}
-                name="conn_timeout"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('connections.timeout')}</FormLabel>
-                    <FormControl>
-                      <Input {...field} type="number" min={1} max={300} />
-                    </FormControl>
-                    <FormDescription className="text-xs">
-                      {t(
-                        'connections.timeoutTestCapHint',
-                        'Khi bấm Test, tối đa 10s (chống DoS). Pipeline khi chạy thật áp dụng đầy đủ giá trị này.',
+          <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto">
+            <form
+              id="connection-form"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                void onSubmit();
+              }}
+              className="space-y-6 px-6 py-5"
+            >
+              {/* Loại nguồn + những thứ cần chuẩn bị */}
+              <section className="rounded-xl border bg-muted/20 p-4">
+                <div className="flex flex-wrap items-start gap-3">
+                  <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', spec.chip)}>
+                    <spec.icon className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold">{spec.label}</h3>
+                      {isEdit && (
+                        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+                          <Lock className="h-3 w-3" /> Không đổi loại
+                        </span>
                       )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="max_pool_size"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('connections.poolSize')}</FormLabel>
-                    <FormControl>
-                      <Input {...field} type="number" min={1} max={100} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="ssl_enabled"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>{t('connections.ssl')}</FormLabel>
-                    <div className="flex items-center gap-2 pt-2">
-                      <Switch checked={field.value} onCheckedChange={field.onChange} />
-                      <span className="text-sm text-muted-foreground">
-                        {field.value ? t('common.yes') : t('common.no')}
-                      </span>
                     </div>
-                  </FormItem>
+                    <p className="text-sm text-muted-foreground">{spec.tagline}</p>
+                    {spec.modes.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {spec.modes.map((m) => (
+                          <span key={m} className="rounded-full bg-background px-2 py-0.5 text-[11px] font-medium text-foreground ring-1 ring-border">
+                            {MODE_LABEL[m]}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {!isEdit && spec.prerequisites.length > 0 && (
+                  <div className="mt-4 border-t pt-3">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cần chuẩn bị</p>
+                    <ul className="grid gap-1.5 sm:grid-cols-2">
+                      {spec.prerequisites.map((p) => (
+                        <li key={p} className="flex items-start gap-2 text-sm">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+                          <span>{p}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
-              />
-            </div>
-            )}
+              </section>
 
-            {/* [P1-5 2026-05-19] SSL advanced — CA certificate textarea.
-                Hidden when SSL off; collapsible when on so default case stays
-                clean for the 90% who don't ship a custom CA. */}
-            {dbType !== 'snapshot_folder' && form.watch('ssl_enabled') && (
-              <div className="rounded-md border bg-muted/20">
+              {kind === 'database' && (
+                <Section step={1} title="Máy chủ cơ sở dữ liệu">
+                  <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+                    <Field label="Địa chỉ máy chủ" required htmlFor="conn-host" error={err('host')} hint="Tên miền hoặc IP mà máy chủ ETL truy cập được.">
+                      <Input {...form.register('host')} {...reg('host')} placeholder={spec.hostPlaceholder} autoComplete="off" />
+                    </Field>
+                    <Field label="Cổng" required htmlFor="conn-port" error={err('port')} hint={`Mặc định ${spec.defaultPort}`}>
+                      <Input {...form.register('port')} {...reg('port')} type="number" min={1} max={65535} />
+                    </Field>
+                  </div>
+                  <Field
+                    label={spec.databaseLabel ?? 'Database'}
+                    required={!!spec.databaseRequired}
+                    htmlFor="conn-database_name"
+                    error={err('database_name')}
+                    hint={spec.databaseHint}
+                  >
+                    <Input {...form.register('database_name')} {...reg('database_name')} placeholder={spec.databasePlaceholder} autoComplete="off" />
+                  </Field>
+                  {preview && (
+                    <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
+                      <span className="shrink-0 text-xs text-muted-foreground">Chuỗi kết nối</span>
+                      <code className="min-w-0 flex-1 truncate font-mono text-xs" title={preview}>{preview}</code>
+                      <CopyButton value={preview} label="Sao chép chuỗi kết nối" />
+                    </div>
+                  )}
+                </Section>
+              )}
+
+              {kind === 'database' && (
+                <Section step={2} title="Tài khoản đọc dữ liệu">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Tài khoản" required htmlFor="conn-username" error={err('username')} hint="Nên dùng tài khoản chỉ đọc dành riêng cho ETL.">
+                      <Input {...form.register('username')} {...reg('username')} placeholder={spec.usernamePlaceholder} autoComplete="off" />
+                    </Field>
+                    {passwordField}
+                  </div>
+                </Section>
+              )}
+
+              {kind === 'file' && (
+                <Section step={1} title="Vị trí và định dạng tệp">
+                  <FileFields extra={extra} setExtra={setExtra} errors={extraErrors} />
+                </Section>
+              )}
+
+              {kind === 'rest_api' && (
+                <>
+                  <Section step={1} title="Endpoint">
+                    <RestEndpointFields extra={extra} setExtra={setExtra} errors={extraErrors} />
+                  </Section>
+                  <Section step={2} title="Xác thực">
+                    <Field label="Kiểu xác thực" required>
+                      <Segmented
+                        ariaLabel="Kiểu xác thực"
+                        value={authKind}
+                        onChange={(v) => setExtra({ auth_kind: v })}
+                        options={REST_AUTH_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                      />
+                    </Field>
+                    {authKind === 'api_key' && (
+                      <Field label="Tên header chứa API key" required>
+                        <Input
+                          className="font-mono"
+                          value={String(extra.api_key_header ?? 'X-API-Key')}
+                          onChange={(e) => setExtra({ api_key_header: e.target.value })}
+                        />
+                      </Field>
+                    )}
+                    {passwordField}
+                  </Section>
+                </>
+              )}
+
+              {kind === 'snapshot' && (
+                <>
+                  <Section step={1} title="Máy chủ SSH">
+                    <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+                      <Field label="Địa chỉ máy chủ" required htmlFor="conn-host" error={err('host')}>
+                        <Input {...form.register('host')} {...reg('host')} placeholder={spec.hostPlaceholder} autoComplete="off" />
+                      </Field>
+                      <Field label="Cổng SSH" required htmlFor="conn-port" error={err('port')} hint="Mặc định 22">
+                        <Input {...form.register('port')} {...reg('port')} type="number" min={1} max={65535} />
+                      </Field>
+                    </div>
+                    <SnapshotFields extra={extra} setExtra={setExtra} errors={extraErrors} />
+                  </Section>
+                  <Section step={2} title="Tài khoản SSH">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Tài khoản" required htmlFor="conn-username" error={err('username')}>
+                        <Input {...form.register('username')} {...reg('username')} placeholder={spec.usernamePlaceholder} autoComplete="off" />
+                      </Field>
+                      {passwordField}
+                    </div>
+                  </Section>
+                </>
+              )}
+
+              <Section step={kind === 'file' ? 2 : 3} title="Đặt tên">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Tên hiển thị" required htmlFor="conn-name" error={err('name')} hint="Tên người vận hành nhìn thấy, có thể dùng tiếng Việt.">
+                    <Input {...form.register('name')} {...reg('name')} placeholder="VD: Billing PROD" autoComplete="off" />
+                  </Field>
+                  {showPrefix && (
+                    <Field
+                      label="Tiền tố tên bảng đích"
+                      required
+                      htmlFor="conn-sink_table_prefix"
+                      error={err('sink_table_prefix') ?? (prefixLocked ? undefined : prefixError && values.sink_table_prefix ? prefixError : undefined)}
+                      hint={
+                        prefixLocked
+                          ? 'Không đổi được vì kết nối đã có pipeline.'
+                          : values.sink_table_prefix && !prefixError
+                            ? <>Bảng đích mặc định: <code className="font-mono">{values.sink_table_prefix.toUpperCase()}_SCHEMA_TABLE</code></>
+                            : 'Tự sinh từ tên hiển thị; dùng chung được cho nhiều kết nối cùng hệ thống.'
+                      }
+                    >
+                      <Input
+                        {...form.register('sink_table_prefix', { onChange: () => setPrefixTouched(true) })}
+                        {...reg('sink_table_prefix')}
+                        disabled={prefixLocked}
+                        className="font-mono"
+                        placeholder="billing"
+                        autoComplete="off"
+                      />
+                    </Field>
+                  )}
+                </div>
+                <Field label="Ghi chú" htmlFor="conn-description">
+                  <Input {...form.register('description')} {...reg('description')} maxLength={500} placeholder="VD: Đọc từ standby, chỉ chạy sau 18:00" />
+                </Field>
+              </Section>
+
+              {/* Nâng cao — mặc định đóng để form chính gọn */}
+              <section className="rounded-xl border">
                 <button
                   type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/40"
-                  onClick={() => setSslAdvancedOpen((o) => !o)}
-                  aria-expanded={sslAdvancedOpen}
+                  onClick={() => setAdvancedOpen((o) => !o)}
+                  aria-expanded={advancedOpen}
+                  className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm font-medium hover:bg-muted/40"
                 >
-                  {sslAdvancedOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  )}
-                  <span className="uppercase tracking-wide">
-                    {t('connections.sslAdvanced', 'SSL nâng cao')}
+                  <span>
+                    Tùy chọn nâng cao
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">
+                      {kind === 'database' ? 'SSL, timeout, phạm vi quét, mã kỹ thuật' : 'Mã kỹ thuật'}
+                    </span>
                   </span>
+                  <ChevronDown className={cn('h-4 w-4 transition-transform', advancedOpen && 'rotate-180')} />
                 </button>
-                {sslAdvancedOpen && (
-                  <div className="px-3 pb-3">
-                    {/* [M3-M1 audit round 3] Use onBlur sync instead of controlled
-                        field — 16KB cert textarea re-renders every keystroke via
-                        form.watch, causing jank. Uncontrolled + onBlur = smooth. */}
-                    <FormField
-                      control={form.control}
-                      name="ca_certificate"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>
-                            {t('connections.caCertificate', 'CA certificate (PEM)')}
-                          </FormLabel>
-                          <FormControl>
+                {advancedOpen && (
+                  <div className="space-y-4 border-t px-4 py-4">
+                    <Field
+                      label="Mã kỹ thuật (slug)"
+                      required={!isEdit}
+                      htmlFor="conn-slug"
+                      error={err('slug')}
+                      hint={isEdit ? 'Không đổi được sau khi tạo.' : 'Định danh duy nhất trong hệ thống, tự sinh từ tên hiển thị.'}
+                    >
+                      {isEdit ? (
+                        <div className="flex items-center gap-2">
+                          <code className="rounded border bg-muted px-2 py-1 font-mono text-sm">{values.slug}</code>
+                          <CopyButton value={values.slug} label="Sao chép" />
+                        </div>
+                      ) : (
+                        <Input
+                          {...form.register('slug', { onChange: () => setSlugTouched(true) })}
+                          {...reg('slug')}
+                          className="font-mono"
+                          autoComplete="off"
+                        />
+                      )}
+                    </Field>
+                    {kind === 'database' && (
+                      <>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="Timeout kết nối (giây)" required htmlFor="conn-conn_timeout" error={err('conn_timeout')}
+                            hint="Nút Kiểm tra dừng sau tối đa 10 giây; khi chạy pipeline dùng đủ giá trị này.">
+                            <Input {...form.register('conn_timeout')} {...reg('conn_timeout')} type="number" min={1} max={300} />
+                          </Field>
+                          <Field label="Số kết nối tối đa" required htmlFor="conn-max_pool_size" error={err('max_pool_size')}>
+                            <Input {...form.register('max_pool_size')} {...reg('max_pool_size')} type="number" min={1} max={100} />
+                          </Field>
+                        </div>
+                        <Field
+                          label="Chỉ quét các schema"
+                          htmlFor="conn-scope"
+                          hint="Ngăn cách bằng dấu phẩy, hỗ trợ * (vd GOVDB, BILLING_*). Để trống = mọi schema tài khoản được đọc. Nên giới hạn với nguồn lớn."
+                        >
+                          <Input id="conn-scope" className="font-mono" value={schemaScope} onChange={(e) => setSchemaScope(e.target.value)} placeholder="GOVDB, BILLING_*" />
+                        </Field>
+                        {dbType === 'oracle' && (
+                          <label className="flex items-start gap-3 text-sm">
+                            <Switch checked={includeViews} onCheckedChange={setIncludeViews} className="mt-0.5" />
+                            <span>
+                              <span className="font-medium">Quét cả VIEW</span>
+                              <span className="block text-xs text-muted-foreground">Cho phép chọn view làm nguồn (chỉ nạp toàn bộ hoặc tăng dần). Tắt nếu nguồn có hàng nghìn view.</span>
+                            </span>
+                          </label>
+                        )}
+                        <label className="flex items-start gap-3 text-sm">
+                          <Switch checked={values.ssl_enabled} onCheckedChange={(v) => form.setValue('ssl_enabled', v, { shouldDirty: true })} className="mt-0.5" />
+                          <span>
+                            <span className="font-medium">Mã hóa SSL/TLS</span>
+                            <span className="block text-xs text-muted-foreground">Bật khi máy chủ nguồn yêu cầu kết nối mã hóa.</span>
+                          </span>
+                        </label>
+                        {values.ssl_enabled && (
+                          <Field label="Chứng chỉ CA (PEM)" hint="Chỉ cần khi máy chủ dùng chứng chỉ tự ký nội bộ." error={err('ca_certificate')}>
                             <Textarea
-                              defaultValue={field.value}
-                              onBlur={(e) => field.onChange(e.target.value)}
-                              rows={6}
-                              placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
+                              defaultValue={values.ca_certificate}
+                              onBlur={(e) => form.setValue('ca_certificate', e.target.value, { shouldDirty: true })}
+                              rows={5}
+                              placeholder={'-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----'}
                               className="font-mono text-xs"
                             />
-                          </FormControl>
-                          <FormDescription className="text-xs">
-                            {t(
-                              'connections.caCertificateHint',
-                              'Dán nội dung CA cert (PEM) khi dùng self-signed cert nội bộ.',
-                            )}
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                          </Field>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
+              </section>
+            </form>
+          </div>
+        </div>
 
-            {dbType !== 'snapshot_folder' && (
-            <FormField
-              control={form.control}
-              name="roles"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('connections.role')}</FormLabel>
-                  <div className="flex flex-wrap gap-3 pt-1">
-                    {CONN_ROLES.map((r) => {
-                      const checked = field.value?.includes(r);
-                      return (
-                        <label
-                          key={r}
-                          className="flex items-center gap-2 text-sm cursor-pointer"
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(v) => {
-                              const next = v
-                                ? [...(field.value ?? []), r]
-                                : (field.value ?? []).filter((x) => x !== r);
-                              field.onChange(next);
-                            }}
-                          />
-                          <span className="uppercase">{r}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <FormMessage />
-                </FormItem>
+        <footer className="border-t bg-background">
+          {testResult && (
+            <div
+              role="status"
+              className={cn(
+                'flex items-start gap-2 border-b px-6 py-2.5 text-sm',
+                testResult.success ? 'bg-success-bg text-success-fg' : 'bg-danger-bg text-danger-fg',
               )}
-            />
-            )}
-
-            {/* Shown on create AND edit for RDBMS sources. It used to be
-                edit-only, which left operators asking why a connection they
-                just created never appeared in Catalog. Hostless sources
-                (file / REST API) have no schema to mirror. */}
-            {!IS_HOSTLESS(dbType) && rolesValue.includes('source') && (
-              <div className="rounded-md border bg-muted/30 p-3">
-                <label className="flex items-start gap-2 text-sm cursor-pointer">
-                  <Checkbox
-                    checked={syncToOm}
-                    onCheckedChange={(v) => setSyncToOm(v === true)}
-                    data-testid="sync-to-om-toggle"
-                  />
-                  <span className="flex-1">
-                    <span className="font-medium">
-                      {t('connections.syncToOm', 'Đồng bộ metadata sang Catalog')}
-                    </span>
-                    <span className="block text-xs text-muted-foreground mt-1">
-                      {t(
-                        'connections.syncToOmHint',
-                        'Sau mỗi lần crawl thành công, đẩy schema/bảng/cột lên Catalog để tra cứu. Bảng nguồn hiển thị nhãn "Nguồn đọc" — chỉnh sửa cấu trúc phải làm ở hệ thống nguồn.',
-                      )}
-                    </span>
-                  </span>
-                </label>
-              </div>
-            )}
-
-            {dbType === 'oracle' && rolesValue.includes('source') && (
-              <div className="rounded-md border bg-muted/30 p-3">
-                <label className="flex items-start gap-2 text-sm cursor-pointer">
-                  <Checkbox
-                    checked={includeViews}
-                    onCheckedChange={(v) => setIncludeViews(v === true)}
-                    data-testid="include-views-toggle"
-                  />
-                  <span className="flex-1">
-                    <span className="font-medium">{t('catalog.filter.include_views')}</span>
-                    <span className="block text-xs text-muted-foreground mt-1">
-                      {t('catalog.filter.include_views_hint')}
-                    </span>
-                  </span>
-                </label>
-              </div>
-            )}
-
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('connections.description')}</FormLabel>
-                  <FormControl>
-                    <Input {...field} maxLength={500} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* CatalogStatusWidget removed 2026-05-18 — source-table cache
-                refresh chỉ cần ở Pipeline Wizard Step 0 (nơi user pick bảng
-                nguồn). Connection edit dialog không phải nơi nghiệp vụ phải
-                refresh metadata; giữ ở đây gây nhầm với "refresh OM catalog"
-                + pending-forever spinner khi Dagster chưa sẵn sàng. */}
-
-            {/* Pinned: on a long form the Save/Test buttons scrolled out of
-                view with no hint that more content was below. */}
-            <DialogFooter className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-2 gap-2 border-t bg-background px-6 py-3 sm:gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onTest}
-                disabled={testMut.isPending || testByIdMut.isPending || submitting}
-              >
-                {testMut.isPending || testByIdMut.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Zap className="mr-2 h-4 w-4" />
+            >
+              {testResult.success ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold">{testResult.success ? 'Kết nối thông' : 'Chưa kết nối được'}</span>
+                <span className="ml-2 break-words">{testResult.message}</span>
+                {testResult.success && testedDirty && (
+                  <span className="mt-0.5 flex items-center gap-1 text-xs"><Info className="h-3 w-3" /> Kết quả kiểm tra thử — thay đổi chưa được lưu.</span>
                 )}
-                {t('connections.test')}
-              </Button>
-              <div className="flex-1" />
-              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-                {t('common.cancel')}
-              </Button>
-              <Button
-                type="submit"
-                disabled={submitting || slugBlocksSubmit || sinkPrefixBlocksSubmit}
-              >
-                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {isTestable ? 'Lưu và kiểm tra' : t('common.save')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+              </div>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 px-6 py-3">
+            <Button type="button" variant="outline" onClick={onTest} disabled={testing || saving}>
+              {testing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Zap className="mr-2 h-4 w-4" />}
+              Kiểm tra kết nối
+            </Button>
+            <div className="flex-1" />
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Hủy</Button>
+            <Button type="submit" form="connection-form" disabled={saving || testing}>
+              {(saving || testByIdMut.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Lưu và kiểm tra
+            </Button>
+          </div>
+        </footer>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Section({ step, title, children }: { step: number; title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{step}</span>
+        {title}
+      </h3>
+      <div className="space-y-4 pl-0 sm:pl-8">{children}</div>
+    </section>
   );
 }

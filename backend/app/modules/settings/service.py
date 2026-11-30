@@ -333,7 +333,7 @@ class SettingsService:
             and ldap_items.get("bind_dn")
         )
         return {
-            "app_name": items.get("app_name") or "Data Platform",
+            "app_name": items.get("app_name") or "ETL Hub",
             "logo_url": items.get("logo_url"),
             "favicon_url": items.get("favicon_url"),
             "primary_color": items.get("primary_color") or "#0ea5e9",

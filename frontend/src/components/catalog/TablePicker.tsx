@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -210,11 +210,15 @@ export default function TablePicker({
                         : ''}
                     </Badge>
                   ) : (
-                    row.row_count_est != null && (
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        ~{row.row_count_est.toLocaleString()} rows
-                      </span>
-                    )
+                    // Oracle without optimizer statistics reports 0 for every
+                    // table, so "~0 rows" read as "empty" on tables holding
+                    // thousands of rows. Zero means "unknown" here.
+                    <span
+                      className="ml-auto text-xs tabular-nums text-muted-foreground"
+                      title={row.row_count_est ? undefined : 'Nguồn chưa có thống kê số dòng cho bảng này'}
+                    >
+                      {row.row_count_est ? `~${row.row_count_est.toLocaleString('vi-VN')} dòng` : '—'}
+                    </span>
                   )}
                 </label>
               );
@@ -241,24 +245,32 @@ export default function TablePicker({
         </span>
         {pages > 1 && (
           <div className="flex items-center gap-2">
+            {/* Icon-only: "Quay lại / Tiếp" here read as the wizard's own
+                navigation buttons sitting right below. */}
             <Button
-              size="sm"
+              size="icon"
               variant="ghost"
+              className="h-8 w-8"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label="Trang trước"
+              title="Trang trước"
             >
-              {t('common.back')}
+              <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span>
-              {page} / {pages}
+            <span className="tabular-nums text-muted-foreground">
+              Trang {page} / {pages}
             </span>
             <Button
-              size="sm"
+              size="icon"
               variant="ghost"
+              className="h-8 w-8"
               disabled={page >= pages}
               onClick={() => setPage((p) => Math.min(pages, p + 1))}
+              aria-label="Trang sau"
+              title="Trang sau"
             >
-              {t('common.next')}
+              <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
         )}
