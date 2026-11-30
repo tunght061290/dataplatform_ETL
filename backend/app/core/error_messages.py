@@ -63,6 +63,49 @@ def humanize_infra_error(
             "lại nhiều lần, khởi động lại dịch vụ liên quan."
         )
 
+    # ── Oracle: the driver text carries the ORA/DPY code but none of the
+    # generic phrases below, so a wrong password or service name used to fall
+    # through to "lỗi hệ thống". Thick mode (Instant Client) raises ORA-xxxxx,
+    # thin mode raises DPY-xxxx with its own wording; match both.
+    if "ora-01017" in low or ("invalid username/password" in low and "logon denied" in low):
+        return prefix + (
+            "Sai tài khoản hoặc mật khẩu Oracle (ORA-01017). Kiểm tra lại tài "
+            "khoản/mật khẩu; lưu ý mật khẩu Oracle phân biệt chữ hoa, chữ thường."
+        )
+    if (
+        "ora-12514" in low
+        or "listener does not currently know of service" in low
+        or ("dpy-6001" in low and "not registered with the listener" in low)
+    ):
+        return prefix + (
+            "Listener Oracle không có service name này (ORA-12514). Kiểm tra ô "
+            "Service name — dùng SERVICE_NAME, không phải SID (xem bằng: SELECT "
+            "sys_context('USERENV','SERVICE_NAME') FROM dual)."
+        )
+    if "ora-12505" in low or "listener does not currently know of sid" in low or "dpy-6003" in low:
+        return prefix + (
+            "Listener Oracle không nhận SID này (ORA-12505). Kết nối dùng "
+            "Service name: hỏi DBA service name của database và nhập vào ô Service name."
+        )
+    if "ora-12541" in low or "tns:no listener" in low:
+        return prefix + (
+            "Không có listener Oracle ở địa chỉ/cổng này (ORA-12541). Kiểm tra "
+            "địa chỉ máy chủ, cổng listener (mặc định 1521) và listener đang chạy."
+        )
+    if "ora-28000" in low or "the account is locked" in low:
+        return prefix + (
+            "Tài khoản Oracle đang bị khoá (ORA-28000). Đề nghị DBA mở khoá tài khoản."
+        )
+    if "ora-28001" in low or "the password has expired" in low:
+        return prefix + (
+            "Mật khẩu tài khoản Oracle đã hết hạn (ORA-28001). Đề nghị DBA đặt "
+            "lại mật khẩu, rồi cập nhật ở kết nối."
+        )
+    if "ora-01045" in low or "lacks create session privilege" in low:
+        return prefix + (
+            "Tài khoản Oracle thiếu quyền CREATE SESSION (ORA-01045). Đề nghị DBA cấp quyền."
+        )
+
     # ── Cannot reach the target at all ────────────────────────────────────
     if (
         "connection refused" in low

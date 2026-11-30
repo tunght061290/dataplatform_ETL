@@ -120,7 +120,8 @@ Endpoint `/ready` của API trả trạng thái từng phụ thuộc (dùng cho 
 | "Readiness timeout" | Cờ nguồn chưa về trong thời gian chờ. Lượt lịch kế tiếp tự lấy bù |
 | Nhóm Telegram không nhận tin | Nhóm chưa bấm Kiểm tra sau khi lưu, hoặc tuyến chưa bật cho nhóm đó |
 | UI báo lưu xong nhưng tải lại thấy giá trị cũ | Bộ nhớ đệm cài đặt có phiên bản trong Redis. Kiểm tra Redis còn sống |
-| Test kết nối báo "Thao tác thất bại do lỗi hệ thống (mã lỗi: xxxxxxxx)" | Lỗi gốc nằm trong log API: `docker compose --env-file .env logs app-api \| grep xxxxxxxx`. Với Oracle thường là `ORA-01017` (sai tài khoản/mật khẩu) hoặc `ORA-12514` (sai service name) |
+| Test kết nối báo "Thao tác thất bại do lỗi hệ thống (mã lỗi: xxxxxxxx)" | Lỗi chưa được phân loại. Lỗi gốc nằm trong log API: `docker compose --env-file .env logs app-api \| grep xxxxxxxx` |
+| Test kết nối Oracle báo `ORA-01017` / `ORA-12514` / `ORA-12541` | Lần lượt: sai tài khoản/mật khẩu; sai service name (dùng SERVICE_NAME, không phải SID); không có listener ở địa chỉ/cổng đó |
 | Mọi nguồn PostgreSQL lỗi "Protocol error. Session setup failed" | Node SeaTunnel chạy image gốc còn driver openGauss. Dùng image build từ `seatunnel/Dockerfile` (DEPLOY.md mục 5) |
 | `COUNT(*)` trong SQL Workspace chưa đổi sau lượt chạy | StarRocks giữ metadata Iceberg 10–60 giây. Nếu kéo dài, kiểm tra tài khoản StarRocks có quyền `REFRESH` (DEPLOY.md mục 4) |
 | Giờ của cột thời gian lệch 7 tiếng | Cột PostgreSQL `timestamptz` được lưu theo UTC ở lake; ranh giới lát/cửa sổ ngày cũng tính theo UTC |
@@ -136,8 +137,6 @@ Endpoint `/ready` của API trả trạng thái từng phụ thuộc (dùng cho 
   cột decimal, khiến phép lọc `=` trả 0 dòng.
 - Một cụm SeaTunnel có thể dùng chung giữa nhiều nền tảng. Mỗi lượt chạy chỉ dừng job
   mang tên của chính pipeline đó (`dp_pipeline_<8 ký tự đầu id>_…`).
-- Test kết nối Oracle chưa diễn giải `ORA-01017` / `ORA-12514`: giao diện chỉ báo
-  "lỗi hệ thống" kèm mã lỗi (xem bảng Lỗi thường gặp).
 - Chưa có máy SQL Server trong lab: nạp SQL Server chưa được chạy thử thực tế. Cột
   `datetimeoffset` có thể cần xử lý như `timestamptz` của PostgreSQL.
 - Nguồn tệp và REST API chỉ nạp toàn bộ. Bản này không có đồng bộ thời gian thực (CDC).
