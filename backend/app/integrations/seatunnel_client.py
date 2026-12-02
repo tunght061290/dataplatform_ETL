@@ -114,18 +114,24 @@ class SeaTunnelClient:
         base_url: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
         timeout: Optional[float] = None,
+        *,
+        submit_timeout: Optional[float] = None,
     ):
         self.base_url = (base_url or settings.SEATUNNEL_API_URL).rstrip("/")
         self._timeout = (
             timeout if timeout is not None else settings.SEATUNNEL_HTTP_TIMEOUT
         )
-        # Timeout riêng (dài) cho submit-job — save-mode tạo N bảng Iceberg chặn
-        # đồng bộ. Mặc định lấy từ settings; nếu caller override `timeout` thủ
-        # công thì dùng max(timeout, submit-default) để không vô tình rút ngắn.
+        # Timeout riêng (dài) cho submit-job — save-mode tạo N bảng Iceberg hoặc
+        # OracleCatalog.getTable() chặn đồng bộ. Mặc định lấy từ settings; nếu
+        # caller override `timeout` thủ công thì dùng max(timeout, default) để
+        # không vô tình rút ngắn.
+        base_submit = (
+            submit_timeout
+            if submit_timeout is not None
+            else settings.SEATUNNEL_SUBMIT_TIMEOUT
+        )
         self._submit_timeout = (
-            settings.SEATUNNEL_SUBMIT_TIMEOUT
-            if timeout is None
-            else max(timeout, settings.SEATUNNEL_SUBMIT_TIMEOUT)
+            base_submit if timeout is None else max(timeout, base_submit)
         )
         self._client = client or httpx.AsyncClient(timeout=self._timeout)
         self._owns_client = client is None
@@ -145,11 +151,14 @@ class SeaTunnelClient:
         """POST HOCON config. Trả `jobId` (string)."""
         url = f"{self.base_url}/hazelcast/rest/maps/submit-job"
         params = {"jobName": job_name, "isStartWithSavePoint": "false"}
-        # Submit CHẶN trong khi SeaTunnel xử lý save-mode (createTable cho N bảng
-        # Iceberg). Nhiều bảng → >10s. Dùng timeout riêng (dài) cho RIÊNG call
-        # này; nếu client được inject sẵn (test) thì giữ timeout của client.
+        # Submit CHẶN trong khi SeaTunnel xử lý save-mode / OracleCatalog
+        # metadata. Giữ connect timeout ngắn (`self._timeout`) để fail-fast khi
+        # SeaTunnel chết, nhưng cho read timeout dài (`self._submit_timeout`).
+        # Nếu client được inject sẵn (test) thì giữ timeout của client.
         submit_timeout = (
-            self._submit_timeout if self._owns_client else httpx.USE_CLIENT_DEFAULT
+            httpx.Timeout(self._submit_timeout, connect=self._timeout)
+            if self._owns_client
+            else httpx.USE_CLIENT_DEFAULT
         )
         try:
             resp = await self._client.post(

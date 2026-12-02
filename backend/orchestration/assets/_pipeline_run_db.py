@@ -215,6 +215,43 @@ async def merge_run_metadata(run_id: str, patch: dict[str, Any]) -> None:
         await conn.close()
 
 
+async def record_abandoned_seatunnel_job(
+    run_id: str,
+    job_name: str,
+    *,
+    reason: str = "submit_unconfirmed",
+) -> None:
+    """Atomically record a SeaTunnel jobName abandoned by this run (e.g.
+    `BATCH_SUBMIT_UNCONFIRMED`). Concurrent table jobs in the same run merge
+    into `metadata->'abandoned_seatunnel_jobs'` without overwriting siblings,
+    so `batch_orphan_job_reaper` can stop a delayed job even while the parent
+    run is still `running` for other tables."""
+    entry = {
+        job_name: {
+            "abandoned_at": datetime.now(timezone.utc).isoformat(),
+            "reason": reason,
+        }
+    }
+    conn = await asyncpg.connect(asyncpg_dsn())
+    try:
+        await conn.execute(
+            """
+            UPDATE pipeline_runs
+            SET metadata = jsonb_set(
+                COALESCE(metadata, '{}'::jsonb),
+                '{abandoned_seatunnel_jobs}',
+                COALESCE(metadata->'abandoned_seatunnel_jobs', '{}'::jsonb) || $1::jsonb,
+                true
+            )
+            WHERE id = $2::uuid
+            """,
+            json.dumps(entry, default=str),
+            run_id,
+        )
+    finally:
+        await conn.close()
+
+
 async def record_post_run_delivery(
     run_id: str,
     channel: str,

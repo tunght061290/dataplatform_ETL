@@ -62,6 +62,9 @@ from orchestration.sensors.batch_freshness import batch_freshness_sensor
 # Last-resort safety net for pipeline_runs stuck at 'running' when the
 # Dagster op dies before mark_terminal() can write.
 from orchestration.sensors.orphan_run_sweeper import orphan_run_sweeper
+from orchestration.sensors.batch_orphan_job_reaper import (
+    batch_orphan_job_reaper,
+)
 # Sensor heartbeat watchdog: alerts when an active sensor stops ticking
 # (a code-server OOM that `dagster-daemon liveness-check` cannot see).
 from orchestration.sensors.sensor_watchdog import sensor_watchdog
@@ -128,6 +131,7 @@ defs = Definitions(
         # Runs a scheduled occurrence that never produced a run.
         batch_freshness_reconciler,
         orphan_run_sweeper,
+        batch_orphan_job_reaper,
         sensor_watchdog,
         runtime_watchdog,
     ],

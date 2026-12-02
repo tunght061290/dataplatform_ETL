@@ -58,8 +58,9 @@ QUY TẮC (memory: feedback_dagster_sensor_engine_per_tick.md)
 - Per-orphan failure: log + continue, never raise out of evaluate.
 """
 import asyncio
+import re
 import time
-from typing import Any
+from typing import Any, Optional
 
 import structlog
 from dagster import (
@@ -375,17 +376,55 @@ async def _classify_dagster_runs(run_ids: list) -> dict:
     return out
 
 
-async def _stop_seatunnel_jobs(job_ids: list) -> int:
+_BATCH_RUN_JOB_RE = re.compile(
+    r"^dp_pipeline_[0-9a-f]{8}_([0-9a-f]{8})(?:_.*)?$"
+)
+
+
+def _run_named_job_ids(running: list, run_ids: list) -> list[str]:
+    """All running batch SeaTunnel jobs belonging to `run_ids` by jobName
+    (`dp_pipeline_<pipe8>_<run8>`, `_w<n>`, `_p<k>`, `_w<n>_p<k>`).
+
+    Catches jobs whose `seatunnel_job_id` was never persisted in DB (e.g.
+    worker died right after submit or hit `BATCH_SUBMIT_UNCONFIRMED`).
+    """
+    run8s = {str(r)[:8].lower() for r in run_ids or [] if r}
+    if not run8s:
+        return []
+    out: list[str] = []
+    for job in running or []:
+        name = str(job.get("jobName") or "")
+        jid = str(job.get("jobId") or "").strip()
+        if not jid:
+            continue
+        m = _BATCH_RUN_JOB_RE.match(name)
+        if m and m.group(1) in run8s:
+            out.append(jid)
+    return out
+
+
+async def _stop_seatunnel_jobs(job_ids: list, run_ids: Optional[list] = None) -> int:
     """[088] Best-effort stop SeaTunnel jobs của các run vừa reap — job
     không chủ vẫn ăn tài nguyên cluster + giữ connection vào nguồn Oracle.
-    Idempotent (stop_job nuốt 4xx khi job đã terminal). Không bao giờ raise."""
-    if not job_ids:
+    Idempotent (stop_job nuốt 4xx khi job đã terminal). Không bao giờ raise.
+
+    ``run_ids`` also stops any running job for those runs found by name
+    (`dp_pipeline_<pipe8>_<run8>*`, including multi-wave jobs).
+    """
+    if not job_ids and not run_ids:
         return 0
     from app.integrations.seatunnel_client import SeaTunnelClient
 
     stopped = 0
     try:
         async with SeaTunnelClient() as client:
+            if run_ids:
+                try:
+                    named = _run_named_job_ids(await client.list_running_jobs(), run_ids)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("orphan_named_job_lookup_failed", error=str(exc)[:150])
+                    named = []
+                job_ids = list(dict.fromkeys([str(j) for j in job_ids or []] + named))
             for jid in job_ids:
                 try:
                     await client.stop_job(str(jid))
@@ -466,7 +505,7 @@ async def _sweep_once() -> dict[str, int]:
                         )
                         job_ids = []
                     summary["jobs_stopped"] = await _stop_seatunnel_jobs(
-                        job_ids
+                        job_ids, run_ids=[str(r) for r in orphan_ids]
                     )
                     tbl_res = await session.execute(
                         _SWEEP_TABLES_SQL, {"run_ids": orphan_ids}

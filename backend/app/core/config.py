@@ -166,6 +166,10 @@ class Settings(BaseSettings):
     # ~4 min, but the run had already given up at 120 s and the staged branch
     # was never published (tables stale since 29/09 and 02/10).
     SEATUNNEL_SUBMIT_TIMEOUT: float = 900.0   # giây — timeout riêng cho submit-job
+    # Dedicated batch-worker floor matching SEATUNNEL_SUBMIT_TIMEOUT (paired with
+    # 30s heartbeat pump during submit so orphan_run_sweeper never reaps a slow
+    # OracleCatalog metadata probe).
+    BATCH_SEATUNNEL_SUBMIT_TIMEOUT: float = 900.0
     SEATUNNEL_POLL_INTERVAL_SEC: float = 3.0 # giây — interval poll job-info
     # A one-reader 3.78B-row Oracle slice takes ~66h at the observed 15.9k/s;
     # a 6h cap would kill healthy work. Use a 96h hard ceiling and pair it with

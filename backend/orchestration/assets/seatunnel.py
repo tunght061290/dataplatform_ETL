@@ -26,6 +26,7 @@ Lưu ý: KHÔNG dùng `from __future__ import annotations` ở file này — Dag
 biến `config: IngestPipelineConfig` thành string không resolve được.
 """
 import asyncio
+import contextlib
 import functools
 import json
 import math
@@ -230,7 +231,10 @@ async def _fence_stale_pipeline_jobs(
     try:
         running = await client.list_running_jobs(strict=True)
         owned = [j for j in running if str(j.get("jobName") or "").startswith(prefix)]
-        if any(str(j.get("jobName")) == job_name for j in owned):
+        if any(
+            str(j.get("jobName")) == job_name or str(j.get("jobName")).startswith(f"{job_name}_")
+            for j in owned
+        ):
             raise BatchRunAlreadyActive("Lần chạy này đã có job đang hoạt động; từ chối gửi trùng.")
         for job in owned:
             job_id = str(job.get("jobId") or "").strip()
@@ -597,6 +601,9 @@ async def _resolve_guard_conn_params(
     return resolved
 
 
+_SUBMIT_HEARTBEAT_INTERVAL_SEC = 30.0
+
+
 async def _submit_job(
     context: OpExecutionContext,
     cfg: IngestPipelineConfig,
@@ -604,10 +611,25 @@ async def _submit_job(
     hocon: str,
     job_name: str,
 ) -> str:
-    """Submit a job; once more after a pause if SeaTunnel could not create its source."""
+    """Submit a job; once more after a pause if SeaTunnel could not create its source.
+
+    Keeps the run heartbeat fresh while waiting on a slow submit (e.g. SeaTunnel
+    running `OracleCatalog.getTable()` across multiple partitions on a busy DB)
+    so `orphan_run_sweeper` does not misclassify an in-flight submit as dead.
+    """
     submit_hocon = await _resolve_submit_hocon(cfg, hocon)
     attempt = 0
+
+    async def _pump_heartbeat() -> None:
+        while True:
+            await asyncio.sleep(_SUBMIT_HEARTBEAT_INTERVAL_SEC)
+            try:
+                await db.update_heartbeat(cfg.pipeline_run_id)
+            except Exception:  # noqa: BLE001 — best-effort liveness tick
+                pass
+
     while True:
+        hb_task = asyncio.create_task(_pump_heartbeat())
         try:
             return await client.submit_job(submit_hocon, job_name=job_name)
         except SeaTunnelClientError as exc:
@@ -628,6 +650,47 @@ async def _submit_job(
                 step = min(15, _SUBMIT_RETRY_PAUSE_SEC - waited)
                 await asyncio.sleep(step)
                 waited += step
+        finally:
+            hb_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await hb_task
+
+
+async def _cleanup_unconfirmed_submit(
+    context: OpExecutionContext,
+    cfg: IngestPipelineConfig,
+    client: Any,
+    job_name: str,
+) -> None:
+    """Record an unconfirmed submit so `batch_orphan_job_reaper` can stop it if
+    SeaTunnel finishes creating the job minutes later, and stop it immediately
+    if it has already appeared in `running-jobs`. Best-effort; never raises."""
+    try:
+        await db.record_abandoned_seatunnel_job(
+            cfg.pipeline_run_id, job_name, reason="submit_unconfirmed"
+        )
+    except Exception as exc:  # noqa: BLE001
+        context.log.warning(f"Không ghi được job_name submit quá hạn ({job_name}): {exc}")
+
+    if not (hasattr(client, "list_running_jobs") and hasattr(client, "stop_job")):
+        return
+    try:
+        running = await client.list_running_jobs()
+        matched = [
+            str(j.get("jobId") or "").strip()
+            for j in running or []
+            if str(j.get("jobName") or "") == job_name and str(j.get("jobId") or "").strip()
+        ]
+        for jid in matched:
+            try:
+                await client.stop_job(jid)
+                context.log.warning(
+                    f"Đã dừng ngay SeaTunnel job mồ côi {jid} ({job_name}) sau submit timeout."
+                )
+            except Exception as exc:  # noqa: BLE001
+                context.log.warning(f"Không dừng ngay được job mồ côi {jid}: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        context.log.warning(f"Không kiểm tra được job mồ côi sau submit timeout: {exc}")
 
 
 async def _guard_query_until_stopped(
@@ -2223,8 +2286,15 @@ async def _run_ingest(
         return {}
 
     client = SeaTunnelClient()
+    if hasattr(client, "_submit_timeout"):
+        client._submit_timeout = max(
+            float(client._submit_timeout),
+            float(settings.BATCH_SEATUNNEL_SUBMIT_TIMEOUT),
+        )
     try:
         job_name = f"dp_pipeline_{cfg.pipeline_id[:8]}_{cfg.pipeline_run_id[:8]}"
+        if table_job is not None and total_waves > 1:
+            job_name = f"{job_name}_w{wave_index + 1}"
         if is_first_wave:
             try:
                 await db.merge_run_metadata(
@@ -2266,6 +2336,8 @@ async def _run_ingest(
             )
         except SeaTunnelClientError as e:
             err_msg = f"SeaTunnel submit failed: {e.message}"
+            if "BATCH_SUBMIT_UNCONFIRMED" in (e.message or ""):
+                await _cleanup_unconfirmed_submit(context, cfg, client, job_name)
             if table_job is not None:
                 await _finish_failed_table_job(
                     context, cfg, table_job, status="failed", error=err_msg,
