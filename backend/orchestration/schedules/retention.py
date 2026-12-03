@@ -203,6 +203,9 @@ def audit_log_cleanup_op(context) -> dict:
 
     async def _run() -> int:
         async with AsyncSessionLocal() as session:
+            # Migration 025 installs trg_audit_logs_no_delete which blocks
+            # DELETE unless the caller explicitly opts in for the transaction.
+            await session.execute(text("SET LOCAL app.allow_audit_purge = 'on'"))
             res = await session.execute(
                 text("DELETE FROM audit_logs WHERE created_at < :cutoff"),
                 {"cutoff": cutoff},
@@ -421,4 +424,115 @@ def expired_pats_cleanup_job():
 def expired_pats_cleanup_schedule(context: ScheduleEvaluationContext):
     return RunRequest(
         run_key=f"pat-cleanup-{context.scheduled_execution_time:%Y%m%d}"
+    )
+
+
+# ─── Dagster local compute logs & artifacts cleanup ─────────────────────────
+# LocalComputeLogManager writes stdout/stderr per run under
+# `$DAGSTER_HOME/logs/<run_id>/`. Without pruning, long-running production
+# deployments accumulate gigabytes of stale run logs on disk.
+
+
+def _prune_old_dagster_files(base_dir: str, days: int) -> dict[str, int]:
+    """Delete files older than `days` under `base_dir` and remove empty leaf dirs.
+
+    Never deletes `base_dir` itself or the `__repository__` sensor log root.
+    """
+    import shutil
+    from pathlib import Path
+
+    root = Path(base_dir)
+    if not root.exists() or not root.is_dir():
+        return {"files_removed": 0, "dirs_removed": 0, "bytes_freed": 0}
+
+    cutoff_ts = (datetime.now(timezone.utc) - timedelta(days=days)).timestamp()
+    files_removed = 0
+    dirs_removed = 0
+    bytes_freed = 0
+
+    for entry in list(root.iterdir()):
+        # Keep top-level __repository__ directory structure; prune only old files inside it.
+        if entry.name == "__repository__":
+            for f in entry.rglob("*"):
+                if f.is_file():
+                    try:
+                        st = f.stat()
+                        if st.st_mtime < cutoff_ts:
+                            f.unlink(missing_ok=True)
+                            files_removed += 1
+                            bytes_freed += st.st_size
+                    except OSError:
+                        pass
+            continue
+
+        if entry.is_dir():
+            # A run directory is safe to delete if every file inside is older than cutoff.
+            try:
+                latest_mtime = entry.stat().st_mtime
+                dir_bytes = 0
+                dir_files = 0
+                for f in entry.rglob("*"):
+                    if f.is_file():
+                        st = f.stat()
+                        if st.st_mtime > latest_mtime:
+                            latest_mtime = st.st_mtime
+                        dir_bytes += st.st_size
+                        dir_files += 1
+                if latest_mtime < cutoff_ts:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    dirs_removed += 1
+                    files_removed += dir_files
+                    bytes_freed += dir_bytes
+            except OSError:
+                pass
+        elif entry.is_file():
+            try:
+                st = entry.stat()
+                if st.st_mtime < cutoff_ts:
+                    entry.unlink(missing_ok=True)
+                    files_removed += 1
+                    bytes_freed += st.st_size
+            except OSError:
+                pass
+
+    return {
+        "files_removed": files_removed,
+        "dirs_removed": dirs_removed,
+        "bytes_freed": bytes_freed,
+    }
+
+
+@op
+def dagster_compute_logs_cleanup_op(context) -> dict:
+    """Prune Dagster local compute logs and artifacts older than retention horizon.
+
+    Dev: 7d. Prod: 30d.
+    """
+    days = _retention_days(7, 30)
+    dagster_home = settings.DAGSTER_HOME
+    logs_stats = _prune_old_dagster_files(os.path.join(dagster_home, "logs"), days)
+    artifacts_stats = _prune_old_dagster_files(os.path.join(dagster_home, "artifacts"), days)
+    summary = {
+        "retention_days": days,
+        "logs": logs_stats,
+        "artifacts": artifacts_stats,
+    }
+    context.log.info(f"dagster_compute_logs_cleanup {summary}")
+    return summary
+
+
+@job
+def dagster_compute_logs_cleanup_job():
+    dagster_compute_logs_cleanup_op()
+
+
+@schedule(
+    cron_schedule="30 5 * * *",
+    job=dagster_compute_logs_cleanup_job,
+    execution_timezone=settings.APP_TIMEZONE,
+    default_status=DefaultScheduleStatus.RUNNING,
+)
+def dagster_compute_logs_cleanup_schedule(context: ScheduleEvaluationContext):
+    return RunRequest(
+        run_key=f"dagster-logs-cleanup-{context.scheduled_execution_time:%Y%m%d}"
     )

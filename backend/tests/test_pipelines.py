@@ -24,13 +24,10 @@ from app.models.pipeline_table import PipelineTable
 from app.models.user import User
 
 
-# ─── Autouse: redirect dbt codegen ra tmp_path để KHÔNG đụng repo thật ───
 @pytest.fixture(autouse=True)
-def _patch_dbt_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
+def _patch_lakehouse_urls(monkeypatch):
     monkeypatch.setattr(settings, "LAKEHOUSE_URL", "mysql://test:test@unreachable-test-target:3306/batch_test")
     monkeypatch.setattr(settings, "STARROCKS_URL", "mysql://test:test@unreachable-test-target:3306/batch_test")
-    return tmp_path
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────
@@ -142,7 +139,7 @@ async def test_create_pipeline(client: AsyncClient, admin_user: User, src_conn: 
     # M2-C: artifacts đã sinh. The sink name the operator chose is kept —
     # Iceberg namespaces make it unambiguous, so only a native SingleStore
     # target rewrites it to <PREFIX>_<SCHEMA>_<TABLE>.
-    assert body["dbt_model_name"] == "stg_ORDERS"
+    assert body["dbt_model_name"] is None
     assert body["seatunnel_job_config"] is not None
     assert "Jdbc" in body["seatunnel_job_config"]
     # Iceberg sink: the table is addressed by namespace, and a full load

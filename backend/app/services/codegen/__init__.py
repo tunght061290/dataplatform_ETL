@@ -1,4 +1,4 @@
-"""Codegen package — sinh SeaTunnel HOCON + dbt staging model từ Pipeline (M2-C).
+"""Codegen package — sinh SeaTunnel HOCON từ cấu hình Pipeline.
 
-Xem `services/codegen/seatunnel_generator.py` và `dbt_generator.py`.
+Xem `services/codegen/seatunnel_generator.py`.
 """

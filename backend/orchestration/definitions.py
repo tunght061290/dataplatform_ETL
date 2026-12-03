@@ -30,6 +30,8 @@ from orchestration.schedules.catalog_nightly import catalog_nightly_schedule
 from orchestration.schedules.retention import (
     audit_log_cleanup_job,
     audit_log_cleanup_schedule,
+    dagster_compute_logs_cleanup_job,
+    dagster_compute_logs_cleanup_schedule,
     expired_pats_cleanup_job,
     expired_pats_cleanup_schedule,
     iceberg_expire_snapshots_job,
@@ -104,6 +106,7 @@ defs = Definitions(
         pipeline_runs_cleanup_job,
         query_history_cleanup_job,
         expired_pats_cleanup_job,
+        dagster_compute_logs_cleanup_job,
     ],
     schedules=[
         catalog_sync_schedule,
@@ -119,6 +122,7 @@ defs = Definitions(
         pipeline_runs_cleanup_schedule,
         query_history_cleanup_schedule,
         expired_pats_cleanup_schedule,
+        dagster_compute_logs_cleanup_schedule,
     ],
     sensors=[
         batch_backfill_sensor,

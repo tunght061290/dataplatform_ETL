@@ -17,9 +17,7 @@ class Settings(BaseSettings):
     DATABASE_URL_SYNC: str
     TEST_DATABASE_URL: str = "postgresql+asyncpg://root:root_password@postgres:5432/dataplatform_test"
     DAGSTER_PG_URL: str
-    # LEGACY (Phase 1-3) — Sprint B+ sẽ thay bằng STARROCKS_URL.
-    # Optional để Sprint A có thể bỏ DATALAKE_* khỏi compose mà app vẫn boot.
-    DATALAKE_URL: str | None = None
+    # Legacy postgres dialect fallback (used only when DATALAKE_DIALECT=postgres)
     DATALAKE_HOST: str = "postgres"
     DATALAKE_PORT: int = 5432
     DATALAKE_USER: str = "root"
@@ -119,11 +117,9 @@ class Settings(BaseSettings):
     # CDC generator or file/http variants.
     BATCH_INGEST_METADATA_COLS_ENABLED: bool = False
 
-    # StarRocks FE HTTP port for Stream Load (DuckDB → gold tables).
+    # StarRocks FE HTTP port (used for /api/health and monitoring).
     STARROCKS_FE_HTTP_HOST: str = "starrocks-fe"
     STARROCKS_FE_HTTP_PORT: int = 8030
-    STARROCKS_LOAD_USER: str = "root"
-    STARROCKS_LOAD_PASSWORD: str = ""
 
     # ─── Redis ───────────────────────────────────────────────────────────
     REDIS_URL: str
@@ -484,11 +480,6 @@ class Settings(BaseSettings):
             return [str(s).strip() for s in v if str(s).strip()]
         return v
 
-    # When True, admin still goes through policy engine. Default OFF so admin
-    # always bypasses (for debugging + escape hatch). Flip to True when audit
-    # team requires every admin query to be policy-evaluated.
-    STRICT_ADMIN_MODE: bool = False
-
     # ─── Sprint G3 — Settings & SSO ──────────────────────────────────────
     SETTINGS_CACHE_TTL_SECONDS: int = 300
     # LDAP (override qua env trong Phase đầu; sau này UI quản lý)
@@ -522,7 +513,6 @@ class Settings(BaseSettings):
 
     # ─── Query / SQL Workspace (M4) ──────────────────────────────────────
     QUERY_AUTO_LIMIT: int = 500           # auto LIMIT khi DA/Business SELECT không có LIMIT
-    QUERY_DA_EXPORT_MAX_ROWS: int = 50_000  # DA export max 50k; Business không được export
     QUERY_TIMEOUT_SECONDS: int = 60       # max thời gian chạy 1 query (legacy default)
     # Module 11 P1-1 audit 2026-05-19: per-role timeout. DA/Business chỉ nên ≤60s
     # để tránh resource hog; admin/DE analytical query có thể cần 5min.
@@ -538,14 +528,9 @@ class Settings(BaseSettings):
     # 5000/user; v1.1 = partition by month + Dagster archive ra MinIO cold.
     QUERY_HISTORY_KEEP_PER_USER: int = 5000
 
-    # ─── Pipeline codegen (M2-C) ─────────────────────────────────────────
-    # Root dir của dbt project — generators ghi `models/staging/stg_*.sql` vào đây.
-    # Override qua env trong test (tmp_path) để không đụng repo thật.
-    DBT_PROJECT_DIR: str = "/app/dbt_project"
-
-    # ─── Dagster trigger (M2-D) ──────────────────────────────────────────
+    # ─── Dagster trigger ─────────────────────────────────────────────────
     # Tên Dagster job được trigger cho mọi pipeline (1 job dùng chung,
-    # discriminate qua run_config.pipeline_id). Sẽ định nghĩa ở orchestration/.
+    # discriminate qua run_config.pipeline_id). Định nghĩa ở orchestration/.
     DAGSTER_JOB_NAME: str = "dataplatform_pipeline_job"
     DAGSTER_PIPELINE_TRIGGER_JOB_NAME: str = "pipeline_trigger_job"
     DAGSTER_LOCATION_NAME: str = "dataplatform"
@@ -564,31 +549,6 @@ class Settings(BaseSettings):
     # database-wide UNUSABLE scan (16–24 min cold on BSS). Rollback knob.
     CATALOG_INDEX_HEALTH_SCOPE: str = "pipelines"
     CATALOG_SCHEDULE_CRON: str = "0 */6 * * *"  # default every 6h
-
-    # ─── CDC multi-table (Phase 1.5 — 2026-05-27) ────────────────────────
-    # [2026-06-19] Default soft cap 30 bảng/pipeline (sau khi triển khai cluster
-    # Zeta 2-node + slot-based Job B 5 bảng/slot, đã verify Pattern A scale OK
-    # tới ~50 bảng/pipeline). Vượt cap → reject 422. Pydantic hard ceiling 100
-    # (xem schemas.CdcPipelineCreate.tables) chống DoS payload.
-    # Lý do cap = 30: cân bằng giữa (a) blast Debezium connector khi 1 connector
-    # vỡ, (b) bulk_then_cdc parallel load nguồn, (c) Kafka Connect REST PUT
-    # config payload size. Vượt 30 → tách pipeline thay vì tăng cap.
-    CDC_MAX_TABLES_PER_PIPELINE: int = 30
-
-    # [2026-06-19] Slot-based Job B: số bảng/slot SeaTunnel job (cô lập refresh).
-    # 1 pipeline N bảng → ceil(N/SLOT_SIZE) SeaTunnel job consumer. Refresh 1
-    # bảng pause CHỈ slot chứa bảng đó (vài bảng khác trong slot pause cùng,
-    # các slot khác không ảnh hưởng). Trade-off:
-    #   slot=5: blast 4 bảng pause, ~1GB heap/slot. Sweet spot (cluster Zeta
-    #     2 node ~220 bảng total).
-    #   slot=10: blast 9 bảng pause, ~1.5GB heap/slot. RAM rẻ hơn 30%, blast 2x.
-    # Set 0 → DISABLE slot-based, dùng pattern legacy 1 job/pipeline (BC).
-    CDC_SLOT_SIZE: int = 5
-
-    # [2026-06-16] Cadence sensor `cdc_reconciliation_schedule_sensor` (phút).
-    # CDC live → 15 phút phản ánh thay đổi NHẸ trên UI Đối soát.
-    # Set lớn hơn (vd 1440 = 24h) nếu muốn quay về pattern T+1 bank.
-    CDC_RECON_CADENCE_MINUTES: int = 15
 
     # Daily logical backup of the metadata + Dagster databases, run by the
     # worker (app/queue/tasks/metadata_backup.py) into a mounted volume. If

@@ -7,26 +7,28 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from jose import JWTError, jwt
-from passlib.context import CryptContext
+import jwt
+from jwt.exceptions import PyJWTError as JWTError
+from pwdlib import PasswordHash
+from pwdlib.exceptions import UnknownHashError
+from pwdlib.hashers.bcrypt import BcryptHasher
 
 from app.core.config import settings
 from app.core.exceptions import ValidationException
 
 # ─── Bcrypt for user passwords ────────────────────────────────────────────
-pwd_context = CryptContext(
-    schemes=["bcrypt"],
-    deprecated="auto",
-    bcrypt__rounds=settings.BCRYPT_ROUNDS,
-)
+_password_hash = PasswordHash((BcryptHasher(rounds=settings.BCRYPT_ROUNDS),))
 
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    return _password_hash.hash(password)
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain, hashed)
+    try:
+        return _password_hash.verify(plain, hashed)
+    except (UnknownHashError, ValueError):
+        return False
 
 
 # ─── Password strength (P1-1 audit 2026-05-19) ───────────────────────────
@@ -102,7 +104,7 @@ def create_refresh_token(data: dict[str, Any]) -> str:
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    """Decode JWT — raises jose.JWTError if invalid/expired."""
+    """Decode JWT — raises JWTError (PyJWTError) if invalid/expired."""
     return jwt.decode(token, settings.jwt_public_key, algorithms=[settings.JWT_ALGORITHM])
 
 

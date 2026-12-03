@@ -17,11 +17,45 @@ def test_all_retention_schedules_enabled_with_app_timezone():
         retention.pipeline_runs_cleanup_schedule,
         retention.query_history_cleanup_schedule,
         retention.expired_pats_cleanup_schedule,
+        retention.dagster_compute_logs_cleanup_schedule,
     ]
     for sched in schedules:
         assert sched.default_status == DefaultScheduleStatus.RUNNING, sched.name
         assert sched.execution_timezone == settings.APP_TIMEZONE, sched.name
     assert retention.iceberg_expire_snapshots_schedule.cron_schedule == "30 13 * * *"
+
+
+def test_prune_old_dagster_files(tmp_path):
+    import os
+    import time
+
+    old_run = tmp_path / "run-old-111"
+    (old_run / "compute_logs").mkdir(parents=True)
+    old_file = old_run / "compute_logs" / "step.out"
+    old_file.write_text("old log")
+
+    fresh_run = tmp_path / "run-fresh-222"
+    (fresh_run / "compute_logs").mkdir(parents=True)
+    fresh_file = fresh_run / "compute_logs" / "step.out"
+    fresh_file.write_text("fresh log")
+
+    repo_dir = tmp_path / "__repository__" / "pipeline_scheduler"
+    repo_dir.mkdir(parents=True)
+    old_sensor_log = repo_dir / "old.log"
+    old_sensor_log.write_text("old sensor")
+
+    old_ts = time.time() - 40 * 86400
+    os.utime(old_file, (old_ts, old_ts))
+    os.utime(old_run, (old_ts, old_ts))
+    os.utime(old_sensor_log, (old_ts, old_ts))
+
+    stats = retention._prune_old_dagster_files(str(tmp_path), days=30)
+    assert not old_run.exists()
+    assert fresh_run.exists() and fresh_file.exists()
+    assert (tmp_path / "__repository__").exists()
+    assert not old_sensor_log.exists()
+    assert stats["dirs_removed"] == 1
+    assert stats["files_removed"] == 2
 
 
 def test_retention_days_defaults_to_prod_in_production(monkeypatch):

@@ -43,11 +43,6 @@ from app.schemas.pipeline import (
     SourceSelector,
 )
 from app.schemas.snapshot import SnapshotPipelineConfig
-from app.services.codegen.dbt_generator import (
-    model_name_for_sink,
-    remove_dbt_staging_for_sinks,
-    write_dbt_staging_for_tables,
-)
 from app.services.codegen.seatunnel_generator import (
     generate_seatunnel_hocon_dispatch,
     generate_seatunnel_hocon_for_tables,
@@ -386,15 +381,12 @@ class PipelineService:
         pipe_repo: PipelineRepository,
         conn_repo: ConnectionRepository,
         tables_repo: PipelineTableRepository | None = None,
-        dbt_root: str | None = None,
     ):
         self.pipe_repo = pipe_repo
         self.conn_repo = conn_repo
         # Tables repo: nếu caller không inject, build từ cùng session với
         # pipe_repo để giữ chung 1 transaction.
         self.tables_repo = tables_repo or PipelineTableRepository(pipe_repo.session)
-        # Override được trong test (tmp_path) để không đụng repo thật.
-        self.dbt_root = dbt_root or settings.DBT_PROJECT_DIR
 
     async def _fan_out_recon_rules(
         self, pipeline_id: UUID, tables: list[PipelineTable]
@@ -882,17 +874,13 @@ class PipelineService:
         await self.tables_repo.replace_for_pipeline(created.id, tables_orm)
 
         # ─── Codegen side-effect ─────────────────────────────────────────
-        # Multi-source/sink HOCON + N dbt staging files. Thành công → active.
+        # Multi-source/sink SeaTunnel HOCON. Thành công → active.
         # Thất bại → raise → DB rollback (no record).
-        # [081 / 2026-06-10] dispatch router theo source.db_type — JDBC giữ
-        # legacy path; file/rest_api dùng template mới (LocalFile/S3File/Http).
         try:
             if _check_source_set_tables(source_conn, tables_orm):
                 # A source set is planned against the source dictionary when it
                 # runs (members, columns, months); nothing to read at save.
                 created.seatunnel_job_config = _SOURCE_SET_JOB_PLACEHOLDER
-                write_dbt_staging_for_tables(created, tables_orm, self.dbt_root)
-                created.dbt_model_name = model_name_for_sink(primary.sink_table)
                 created.status = "active"
                 created = await self.pipe_repo.update(created)
                 logger.info("pipeline_created", pipeline_id=str(created.id), name=created.name,
@@ -931,9 +919,7 @@ class PipelineService:
                 row_count_by_table=rowcount_map,
                 partition_values_by_table=pvals_map,
             )
-            write_dbt_staging_for_tables(created, tables_orm, self.dbt_root)
             created.seatunnel_job_config = hocon
-            created.dbt_model_name = model_name_for_sink(primary.sink_table)
             created.status = "active"
             created = await self.pipe_repo.update(created)
         except (OSError, ValidationException) as e:
@@ -950,7 +936,6 @@ class PipelineService:
             name=created.name,
             sync_mode=created.sync_mode,
             tables=len(tables_orm),
-            dbt_model=created.dbt_model_name,
         )
         return created
 
@@ -1660,12 +1645,8 @@ class PipelineService:
                 )
             try:
                 if _check_source_set_tables(src_conn, tables_orm):
-                    write_dbt_staging_for_tables(pipe, tables_orm, self.dbt_root)
                     pipe.seatunnel_job_config = _SOURCE_SET_JOB_PLACEHOLDER
-                    pipe.dbt_model_name = model_name_for_sink(tables_orm[0].sink_table)
                 else:
-                    # Cleanup file staging cũ KHÔNG còn trong tables_orm (sink_table đổi)
-                    # [081 / 2026-06-10] dispatch router cho file/rest_api source.
                     cols_map = await fetch_columns_by_table(
                         self.pipe_repo.session, src_conn.id, tables_orm,
                         src_conn.db_type,
@@ -1689,9 +1670,7 @@ class PipelineService:
                         row_count_by_table=rowcount_map,
                         partition_values_by_table=pvals_map,
                     )
-                    write_dbt_staging_for_tables(pipe, tables_orm, self.dbt_root)
                     pipe.seatunnel_job_config = hocon
-                    pipe.dbt_model_name = model_name_for_sink(tables_orm[0].sink_table)
             except (OSError, ValidationException) as e:
                 logger.error(
                     "pipeline_codegen_regen_failed",
@@ -1827,14 +1806,6 @@ class PipelineService:
                 + ", ".join(dependents)
                 + ". Hãy xoá hoặc đổi 'chạy sau' của các pipeline đó trước."
             )
-        # Lấy tables TRƯỚC khi delete (CASCADE sẽ xóa pipeline_tables)
-        tables = await self.tables_repo.list_by_pipeline(pipe.id)
-        sink_names = [t.sink_table for t in tables]
-        if not sink_names and pipe.sink_table:
-            sink_names = [pipe.sink_table]
-        # [D-033] Lazy pipeline: không có dbt staging — skip cleanup.
-        if sink_names:
-            remove_dbt_staging_for_sinks(sink_names, self.dbt_root)
         await self.pipe_repo.delete(pipe)
         logger.info("pipeline_deleted", pipeline_id=str(pipeline_id))
 

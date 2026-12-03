@@ -36,13 +36,16 @@ Cấu hình Telegram, SMTP, LDAP, thương hiệu và phân luồng cảnh báo 
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
+| `APP_VERSION` | `1.0.0` | Tag phiên bản image `backend` và `web` |
 | `STACK_PREFIX` | `etl` | Tiền tố tên container/volume/network. Hai stack trên một máy cần hai tiền tố |
 | `HTTP_PORT`, `HTTP_BIND` | `80`, `0.0.0.0` | Cổng UI + API |
 | `API_WORKERS` | `4` | Số tiến trình uvicorn |
+| `KEYS_HOST_DIR` | `./backend/keys` | Thư mục trên máy chủ lưu cặp khoá RSA JWT và tệp mật khẩu admin khởi tạo |
 | `PG_HOST_PORT`, `DAGSTER_HOST_PORT` | `5432`, `3000` | Cổng 127.0.0.1 cho PostgreSQL và Dagster UI |
-| `API_MEM_LIMIT`, `WORKER_MEM_LIMIT`, `DAGSTER_MEM_LIMIT` | `3G`, `3G`, `8G` | Giới hạn bộ nhớ container |
+| `API_MEM_LIMIT`, `WORKER_MEM_LIMIT`, `DAGSTER_MEM_LIMIT` | `3G`, `3G`, `8G` | Giới hạn bộ nhớ container ứng dụng |
+| `PG_MEM_LIMIT`, `REDIS_MEM_LIMIT`, `NGINX_MEM_LIMIT` | `4G`, `1536M`, `512M` | Giới hạn bộ nhớ PostgreSQL, Redis, Nginx |
 | `PG_SHARED_BUFFERS`, `PG_EFFECTIVE_CACHE_SIZE`, `REDIS_MAXMEMORY` | `2GB`, `6GB`, `1gb` | Tinh chỉnh PostgreSQL/Redis |
-| `BACKEND_IMAGE` | `dataplatform-etl-backend:latest` | Image backend (khi build ở máy khác) |
+| `BACKEND_IMAGE`, `WEB_IMAGE` | `dataplatform-etl-{backend,web}:${APP_VERSION}` | Tên image backend và web (khi dùng registry nội bộ hoặc bản offline) |
 | `APP_TIMEZONE` | `Asia/Ho_Chi_Minh` | Múi giờ lịch chạy và hiển thị. Cột thời gian trong DB luôn là UTC |
 | `TRUSTED_PROXIES`, `FORWARDED_ALLOW_IPS` | `172.16.0.0/12` | Proxy được tin header X-Forwarded-For (mạng Docker của nginx) |
 | `AUTH_COOKIE_SECURE` | `false` | Đặt `true` khi chạy HTTPS |

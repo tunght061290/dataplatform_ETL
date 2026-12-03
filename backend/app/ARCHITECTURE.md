@@ -54,13 +54,13 @@ from app.api.v1 import pipelines as pipelines_router
 app.include_router(pipelines_router.router, prefix="/api/v1")
 
 # module
-from app.modules.dq.api import router as dq_router
-app.include_router(dq_router, prefix="/api/v1")
+from app.modules.monitoring.api import router as monitoring_router
+app.include_router(monitoring_router, prefix="/api/v1")
 ```
 
 → Tạo module mới: viết `api.py` export `router`, rồi `include_router` trong `main.py`.
 
-## Các quy tắc bất biến (xem CLAUDE.md để đủ)
+## Các quy tắc bất biến
 
 - **ASYNC toàn bộ** (asyncpg/aiomysql/AsyncSession/httpx.AsyncClient).
 - **Custom exceptions** trong service — KHÔNG raise `HTTPException` ở service layer.

@@ -1,0 +1,62 @@
+# =============================================================================
+# Development & Test override — layers on top of docker-compose.yml.
+# Mounts ./backend into /app for live code iteration and uses the `dev` target
+# (includes pytest and dev tools).
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --env-file .env up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --env-file .env exec app-api pytest
+# =============================================================================
+
+services:
+  postgres:
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-databases.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/02-init-test.sql:ro
+
+  app-api:
+    image: ${BACKEND_DEV_IMAGE:-dataplatform-etl-backend:dev}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    environment:
+      SERVICE_NAME: app-api
+      TEST_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dataplatform_test"
+    volumes:
+      - ./backend:/app
+
+  app-worker:
+    image: ${BACKEND_DEV_IMAGE:-dataplatform-etl-backend:dev}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    environment:
+      TEST_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dataplatform_test"
+    volumes:
+      - ./backend:/app
+      - ${METADATA_BACKUP_HOST_DIR:-./backups/postgres}:/backups/postgres
+
+  dagster-daemon:
+    image: ${BACKEND_DEV_IMAGE:-dataplatform-etl-backend:dev}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    volumes:
+      - ./backend:/app
+      - dagster_logs:/app/orchestration/logs
+      - dagster_artifacts:/app/orchestration/artifacts
+
+  dagster-webserver:
+    image: ${BACKEND_DEV_IMAGE:-dataplatform-etl-backend:dev}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    volumes:
+      - ./backend:/app
+      - dagster_logs:/app/orchestration/logs
+      - dagster_artifacts:/app/orchestration/artifacts

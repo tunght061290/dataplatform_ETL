@@ -41,11 +41,6 @@ from app.repositories.pipeline_table_repository import (
 from app.services.pipeline_run_service import PipelineRunService
 
 
-@pytest.fixture(autouse=True)
-def _patch_dbt_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
-
-
 async def _admin_token(client: AsyncClient) -> str:
     res = await client.post(
         "/api/v1/auth/login",

@@ -59,8 +59,6 @@ class PublicAppConfig(BaseModel):
     lakehouse_service: str
     sink_kind: str
     sink_label: str
-    cdc_max_tables_per_pipeline: int = 30
-    cdc_slot_size: int = 5
     batch_source_default_reader_budget: int = 8
     batch_source_max_reader_budget: int = 10
     batch_source_small_table_concurrency: int = 4

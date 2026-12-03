@@ -15,12 +15,10 @@
 # limitations under the License.
 #
 
-# 2026-05-26 override (bind-mount qua docker-compose.dev.yml):
-# `history-job-expire-minutes: 60` thay vì default 1440 (24h). Lý do:
-# SeaTunnel giữ JobMaster + classloader cho mỗi job trong history window.
-# Sau ~6 ngày uptime tích lũy → Metaspace OOM (post-mortem 2026-05-26).
-# 60 phút đủ để operator xem metrics của run vừa xong, mà classloader đc
-# release sớm → Metaspace ổn định ở mức thấp.
+# Override (bind-mounted by seatunnel/docker-compose.seatunnel.yml):
+# `history-job-expire-minutes: 60` instead of default 1440 (24h).
+# SeaTunnel retains JobMaster + classloader per job in the history window;
+# 60 minutes keeps recent metrics inspectable while releasing Metaspace early.
 seatunnel:
   engine:
     history-job-expire-minutes: 60

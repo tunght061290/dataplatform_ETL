@@ -24,11 +24,6 @@ from app.models.connection import Connection
 from app.models.pipeline import Pipeline
 from app.models.user import User
 from app.services.codegen._jdbc import jdbc_driver, jdbc_source_properties, jdbc_url
-from app.services.codegen.dbt_generator import (
-    generate_dbt_sql,
-    model_name_for,
-    staging_file_path,
-)
 from app.services.codegen.seatunnel_generator import (
     generate_seatunnel_hocon_for_tables,
     pick_split_strategy,
@@ -39,13 +34,6 @@ from app.services.pipeline_service import (
     derive_sink_table_convention,
 )
 from app.utils.naming import effective_sink_table_prefix
-
-
-# ─── Autouse fixture: trỏ DBT_PROJECT_DIR vào tmp_path ───
-@pytest.fixture(autouse=True)
-def _patch_dbt_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
-    return tmp_path
 
 
 # ─── Helpers reuse từ test_pipelines.py ───
@@ -321,58 +309,6 @@ def test_explicit_partition_uses_reader_budget_when_view_has_no_row_estimate():
         reader_limit=4,
     )
     assert strategy == ("column", "PHANVUNG_ID", 4)
-
-
-# ─── dbt generator unit ──────────────────────────────────────────────────
-def test_dbt_render_transforms():
-    pipe = _mk_pipe(
-        "p1",
-        src_id=None,
-        field_mappings=[
-            {"source": "id", "sink": "order_id", "transform": "RENAME"},
-            {"source": "amount", "sink": "amount", "transform": "CAST",
-             "transform_config": {"type": "NUMERIC(12,2)"}},
-            {"source": "email", "sink": "email_hash", "transform": "HASH"},
-            {"source": "name", "sink": "name", "transform": "UPPER"},
-            {"source": "code", "sink": "code", "transform": "TRIM"},
-            {"source": "expr", "sink": "doubled", "transform": "CUSTOM",
-             "transform_config": {"expression": "expr * 2"}},
-            {"source": "", "sink": "sync_date", "transform": "DEFAULT",
-             "transform_config": {"expression": "CURRENT_DATE"}},
-        ],
-        where_filter="status != 'deleted'",
-    )
-    sql = generate_dbt_sql(pipe)
-    # config + source + WHERE
-    assert "{{ config(materialized='view', schema='staging') }}" in sql
-    assert "{{ source('raw', 'orders') }}" in sql
-    assert "WHERE status != 'deleted'" in sql
-    # transforms
-    assert "id AS order_id" in sql
-    assert "CAST(amount AS NUMERIC(12,2)) AS amount" in sql
-    assert "MD5(email) AS email_hash" in sql
-    assert "UPPER(name) AS name" in sql
-    assert "TRIM(code) AS code" in sql
-    assert "(expr * 2) AS doubled" in sql
-    assert "CURRENT_DATE AS sync_date" in sql
-
-
-def test_dbt_no_mappings_select_star():
-    pipe = _mk_pipe("p_empty", src_id=None, field_mappings=[])
-    sql = generate_dbt_sql(pipe)
-    assert "SELECT" in sql
-    assert "*" in sql
-
-
-def test_model_name_convention():
-    pipe = _mk_pipe("anything", src_id=None, sink_table="customers")
-    assert model_name_for(pipe) == "stg_customers"
-
-
-def test_staging_file_path(tmp_path):
-    pipe = _mk_pipe("x", src_id=None, sink_table="users")
-    p = staging_file_path(str(tmp_path), pipe)
-    assert p == tmp_path / "models" / "staging" / "stg_users.sql"
 
 
 # ─── SeaTunnel generator unit ────────────────────────────────────────────
@@ -739,11 +675,10 @@ def test_explicit_bounds_allow_exact_ten_reader_connection_budget():
     assert '"partition_upper_bound": "67"' in hocon
 
 
-# ─── Integration via API: file được ghi + cleanup khi delete ─────────────
+# ─── Integration via API: SeaTunnel codegen + delete ─────────────────────
 @pytest.mark.asyncio
-async def test_create_writes_dbt_file(
+async def test_create_generates_seatunnel_config(
     client: AsyncClient, admin_user: User, src_conn: Connection,
-    _patch_dbt_root: Path,
 ):
     token = await _admin_token(client)
     res = await client.post(
@@ -754,44 +689,9 @@ async def test_create_writes_dbt_file(
     assert res.status_code == 201, res.text
     body = res.json()
     assert body["status"] == "active"
-    # Iceberg namespaces make the operator's chosen sink name safe, so the
-    # platform keeps it — UPPERCASE, like every target since 2026-09-26. The
-    # `<PREFIX>_` rewrite only applies to a native SingleStore target, which
-    # has one flat namespace — see `PipelineService.create`.
-    expected_sink = "ORDERS"
-    assert body["sink_table"] == expected_sink
-    assert body["dbt_model_name"] == f"stg_{expected_sink}"
-
-    # File phải tồn tại trong tmp_path
-    f = _patch_dbt_root / "models" / "staging" / f"stg_{expected_sink}.sql"
-    assert f.exists(), f"Missing {f}"
-    sql = f.read_text(encoding="utf-8")
-    assert "id AS order_id" in sql
-    assert "CAST(amount AS NUMERIC(12,2)) AS amount" in sql
-    # The source name is the managed lakehouse database, read from the
-    # environment — never a hardcoded 'raw' (see line ~405 in this file).
-    assert f"{{{{ source('raw', '{expected_sink}') }}}}" in sql
-
-
-@pytest.mark.asyncio
-async def test_delete_removes_dbt_file(
-    client: AsyncClient, admin_user: User, src_conn: Connection,
-    _patch_dbt_root: Path,
-):
-    token = await _admin_token(client)
-    headers = {"Authorization": f"Bearer {token}"}
-    r = await client.post("/api/v1/pipelines", headers=headers,
-                          json=_mk_payload("to_del", src_conn.id, sink_table="to_del"))
-    assert r.status_code == 201
-    # `sink_table="to_del"` from the payload is kept on Iceberg, upper-cased.
-    expected_sink = "TO_DEL"
-    f = _patch_dbt_root / "models" / "staging" / f"stg_{expected_sink}.sql"
-    assert f.exists()
-
-    pid = r.json()["id"]
-    d = await client.delete(f"/api/v1/pipelines/{pid}", headers=headers)
-    assert d.status_code == 204
-    assert not f.exists(), "dbt file phải bị xóa khi pipeline bị delete"
+    assert body["sink_table"] == "ORDERS"
+    assert body["dbt_model_name"] is None
+    assert body["seatunnel_job_config"] is not None
 
 
 @pytest.mark.asyncio

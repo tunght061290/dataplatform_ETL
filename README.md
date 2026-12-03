@@ -43,9 +43,20 @@ truy vấn bằng StarRocks. Có giao diện web để cấu hình, chạy, giá
 
 ```bash
 cp .env.example .env && chmod 600 .env      # điền mọi <...>  (docs/CONFIG.md)
-docker compose --env-file .env build
-docker compose --env-file .env --profile build run --rm frontend-build
+docker compose --env-file .env build        # build image backend + web (SPA + nginx)
 docker compose --env-file .env up -d
+```
+
+Hoặc dùng `Makefile`: `make build && make up && make ready`.
+
+Triển khai máy không có Internet (air-gap):
+
+```bash
+./scripts/package-release.sh 1.0.0          # tạo dist/dataplatform_ETL-v1.0.0-offline.tar.gz
+# Copy sang máy đích, giải nén rồi chạy:
+./install-offline.sh
+cp .env.example .env && chmod 600 .env
+docker compose --env-file .env up -d --no-build
 ```
 
 Mở `http://<host>:<HTTP_PORT>`, đăng nhập `admin` bằng mật khẩu trong
@@ -74,4 +85,5 @@ Mở `http://<host>:<HTTP_PORT>`, đăng nhập `admin` bằng mật khẩu tron
 | `frontend` | Giao diện React + TypeScript (Vite) |
 | `seatunnel` | Image và compose cho node SeaTunnel |
 | `deploy/digest` | Bản tin Telegram hằng ngày (systemd timer) |
-| `nginx` | Reverse proxy phục vụ UI + API trên một cổng |
+| `nginx` | Cấu hình reverse proxy cho UI + API trên một cổng |
+| `scripts` | Khởi tạo DB, tạo JWT key, đóng gói bản phát hành offline (`package-release.sh`) |

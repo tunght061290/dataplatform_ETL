@@ -42,13 +42,10 @@ from app.services.pipeline_run_service import (
 )
 
 
-# ─── Autouse: redirect dbt codegen tmp_path (giống test_pipelines.py) ─────
 @pytest.fixture(autouse=True)
-def _patch_dbt_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
+def _patch_lakehouse_urls(monkeypatch):
     monkeypatch.setattr(settings, "LAKEHOUSE_URL", "mysql://test:test@unreachable-test-target:3306/batch_test")
     monkeypatch.setattr(settings, "STARROCKS_URL", "mysql://test:test@unreachable-test-target:3306/batch_test")
-    return tmp_path
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────

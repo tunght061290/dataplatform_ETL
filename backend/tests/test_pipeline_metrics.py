@@ -30,13 +30,6 @@ from app.models.user import User
 from app.services.pipeline_metrics_service import PipelineMetricsService
 
 
-# ─── Autouse: redirect dbt codegen tmp_path ──────────────────────────────
-@pytest.fixture(autouse=True)
-def _patch_dbt_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
-    return tmp_path
-
-
 # ─── Helpers ─────────────────────────────────────────────────────────────
 async def _login(client: AsyncClient, username: str, password: str) -> str:
     res = await client.post(

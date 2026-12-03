@@ -130,7 +130,6 @@ def _no_source_codegen(monkeypatch):
     monkeypatch.setattr(svc, "resolve_partition_values", _empty)
     monkeypatch.setattr(svc, "_store_partition_costs", _none)
     monkeypatch.setattr(svc, "_first_wave_or_dispatch", lambda *_a, **_k: "env {}")
-    monkeypatch.setattr(svc, "write_dbt_staging_for_tables", lambda *_a, **_k: None)
 
 
 async def _sink(session, pipeline_id):

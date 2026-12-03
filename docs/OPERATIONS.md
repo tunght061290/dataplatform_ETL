@@ -78,6 +78,7 @@ do hệ thống object store và REST catalog đảm nhiệm.
 | Sao lưu metadata | 01:40 | Bật |
 | Quét danh mục nguồn | `CATALOG_SCHEDULE_CRON` | Theo `CATALOG_SCHEDULE_ENABLED` |
 | Dọn PostgreSQL: `query_profiles`, `audit_logs` (Chủ nhật), `notifications`, `pipeline_runs`, `query_history`, API key hết hạn | 03:30–05:15 | Bật |
+| Dọn log thực thi Dagster (`logs/`, `artifacts/` quá 30 ngày prod / 7 ngày dev) | 05:30 hằng ngày | Bật |
 
 Job dọn lake chỉ đụng các bảng do pipeline của chính nền tảng này ghi. Bảng do hệ
 thống khác ghi vào cùng catalog không bị động tới.
@@ -90,25 +91,34 @@ Thông báo giữ 365 ngày, lượt chạy và lịch sử truy vấn 90 ngày.
 
 ## Nâng cấp
 
+Máy có Internet (build từ mã nguồn):
+
 ```bash
 cd /opt/dataplatform_ETL
 git pull
-docker compose --env-file .env build          # khi requirements.txt hoặc Dockerfile đổi
-docker compose --env-file .env --profile build run --rm frontend-build
+docker compose --env-file .env build
 docker compose --env-file .env up -d          # migration tự chạy khi API khởi động
+```
+
+Máy offline (nạp từ gói phát hành mới):
+
+```bash
+./install-offline.sh                           # nạp image phiên bản mới
+# Cập nhật APP_VERSION trong .env
+docker compose --env-file .env up -d --no-build
 ```
 
 **Không** khởi động lại `dagster-daemon`/`dagster-webserver` khi còn lượt đang chạy
 (Giám sát → Lượt chạy): lượt đó mất tiến trình điều khiển, job SeaTunnel thành job mồ côi
-và bị bộ quét dừng sau đó. Mã nguồn backend được mount vào container, nên lượt chạy
-mới luôn dùng mã trên đĩa: `git pull` có hiệu lực ngay cho lượt kế tiếp.
+và bị bộ quét dừng sau đó.
 
 ## Sức khoẻ hệ thống
 
 Giám sát → Sức khoẻ hệ thống: PostgreSQL, Redis, Dagster (daemon, sensor), StarRocks
 (FE/CN còn sống), object store, cụm SeaTunnel (số member so với
 `SEATUNNEL_CLUSTER_EXPECTED_MEMBERS`), nhịp tim API/worker/Dagster, bộ nhớ cgroup.
-Endpoint `/ready` của API trả trạng thái từng phụ thuộc (dùng cho giám sát ngoài).
+Nginx mở sẵn hai probe `/livez` (cho Load Balancer) và `/ready` (trả trạng thái từng
+phụ thuộc, hỗ trợ cả MinIO lẫn S3 tương thích như SeaweedFS/Ceph, dùng cho giám sát ngoài).
 
 ## Lỗi thường gặp
 

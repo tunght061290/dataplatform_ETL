@@ -1,37 +1,35 @@
 # =============================================================================
-# dataplatform_ETL — batch ETL platform (sources → SeaTunnel → Iceberg lake,
-# queried through StarRocks).
+# dataplatform_ETL — Batch ETL Platform (Production-ready Compose stack)
+# Sources → SeaTunnel Zeta → Apache Iceberg (REST catalog + S3) ◄── StarRocks
 #
-# Runs here: PostgreSQL (platform metadata + Dagster storage), Redis, the API,
-# the worker, the Dagster daemon + webserver, nginx (UI + API on one port).
-# Runs elsewhere (endpoints in .env): StarRocks, the Iceberg REST catalog, the
-# S3/MinIO object store, the SeaTunnel Zeta cluster (deploy/seatunnel/) and the
-# source databases.
+# Runs here: PostgreSQL (metadata + Dagster storage), Redis, FastAPI (app-api),
+# Arq worker (app-worker), Dagster daemon + webserver, Nginx + SPA (nginx).
+# Runs elsewhere (configured in .env): StarRocks, Iceberg REST catalog, S3
+# object store, SeaTunnel Zeta cluster (seatunnel/), and source databases.
 #
-# Every command needs `--env-file .env` (Postgres/Redis passwords are read by
-# compose itself, not only by the containers):
-#
-#   cp .env.example .env            # fill it in — see docs/DEPLOY.md
-#   docker compose --env-file .env --profile build run --rm frontend-build
+# Quick start:
+#   cp .env.example .env && chmod 600 .env   # fill all <...> — see docs/CONFIG.md
+#   docker compose --env-file .env build
 #   docker compose --env-file .env up -d
 #
-# Only nginx (HTTP_PORT) is published to the network. PostgreSQL and the
-# Dagster UI bind 127.0.0.1 (reach them through an SSH tunnel).
+# Development / pytest override:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --env-file .env up -d
+#
+# Only nginx (HTTP_PORT) is published to the network. PostgreSQL and Dagster UI
+# bind 127.0.0.1 (reach them via SSH tunnel).
 # =============================================================================
 
 x-backend-common: &backend-common
-  image: ${BACKEND_IMAGE:-dataplatform-etl-backend:latest}
+  image: ${BACKEND_IMAGE:-dataplatform-etl-backend:${APP_VERSION:-1.0.0}}
   build:
     context: ./backend
-    dockerfile: Dockerfile.dev
+    dockerfile: Dockerfile
+    target: production
   env_file:
     - .env
-  environment:
-    TEST_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dataplatform_test"
   volumes:
-    # Code is mounted, not baked: a Dagster run loads the code on disk when it
-    # starts, and the same tree serves the API and the worker.
-    - ./backend:/app
+    # Persist RSA JWT keys + initial admin password outside the image.
+    - ${KEYS_HOST_DIR:-./backend/keys}:/app/keys
   networks:
     - etl-net
   restart: unless-stopped
@@ -69,6 +67,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 15
+    deploy:
+      resources:
+        limits:
+          memory: ${PG_MEM_LIMIT:-4G}
     networks:
       - etl-net
     restart: unless-stopped
@@ -87,21 +89,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: ${REDIS_MEM_LIMIT:-1536M}
     networks:
       - etl-net
     restart: unless-stopped
     logging: *default-logging
 
-  # FastAPI — runs migrations and seeds the first admin on start.
+  # FastAPI — runs Alembic migrations and seeds the first admin on start.
   app-api:
     <<: *backend-common
     container_name: ${STACK_PREFIX:-etl}_api
     environment:
       SERVICE_NAME: app-api
-      TEST_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dataplatform_test"
     # Only the proxy network may set X-Forwarded-For (nginx sets it to the
-    # real client address); `*` let any client spoof its IP in the audit log
-    # and around the rate limiter.
+    # real client address); `*` would let clients spoof audit/rate-limit IPs.
     command: >-
       uvicorn app.main:app --host 0.0.0.0 --port 8000
       --workers ${API_WORKERS:-4} --proxy-headers
@@ -126,14 +130,14 @@ services:
       autoheal: "true"
 
   # Arq worker: health checks, sync flags, publish healer, snapshot (SSH/SFTP)
-  # loads, metadata backup.
+  # loads, daily metadata backup.
   app-worker:
     <<: *backend-common
     container_name: ${STACK_PREFIX:-etl}_worker
     command: arq app.queue.worker.WorkerSettings
     stop_grace_period: 90s
     volumes:
-      - ./backend:/app
+      - ${KEYS_HOST_DIR:-./backend/keys}:/app/keys
       # Daily pg_dump of the metadata + Dagster databases (METADATA_BACKUP_DIR).
       - ${METADATA_BACKUP_HOST_DIR:-./backups/postgres}:/backups/postgres
     depends_on:
@@ -165,6 +169,10 @@ services:
       bash -c "python3 /app/scripts/init_dagster_pg_timeout.py;
       dagster-daemon run -w /app/orchestration/workspace.yaml"
     stop_grace_period: 60s
+    volumes:
+      - ${KEYS_HOST_DIR:-./backend/keys}:/app/keys
+      - dagster_logs:/app/orchestration/logs
+      - dagster_artifacts:/app/orchestration/artifacts
     deploy:
       resources:
         limits:
@@ -180,8 +188,7 @@ services:
       test: ["CMD-SHELL", "dagster-daemon liveness-check && python3 /app/scripts/healthcheck_dagster_gql.py http://dagster-webserver:3000 && python3 /app/scripts/healthcheck_sensor_freshness.py"]
       interval: 30s
       # `dagster-daemon liveness-check` alone takes ~11s on a loaded host;
-      # a 10s timeout made autoheal restart the daemon (and kill its runs)
-      # every few minutes.
+      # a 60s timeout prevents false autoheal restarts mid-run.
       timeout: 60s
       retries: 3
       start_period: 300s
@@ -199,6 +206,10 @@ services:
     stop_grace_period: 30s
     ports:
       - "127.0.0.1:${DAGSTER_HOST_PORT:-3000}:3000"
+    volumes:
+      - ${KEYS_HOST_DIR:-./backend/keys}:/app/keys
+      - dagster_logs:/app/orchestration/logs
+      - dagster_artifacts:/app/orchestration/artifacts
     deploy:
       resources:
         limits:
@@ -219,22 +230,39 @@ services:
     labels:
       autoheal: "true"
 
+  # Web (Nginx + pre-built React SPA baked into the image).
   nginx:
-    image: nginx:1.30.8-alpine
+    image: ${WEB_IMAGE:-dataplatform-etl-web:${APP_VERSION:-1.0.0}}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+        VITE_APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
     container_name: ${STACK_PREFIX:-etl}_nginx
     ports:
       - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./frontend/dist:/usr/share/nginx/html:ro
     depends_on:
-      - app-api
+      app-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/nginx-health | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: ${NGINX_MEM_LIMIT:-512M}
     networks:
       - etl-net
     restart: unless-stopped
     logging: *default-logging
 
-  # Restarts a container whose healthcheck turns unhealthy. Optional: it needs
+  # Restarts a container whose healthcheck turns unhealthy. Optional: requires
   # the Docker socket; leave it off where that is not allowed.
   autoheal:
     image: willfarrell/autoheal:1.2.0
@@ -250,21 +278,13 @@ services:
     profiles: ["autoheal"]
     logging: *default-logging
 
-  # One-shot frontend build into ./frontend/dist (served by nginx).
-  frontend-build:
-    image: node:20-alpine
-    working_dir: /app
-    environment:
-      - VITE_API_URL=/api/v1
-      - VITE_APP_TIMEZONE=${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
-    volumes:
-      - ./frontend:/app
-    command: sh -c "npm ci && npm run build"
-    profiles: ["build"]
-
 volumes:
   pgdata:
     name: ${STACK_PREFIX:-etl}_pgdata
+  dagster_logs:
+    name: ${STACK_PREFIX:-etl}_dagster_logs
+  dagster_artifacts:
+    name: ${STACK_PREFIX:-etl}_dagster_artifacts
 
 networks:
   etl-net:

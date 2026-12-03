@@ -529,7 +529,6 @@ async def test_operations_api_preview_policy_and_restore_with_audit(
     from app.api.v1.pipelines import _svc
     from app.modules.audit.models import AuditLog
 
-    monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
     monkeypatch.setattr(
         settings, "LAKEHOUSE_URL", "mysql://test:test@unreachable:3306/batch_test"
     )

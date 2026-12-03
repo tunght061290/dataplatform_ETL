@@ -1,0 +1,7 @@
+config/hazelcast.yaml
+jobs/
+logs/
+*.log
+Dockerfile*
+.dockerignore
+docker-compose*.yml

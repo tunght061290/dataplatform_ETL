@@ -17,12 +17,6 @@ run_coordinator:
   class: QueuedRunCoordinator
   config:
     max_concurrent_runs: 4
-    # DuckDB buffer/Arrow budgets are per subprocess. Both individual and
-    # named transform jobs share this admission limit across the deployment.
-    tag_concurrency_limits:
-      - key: transform_execution
-        value: "true"
-        limit: 2
 
 # Run monitoring — auto-fail runs stuck in STARTING/CANCELING so a failed
 # launch can't permanently occupy a concurrency slot. The 4-slot Queued

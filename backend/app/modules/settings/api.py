@@ -320,8 +320,6 @@ async def get_app_config():
         lakehouse_service="",
         sink_kind="iceberg",
         sink_label="StarRocks" if dialect == "starrocks" else "Lakehouse",
-        cdc_max_tables_per_pipeline=cfg.CDC_MAX_TABLES_PER_PIPELINE,
-        cdc_slot_size=cfg.CDC_SLOT_SIZE,
         batch_source_default_reader_budget=cfg.BATCH_SOURCE_DEFAULT_READER_BUDGET,
         batch_source_max_reader_budget=cfg.BATCH_SOURCE_MAX_READER_BUDGET,
         batch_source_small_table_concurrency=cfg.BATCH_SOURCE_SMALL_TABLE_CONCURRENCY,

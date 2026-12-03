@@ -42,17 +42,32 @@ Lưu ý khi tự dựng hạ tầng lake:
 | SeaTunnel ↔ SeaTunnel | — | 5801 | cụm Hazelcast |
 | Máy ứng dụng | api.telegram.org | 443 | cảnh báo (tuỳ chọn) |
 
-## 3. Build image
+## 3. Đóng gói & Build image
+
+Cả `backend` và `web` (React SPA + Nginx) đều được đóng gói bằng multi-stage
+Dockerfile: mã nguồn và giao diện được bake sẵn vào image gắn phiên bản
+(`APP_VERSION`, mặc định `1.0.0`), chạy bằng user non-root (`appuser`), không chứa
+compiler hay bộ test.
 
 Build cần Internet (Debian apt, download.oracle.com cho Instant Client 19,
-Maven cho ojdbc8, PyPI, npm). Nếu máy chủ không ra Internet, build ở máy khác rồi
-chuyển image:
+Maven cho ojdbc8, PyPI, npm trên Node 24 LTS). Nếu máy chủ triển khai không ra
+Internet (air-gap), đóng gói trọn bộ ở máy có Internet rồi chuyển sang:
 
 ```bash
-docker compose --env-file .env build                         # backend
-docker compose -f seatunnel/docker-compose.seatunnel.yml build
-docker save dataplatform-etl-backend:latest | gzip > backend.tar.gz
-# máy đích: docker load < backend.tar.gz
+./scripts/package-release.sh 1.0.0
+# Tạo ra: dist/dataplatform_ETL-v1.0.0-offline.tar.gz (+ .sha256)
+# Gồm toàn bộ image (backend, web, postgres, redis, autoheal, seatunnel),
+# docker-compose.yml, .env.example, nginx.conf, scripts, docs và install-offline.sh.
+```
+
+Trên máy đích không có Internet:
+
+```bash
+sha256sum -c dataplatform_ETL-v1.0.0-offline.tar.gz.sha256
+tar -xzf dataplatform_ETL-v1.0.0-offline.tar.gz && cd dataplatform_ETL-v1.0.0
+./install-offline.sh
+cp .env.example .env && chmod 600 .env     # điền mọi <...> — docs/CONFIG.md
+docker compose --env-file .env up -d --no-build
 ```
 
 Image backend dùng Oracle Instant Client **basic** (đầy đủ), không phải basic lite:
@@ -126,28 +141,57 @@ gắn `member-attributes` trong `hazelcast.yaml` của các node đó và đặt
 
 ## 6. Stack ứng dụng
 
+Trường hợp build trực tiếp trên máy có Internet (máy offline xem mục 3):
+
 ```bash
 git clone <repo> /opt/dataplatform_ETL && cd /opt/dataplatform_ETL
 cp .env.example .env && chmod 600 .env     # điền mọi <...> — docs/CONFIG.md
-docker compose --env-file .env --profile build run --rm frontend-build
+docker compose --env-file .env build
 docker compose --env-file .env up -d
 docker compose --env-file .env ps          # mọi dịch vụ "healthy" sau ~2 phút
 ```
 
+*(Phát triển / chạy pytest nội bộ dùng thêm override:
+`docker compose -f docker-compose.yml -f docker-compose.dev.yml --env-file .env up -d --build`.)*
+
 Lần đầu khởi động, API chạy toàn bộ migration và tạo tài khoản `admin`. Kiểm tra:
 
 ```bash
-docker compose --env-file .env exec app-api python3 -c \
-  "import urllib.request;print(urllib.request.urlopen('http://localhost:8000/ready').read().decode())"
+curl -s http://127.0.0.1:${HTTP_PORT:-80}/ready | python3 -m json.tool
 ```
 
-`postgres`, `dagster`, `minio`, `starrocks` đều phải `"ok": true`.
+`postgres`, `redis`, `dagster`, `minio` (hỗ trợ cả MinIO lẫn S3 tương thích như
+SeaweedFS/Ceph), `starrocks` đều phải `"ok": true`.
 
 Dagster UI và PostgreSQL chỉ mở trên 127.0.0.1 của máy ứng dụng. Truy cập qua
 SSH tunnel: `ssh -L 3000:127.0.0.1:3000 <máy ứng dụng>` rồi mở http://localhost:3000.
 
 Tuỳ chọn: `docker compose --env-file .env --profile autoheal up -d autoheal` để tự
 khởi động lại container mất healthcheck (cần quyền Docker socket).
+
+### 6.1. Bật HTTPS / TLS (khuyến nghị cho môi trường thật)
+
+Có hai cách triển khai TLS:
+
+1. **Terminate TLS tại Load Balancer / HAProxy đứng trước (khuyến nghị cho HA)**:
+   - Cho LB chuyển tiếp HTTPS :443 → `http://<app-node>:<HTTP_PORT>` kèm header
+     `X-Forwarded-For` và `X-Forwarded-Proto: https`.
+   - Thêm IP/CIDR của LB vào `TRUSTED_PROXIES` và `FORWARDED_ALLOW_IPS` trong `.env`.
+2. **Bật TLS trực tiếp tại container `nginx`**:
+   - Mount chứng chỉ (`./certs/fullchain.pem`, `./certs/privkey.pem`) vào
+     `/etc/nginx/certs:ro` và mở thêm cổng `443:443` cho dịch vụ `nginx`.
+   - Trong `nginx/nginx.conf`, thêm server block `listen 443 ssl http2;` trỏ tới
+     `/etc/nginx/certs/fullchain.pem` & `privkey.pem`, thêm header
+     `Strict-Transport-Security "max-age=31536000; includeSubDomains" always;` và
+     chuyển hướng HTTP :80 → HTTPS :443.
+
+Với cả hai cách, đặt trong `.env` rồi `docker compose --env-file .env up -d`:
+
+```bash
+AUTH_COOKIE_SECURE=true
+CORS_ORIGINS=https://<domain>
+APP_BASE_URL=https://<domain>
+```
 
 ## 7. Sau khi lên
 

@@ -9,6 +9,9 @@ backend/keys/
 *.pfx
 seatunnel/config/hazelcast.yaml
 
+# ── Release bundles ──────────────────────────────────────────────────
+dist/
+
 # ── Runtime data ─────────────────────────────────────────────────────
 backups/
 *.dump
@@ -20,11 +23,6 @@ backend/orchestration/.logs_queue/
 backend/orchestration/.nux/
 backend/orchestration/history/
 backend/orchestration/schedules/last_run.json
-backend/dbt_project/target/
-backend/dbt_project/logs/
-backend/dbt_project/dbt_packages/
-backend/dbt_project/.user.yml
-backend/dbt_project/models/staging/stg_*.sql
 seatunnel/jobs/
 seatunnel/logs/
 logs/

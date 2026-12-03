@@ -8,8 +8,6 @@ export interface AppConfig {
   lakehouse_service: string;
   sink_kind: string;
   sink_label: string;
-  cdc_max_tables_per_pipeline: number;
-  cdc_slot_size: number;
   batch_source_default_reader_budget: number;
   batch_source_max_reader_budget: number;
   batch_source_small_table_concurrency: number;

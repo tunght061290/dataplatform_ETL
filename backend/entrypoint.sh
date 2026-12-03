@@ -1,14 +1,24 @@
 #!/bin/bash
-# backend/entrypoint.sh — chạy trước mọi service backend (app-api, dagster-daemon, dagster-webserver)
+# backend/entrypoint.sh — runs before every backend service (api, worker, dagster)
 set -e
 
-echo "🚀 Starting backend service..."
+# ─── 0. Drop root privileges cleanly after fixing mounted volume ownership ──
+if [ "$(id -u)" = "0" ]; then
+  mkdir -p /app/keys /app/orchestration/logs /app/orchestration/artifacts
+  chown -R appuser:appuser /app/keys /app/orchestration/logs /app/orchestration/artifacts 2>/dev/null || true
+  if [ -d /backups/postgres ]; then
+    chown -R appuser:appuser /backups/postgres 2>/dev/null || true
+  fi
+  exec gosu appuser "$0" "$@"
+fi
+
+echo "🚀 Starting backend service (uid=$(id -u))..."
 
 # ─── 1. Wait for PostgreSQL ──────────────────────────────────────────────
 echo "⏳ Waiting for PostgreSQL..."
 ATTEMPTS=0
 MAX_ATTEMPTS=30
-until pg_isready -h "${POSTGRES_HOST:-postgres}" -p "${POSTGRES_PORT:-5432}" -U "${POSTGRES_USER:-root}" >/dev/null 2>&1; do
+until pg_isready -h "${POSTGRES_HOST:-postgres}" -p "${POSTGRES_PORT:-5432}" -U "${POSTGRES_USER:-etl_admin}" >/dev/null 2>&1; do
   ATTEMPTS=$((ATTEMPTS + 1))
   if [ "$ATTEMPTS" -ge "$MAX_ATTEMPTS" ]; then
     echo "❌ PostgreSQL not ready after $((MAX_ATTEMPTS * 2))s — abort."
@@ -29,27 +39,22 @@ if [ ! -f /app/keys/private.pem ]; then
   echo "✅ JWT keys generated at /app/keys/"
 fi
 
-# ─── 3. Alembic migration + admin seed — CHỈ cho app-api ─────────────────
-# Phân biệt qua SERVICE_NAME (set trong docker-compose env) HOẶC command argv
+# ─── 3. Alembic migration + admin seed — ONLY for app-api ────────────────
 if [ "${SERVICE_NAME:-}" = "app-api" ] || [ "$1" = "uvicorn" ]; then
   if [ -f alembic.ini ]; then
     echo "📦 Running Alembic migrations..."
     alembic upgrade head
     echo "✅ Migrations complete"
   else
-    echo "⚠️  alembic.ini not found — skip migration (chưa setup ở phase này)"
+    echo "⚠️  alembic.ini not found — skip migration"
   fi
 
   if [ -f scripts/seed-admin-user.py ]; then
     echo "👤 Seeding admin user (idempotent)..."
     python scripts/seed-admin-user.py
-  else
-    echo "⚠️  scripts/seed-admin-user.py not found — skip seed (chưa setup ở phase này)"
   fi
-
-  # Mig 059 — Transform Subjects (Chuyên đề). Idempotent; safe to re-run.
 fi
 
 # ─── 4. Exec the actual command ───────────────────────────────────────────
-echo "🎬 Starting: $@"
+echo "🎬 Starting: $*"
 exec "$@"

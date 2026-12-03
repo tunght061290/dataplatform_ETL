@@ -1,0 +1,35 @@
+# Secrets & host-mounted runtime state (NEVER bake into image)
+keys/
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+
+# Runtime logs, artifacts & Dagster state
+orchestration/logs/
+orchestration/artifacts/
+orchestration/storage/
+orchestration/.logs_queue/
+orchestration/.nux/
+orchestration/history/
+orchestration/schedules/last_run.json
+*.log
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Docker metadata
+Dockerfile*
+.dockerignore

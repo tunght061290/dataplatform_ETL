@@ -21,6 +21,7 @@ services:
       - ./config/seatunnel.yaml:/opt/seatunnel/config/seatunnel.yaml:ro
       - ./config/hazelcast.yaml:/opt/seatunnel/config/hazelcast.yaml:ro
       - seatunnel_jobs:/opt/seatunnel/jobs
+      - seatunnel_checkpoints:/tmp/seatunnel
     environment:
       # oracle.jdbc.timezoneAsRegion=false: ojdbc sends the session time zone
       # as an offset; Oracle 11g without the region file answers ORA-01882
@@ -29,6 +30,12 @@ services:
       - JAVA_OPTS=-Xms2g -Xmx${SEATUNNEL_HEAP:-8g} -Doracle.jdbc.timezoneAsRegion=false
     # Foreground (exec java): the -d flag daemonises and the container exits.
     command: ./bin/seatunnel-cluster.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5801/hazelcast/rest/maps/running-jobs >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     restart: unless-stopped
     logging:
       driver: json-file
@@ -38,3 +45,4 @@ services:
 
 volumes:
   seatunnel_jobs:
+  seatunnel_checkpoints:

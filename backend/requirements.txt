@@ -1,5 +1,6 @@
 # ═══════════════════════════════════════════════════════════════════════════
-# DATA PLATFORM — Backend Python Dependencies (Python 3.12)
+# dataplatform_ETL — Backend Runtime Dependencies (Python 3.12)
+# Dev/test dependencies live in requirements-dev.txt.
 # ═══════════════════════════════════════════════════════════════════════════
 
 # ─── CORE ───────────────────────────────────────────────────────────────────
@@ -7,25 +8,18 @@ fastapi==0.115.*
 uvicorn[standard]==0.30.*
 pydantic==2.8.*
 pydantic-settings==2.3.*
-email-validator==2.2.*  # Pydantic v2 EmailStr requirement
-python-multipart==0.0.*  # FastAPI UploadFile/Form (branding asset upload — Đợt 2 #5b)
+email-validator==2.2.*
+python-multipart==0.0.*
 
 # ─── DATABASE ───────────────────────────────────────────────────────────────
 sqlalchemy[asyncio]==2.0.*
 asyncpg==0.29.*
 alembic==1.13.*
 
-# ─── EXTERNAL DB DRIVERS (cho test_connection M1) ───────────────────────────
-# postgresql (asyncpg ở trên) + mysql/starrocks (aiomysql) + oracle (oracledb).
-# [2026-06-02] oracledb: pure-python THIN mode → KHÔNG cần Oracle Instant
-# Client. Hỗ trợ Test Connection nguồn Oracle (dsn EZConnect host:port/service).
+# ─── SOURCE & LAKEHOUSE DRIVERS ─────────────────────────────────────────────
 aiomysql==0.2.*
 oracledb==2.*
 paramiko>=3.5,<4
-# [2026-06-10] pymssql: SQL Server driver (FreeTDS, manylinux wheel cho 3.12 — không
-# cần system ODBC). Dùng cho Test Connection + catalog_crawler (sys.tables/columns
-# qua sys.dm_db_partition_stats). Sync API → chạy trong asyncio.to_thread giống
-# oracledb.
 pymssql==2.3.*
 
 # ─── ORCHESTRATION ──────────────────────────────────────────────────────────
@@ -33,77 +27,47 @@ dagster==1.13.31
 dagster-webserver==1.13.31
 dagster-postgres==0.29.31
 dagster-graphql==1.13.31
-# Used directly (cron previews, readiness windows); Dagster 1.13 no longer
-# pulls it in transitively as 1.8 did.
 croniter==7.0.0
 
 # ─── SECURITY ───────────────────────────────────────────────────────────────
-python-jose[cryptography]==3.3.*
-passlib[bcrypt]==1.7.*
-bcrypt==4.0.1  # pin để tương thích passlib 1.7.x (bcrypt 4.1+ break detect_wrap_bug)
-cryptography==43.*
+PyJWT[crypto]>=2.10,<3
+pwdlib[bcrypt]>=0.2,<1
+cryptography>=46,<51
 
 # ─── UTILS / IO ─────────────────────────────────────────────────────────────
 httpx>=0.28,<0.29
 structlog==24.*
 redis==5.0.*
-openpyxl==3.1.*  # SQL Workspace XLSX export
+openpyxl==3.1.*
 
-# ─── ASYNC QUEUE (INFRA-1 — 2026-05-16) ─────────────────────────────────────
+# ─── ASYNC QUEUE ────────────────────────────────────────────────────────────
 # Arq runs background tasks on Redis DB 1 (DB 0 reserved for auth blacklist).
-# Worker container shares app-api image, command=arq app.queue.worker.WorkerSettings.
-# Design: docs/INFRA_01_REDIS_QUEUE_DESIGN.md.
 arq>=0.26,<0.27
 
-# ─── ELASTICSEARCH (T1.2 + T2.8 — 2026-05-17) ───────────────────────────────
-# AsyncElasticsearch — pinned to v8.* since cluster runs Elasticsearch 8.13.
-# Worker indexes query-history-* / access-history-* via ILM (es_lifecycle.py).
+# ─── ELASTICSEARCH (optional query/access history backend) ──────────────────
 elasticsearch[async]>=8.13,<9
 
-# ─── RATE LIMITING (theo middleware/rate_limit.py — Phase 1) ────────────────
+# ─── RATE LIMITING & TEMPLATING ─────────────────────────────────────────────
 slowapi==0.1.*
-
-# ─── TEMPLATING (SQL templates: {{ ds }} / period macros in where_filter) ──
 jinja2==3.1.*
 
-# ─── LAKEHOUSE STACK (Sprint A — 2026-05-14) ────────────────────────────────
-# Iceberg (Parquet on MinIO via Lakekeeper REST catalog), StarRocks compute, sqlglot transpile.
-# [2026-05-26] sql-postgres extra retained only for transitive SQLAlchemy pulls;
-# RestCatalog is the sole active backend (`ICEBERG_REST_URI`).
+# ─── LAKEHOUSE STACK (Iceberg REST + S3 + StarRocks) ────────────────────────
 pyiceberg[pyarrow,s3fs,sql-postgres]==0.11.1
-# pyarrow explicit: the [pyarrow] extra alone did not install it in the
-# built image. The bounded range delete (_iceberg_range) evaluates filters
-# with it. Pin >=17 per pyiceberg 0.11.1.
 pyarrow>=17.0.0,<19
-# [2026-05-22] pin transitive s3fs/fsspec — s3fs 2025.x đòi fsspec==2025.3.1
-# conflict với pyiceberg 0.11.1 dep range. Dòng 2024.6.x ăn khớp pyiceberg 0.11.
+# s3fs 2025.x conflicts with pyiceberg 0.11.1 fsspec range; keep 2024.6.x.
 s3fs>=2024.6,<2025
 fsspec>=2024.6,<2025
 boto3==1.35.*
 sqlglot==25.*
 
-# ─── METRICS / PROMETHEUS (Sprint E1 — 2026-05-15) ──────────────────────────
+# ─── METRICS / NOTIFICATIONS / LDAP ─────────────────────────────────────────
 prometheus-client==0.21.*
 prometheus-fastapi-instrumentator==7.*
-
-# ─── NOTIFICATIONS (Sprint F1 — 2026-05-15) ─────────────────────────────────
-# aiosmtplib: async SMTP send. httpx (above) used for Telegram Bot API.
 aiosmtplib==3.0.*
-
-# ─── LDAP / SSO (Sprint G3 — 2026-05-15) ────────────────────────────────────
-# bonsai: async LDAPv3 client (libldap2-dev required at OS level).
 bonsai>=1.5,<2.0
 
-# ─── ORACLE JDBC THIN FALLBACK (2026-06-11) ─────────────────────────────────
-# JayDeBeApi + JPype1: gọi Oracle JDBC thin driver (pure Java, giống DBeaver/SQL
-# Developer) cho nguồn Oracle QUÁ CŨ mà Instant Client 19 báo ORA-28547 và
-# python-oracledb thin chặn (DPY-3010 <12.1). JDBC thin KHÔNG dùng OCI nên né
-# ORA-28547. Chạy trong subprocess JVM tạm (app/scripts/oracle_jdbc_op.py) →
-# không phình RAM uvicorn worker. Yêu cầu OS: default-jre-headless (Dockerfile).
+# ─── ORACLE JDBC THIN FALLBACK (for legacy Oracle < 11.2) ───────────────────
+# Runs in a short-lived subprocess (app/scripts/oracle_jdbc_op.py); requires
+# default-jre-headless + ojdbc8 jar in /opt/oracle/jdbc.
 JayDeBeApi==1.2.*
 JPype1==1.5.*
-
-# ─── TESTING ────────────────────────────────────────────────────────────────
-pytest==8.*
-pytest-asyncio==0.23.*
-pytest-cov==5.*

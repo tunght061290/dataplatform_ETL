@@ -201,8 +201,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="ETL Hub API",
-    version="0.1.0",
+    version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if settings.DEBUG else None,
+    redoc_url="/redoc" if settings.DEBUG else None,
+    openapi_url="/openapi.json" if settings.DEBUG else None,
 )
 
 # ─── Rate limiter ────────────────────────────────────────────────────────
@@ -355,10 +358,40 @@ async def ready():
             return False, str(exc)[:200]
 
     async def _minio() -> tuple[bool, str | None]:
+        """Probe S3 object store (MinIO fast-path, generic S3 fallback for SeaweedFS/Ceph)."""
+        endpoint = (settings.S3_ENDPOINT or "").rstrip("/")
+        if not endpoint:
+            return False, "S3_ENDPOINT not configured"
         try:
-            async with _httpx.AsyncClient(timeout=3.0) as c:
-                r = await c.get(f"{settings.S3_ENDPOINT}/minio/health/live")
-            return r.status_code == 200, None if r.status_code == 200 else f"HTTP {r.status_code}"
+            async with _httpx.AsyncClient(timeout=2.0) as c:
+                r = await c.get(f"{endpoint}/minio/health/live")
+            if r.status_code == 200:
+                return True, None
+        except Exception:  # noqa: BLE001 — fall through to S3 API check
+            pass
+
+        # Generic S3-compatible check (SeaweedFS, Ceph RGW, AWS S3, Garage...)
+        def _s3_list_buckets() -> None:
+            import boto3
+            from botocore.config import Config as BotoConfig
+
+            client = boto3.client(
+                "s3",
+                endpoint_url=endpoint,
+                aws_access_key_id=settings.S3_ACCESS_KEY,
+                aws_secret_access_key=settings.S3_SECRET_KEY,
+                region_name="us-east-1",
+                config=BotoConfig(
+                    connect_timeout=2,
+                    read_timeout=2,
+                    retries={"max_attempts": 1},
+                ),
+            )
+            client.list_buckets()
+
+        try:
+            await _asyncio.wait_for(_asyncio.to_thread(_s3_list_buckets), timeout=3.0)
+            return True, None
         except Exception as exc:  # noqa: BLE001
             return False, str(exc)[:200]
 
