@@ -13,7 +13,17 @@ from app.core.exceptions import ValidationException
 from app.services.codegen import seatunnel_generator as g, split_bounds as sb, numeric_profile as np
 from app.services.codegen.source_columns import _checked_columns
 from app.services import catalog_crawler as cc
-from tests.test_pipeline_codegen import _mk_pipe, _bounds_conn, _bounds_table
+from tests.test_pipeline_codegen import _mk_pipe, _bounds_conn
+from tests.test_pipeline_codegen import _bounds_table as _codegen_bounds_table
+
+
+def _bounds_table(**overrides):
+    # Every test here exercises the range/bound split. On the Iceberg lake a
+    # full load reads as one query (one DROP_DATA writer per target), so the
+    # split is exercised on an append table, with no watermark predicate so
+    # the generated SQL stays the one these contracts were written against.
+    overrides.setdefault("sync_mode", "incremental")
+    return _codegen_bounds_table(**overrides)
 
 KEY = ("CSS", "PHANGIAO_KH")
 COLS = [{"name": "ID", "data_type": "NUMBER(38,0)", "nullable": False,
@@ -27,7 +37,7 @@ def config(columns=None, table=None, bounds=None, extra=None, db_type="oracle"):
     pipe = _mk_pipe("REGRESSION_ONLY", src_id=None, parallelism=8)
     table = table or _bounds_table(partition_column="ID", reader_parallelism=8)
     return json.loads(g.generate_seatunnel_hocon_for_tables(
-        pipe, conn, [table], use_iceberg=False,
+        pipe, conn, [table],
         columns_by_table={KEY: COLS if columns is None else columns},
         row_count_by_table={KEY: 400_000_000}, split_bounds_by_table=bounds,
     ))
@@ -139,9 +149,9 @@ def test_multiple_discovery_vertices_admit_independent_sessions():
     pipe=_mk_pipe("REGRESSION_ONLY",src_id=None,parallelism=4)
     tables=[_bounds_table(source_table=f"T{i}",partition_column="ID") for i in range(2)]
     columns={(t.source_schema,t.source_table):[{"name":"ID","data_type":"INT","nullable":False}] for t in tables}
-    assert len(g.generate_seatunnel_waves(pipe,conn,tables,use_iceberg=False,columns_by_table=columns)) == 1
+    assert len(g.generate_seatunnel_waves(pipe,conn,tables,columns_by_table=columns)) == 1
     conn.max_pool_size=9
-    assert len(g.generate_seatunnel_waves(pipe,conn,tables,use_iceberg=False,columns_by_table=columns)) == 2
+    assert len(g.generate_seatunnel_waves(pipe,conn,tables,columns_by_table=columns)) == 2
 
 
 @pytest.mark.parametrize("lo,hi", [("NaN","9"),("0","Infinity"),("0.1","8"),("9","0"),("0","1e100000")])
@@ -154,7 +164,7 @@ def test_discrete_unknown_null_single_reader_and_equivalent_literals():
     conn = _bounds_conn(); conn.extra = {}
     table = _bounds_table(partition_column="ID", reader_parallelism=1)
     pipe = _mk_pipe("REGRESSION_ONLY", src_id=None, parallelism=1)
-    cfg = json.loads(g.generate_seatunnel_hocon_for_tables(pipe,conn,[table],use_iceberg=False,
+    cfg = json.loads(g.generate_seatunnel_hocon_for_tables(pipe,conn,[table],
         partition_values_by_table={KEY:["1","01","2"]}))
     assert len(cfg["source"]) == 1
     assert "ID IS NULL" in cfg["source"][0]["query"]
@@ -166,7 +176,7 @@ def test_wave_has_no_phantom_discovery_session():
     conn = _bounds_conn(); conn.max_pool_size=4; conn.extra={}
     pipe = _mk_pipe("REGRESSION_ONLY",src_id=None,parallelism=1)
     tables=[_bounds_table(source_table=f"T{i}",reader_parallelism=1) for i in range(4)]
-    assert len(g.generate_seatunnel_waves(pipe,conn,tables,use_iceberg=False)) == 1
+    assert len(g.generate_seatunnel_waves(pipe,conn,tables)) == 1
 
 
 def test_disabled_pk_cannot_override_healthy_index():

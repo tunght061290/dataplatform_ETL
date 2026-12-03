@@ -1,4 +1,4 @@
-"""Fail-soft operational Telegram notifications for direct Snapshot SSH sync.
+"""Fail-soft operational Telegram notifications for snapshot-folder sync.
 
 This channel is intentionally platform-level: one bot + one operations chat in
 System Settings. HRM pipelines should not each duplicate Telegram credentials.
@@ -22,7 +22,7 @@ VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 @dataclass(frozen=True)
-class HrmTelegramResult:
+class SnapshotTelegramResult:
     status: Literal["sent", "skipped", "failed"]
     message: str
 
@@ -30,7 +30,7 @@ class HrmTelegramResult:
         return asdict(self)
 
 
-async def hrm_telegram_ready(db: AsyncSession) -> bool:
+async def snapshot_telegram_ready(db: AsyncSession) -> bool:
     token, _api_base, destinations = await resolve_telegram_route(
         db, "snapshot_ssh"
     )
@@ -85,7 +85,7 @@ def _format_duration(
     return " ".join(parts)
 
 
-def build_hrm_message(
+def build_snapshot_message(
     *,
     succeeded: bool,
     pipeline_name: str,
@@ -113,14 +113,8 @@ def build_hrm_message(
     if formatted_duration:
         timing_lines.append(_line("Thời gian chạy", formatted_duration))
     if succeeded:
-        quality = data.get("quality_log") if isinstance(data.get("quality_log"), dict) else {}
-        quality_text = (
-            f"{quality.get('status')} · {quality.get('rows', 0)} bảng"
-            if quality and quality.get("status") != "SKIPPED"
-            else "Không cấu hình"
-        )
         lines = [
-            "✅ SNAPSHOT SSH ĐỒNG BỘ THÀNH CÔNG",
+            "✅ SNAPSHOT ĐỒNG BỘ THÀNH CÔNG",
             _line("Pipeline", pipeline_name),
             _line("Mã nguồn", source),
             _line("Run", f"#{run_number}"),
@@ -128,7 +122,6 @@ def build_hrm_message(
             *timing_lines,
             _line("Đích", target),
             _line("Đối soát", data.get("reconciliation_status", "MATCH")),
-            _line("Quality log", quality_text),
             _line("Số bảng", data.get("table_count")),
             _line("Rows nguồn", data.get("source_row_count")),
             _line("Rows đích", data.get("target_row_count")),
@@ -138,7 +131,7 @@ def build_hrm_message(
     else:
         safe_error = (error or "Không rõ lỗi").replace("\x00", " ")[:1500]
         lines = [
-            "❌ SNAPSHOT SSH ĐỒNG BỘ THẤT BẠI",
+            "❌ SNAPSHOT ĐỒNG BỘ THẤT BẠI",
             _line("Pipeline", pipeline_name),
             _line("Mã nguồn", source),
             _line("Run", f"#{run_number}"),
@@ -151,7 +144,7 @@ def build_hrm_message(
     return "\n".join(lines)
 
 
-async def send_hrm_telegram(
+async def send_snapshot_telegram(
     db: AsyncSession,
     *,
     succeeded: bool,
@@ -165,25 +158,25 @@ async def send_hrm_telegram(
     source_code: str | None = None,
     started_at: datetime | str | None = None,
     completed_at: datetime | str | None = None,
-) -> HrmTelegramResult:
+) -> SnapshotTelegramResult:
     """Try to notify operations; notification failure never changes load result."""
     bot_token, api_base, destinations = await resolve_telegram_route(
         db, "snapshot_ssh"
     )
     if not bot_token.strip() or not destinations:
-        return HrmTelegramResult(
+        return SnapshotTelegramResult(
             status="skipped",
-            message="Chưa cấu hình nhóm Telegram cho Snapshot SSH",
+            message="Chưa cấu hình nhóm Telegram cho nguồn snapshot",
         )
     unverified = [item.name for item in destinations if not item.verified]
     if unverified:
-        return HrmTelegramResult(
+        return SnapshotTelegramResult(
             status="failed",
             message="Nhóm Telegram chưa gửi thử thành công: " + ", ".join(unverified),
         )
 
     url = f"{api_base.rstrip('/')}/bot{bot_token}/sendMessage"
-    text = build_hrm_message(
+    text = build_snapshot_message(
         succeeded=succeeded,
         pipeline_name=pipeline_name,
         run_number=run_number,
@@ -224,7 +217,7 @@ async def send_hrm_telegram(
                 last_error = f"{type(exc).__name__}: {exc}"
             last_error = last_error.replace(bot_token, "***")
             logger.warning(
-                "hrm_telegram_retry",
+                "snapshot_telegram_retry",
                 destination_id=destination.id,
                 attempt=attempt,
                 error=last_error[:300],
@@ -235,14 +228,14 @@ async def send_hrm_telegram(
             failed.append(f"{destination.name}: {last_error[:200]}")
 
     if failed:
-        return HrmTelegramResult(
+        return SnapshotTelegramResult(
             status="failed",
             message=(
                 f"Đã gửi {len(sent)}/{len(destinations)} nhóm; lỗi: "
                 + "; ".join(failed)
             )[:500],
         )
-    return HrmTelegramResult(
+    return SnapshotTelegramResult(
         status="sent",
         message=f"Đã gửi tới {len(sent)} nhóm Telegram: {', '.join(sent)}",
     )

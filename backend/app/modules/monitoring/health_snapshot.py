@@ -111,7 +111,6 @@ def _empty_metrics() -> dict:
         "redis_detail": None,
         "minio_buckets": None,
         "starrocks": None,
-        "openmetadata": None,
         "dagster": None,
         "host": None,
         "cdc": None,

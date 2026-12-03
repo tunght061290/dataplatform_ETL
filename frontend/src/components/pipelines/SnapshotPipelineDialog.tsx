@@ -81,12 +81,13 @@ export function describeWindows(windows: string[]): string {
 const schema = z.object({
   name: z.string().trim().min(1, 'Bắt buộc nhập tên').max(200),
   description: z.string().max(1000),
-  source_connection_id: z.string().uuid('Chọn connection Snapshot SSH'),
+  source_connection_id: z.string().uuid('Chọn kết nối thư mục snapshot'),
   source_db_type: z.enum(SOURCE_DB_TYPES),
   source_schema: z.string().trim().min(1, 'Bắt buộc nhập schema nguồn').max(128),
   delivery_windows: z.array(z.string()).min(1, 'Thêm ít nhất một mốc giờ'),
   source_code: z.string().trim().toUpperCase().min(2, 'Tối thiểu 2 ký tự').max(16)
     .regex(SOURCE_CODE, 'Chỉ dùng A-Z, 0-9, _ và bắt đầu bằng chữ'),
+  keep_history: z.boolean(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -102,13 +103,14 @@ interface Props {
 function valuesFromPipeline(pipeline: Pipeline | null | undefined): FormValues {
   const cfg = pipeline?.snapshot_config;
   return {
-    name: pipeline?.name ?? 'Snapshot SSH Sync',
+    name: pipeline?.name ?? 'Đồng bộ thư mục snapshot',
     description: pipeline?.description ?? '',
     source_connection_id: pipeline?.source_connection_id ?? '',
     source_db_type: cfg?.source_db_type ?? 'postgres',
     source_schema: cfg?.source_schema ?? 'public',
     delivery_windows: cfg?.expected_windows ?? ['1200', '2300'],
     source_code: cfg?.source_code ?? '',
+    keep_history: cfg?.keep_history ?? true,
   };
 }
 
@@ -161,15 +163,12 @@ export default function SnapshotPipelineDialog({
     const snapshotConfig: SnapshotPipelineConfig = {
       kind: 'snapshot_ssh',
       operating_mode: 'direct',
-      execution_owner: 'dataplatform_worker_97',
       loader: 'direct_ssh',
       target_database: targetDatabase,
       raw_database: targetDatabase,
       raw_table_name_mode: 'isolated',
       source_code: sourceCode,
-      // Không còn sửa được qua giao diện, nhưng phải giữ nguyên giá trị đang
-      // có — HRM đang báo cáo sang GOVDB, ghi đè null là mất cấu hình đó.
-      quality_connection_id: pipeline?.snapshot_config?.quality_connection_id ?? null,
+      keep_history: values.keep_history,
       source_db_type: values.source_db_type,
       source_schema: values.source_schema.trim(),
       expected_windows: [...values.delivery_windows].sort(),
@@ -190,7 +189,7 @@ export default function SnapshotPipelineDialog({
             snapshot_config: snapshotConfig,
           },
         });
-        toast.success('Đã cập nhật cấu hình Snapshot SSH');
+        toast.success('Đã cập nhật cấu hình thư mục snapshot');
         onSaved?.();
       } else {
         const created = await createMu.mutateAsync({
@@ -205,12 +204,12 @@ export default function SnapshotPipelineDialog({
           error_handling: 'abort_job',
           snapshot_config: snapshotConfig,
         });
-        toast.success('Đã tạo đồng bộ Snapshot SSH');
+        toast.success('Đã tạo đồng bộ thư mục snapshot');
         onCreated?.(created.id);
       }
       onOpenChange(false);
     } catch (error: unknown) {
-      toastApiError(error, isEdit ? 'Cập nhật Snapshot SSH thất bại' : 'Tạo Snapshot SSH thất bại');
+      toastApiError(error, isEdit ? 'Cập nhật thư mục snapshot thất bại' : 'Tạo thư mục snapshot thất bại');
     }
   };
 
@@ -262,7 +261,7 @@ export default function SnapshotPipelineDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent dismissOnOutsideClick={false} className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Sửa đồng bộ Snapshot SSH' : 'Thêm đồng bộ Snapshot SSH'}</DialogTitle>
+          <DialogTitle>{isEdit ? 'Sửa đồng bộ thư mục snapshot' : 'Thêm đồng bộ thư mục snapshot'}</DialogTitle>
           <DialogDescription>
             Chọn nguồn SSH và nơi nhận dữ liệu. Danh sách bảng được tự nhận từ metadata.
           </DialogDescription>
@@ -289,7 +288,7 @@ export default function SnapshotPipelineDialog({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Tên đồng bộ</FormLabel>
-                    <FormControl><Input {...field} placeholder="HRM Snapshot" /></FormControl>
+                    <FormControl><Input {...field} placeholder="Đồng bộ ERP hằng ngày" /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -299,7 +298,7 @@ export default function SnapshotPipelineDialog({
                 name="source_connection_id"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Nguồn Snapshot SSH</FormLabel>
+                    <FormLabel>Nguồn thư mục snapshot</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange}>
                       <FormControl><SelectTrigger><SelectValue placeholder="Chọn connection" /></SelectTrigger></FormControl>
                       <SelectContent>
@@ -318,7 +317,7 @@ export default function SnapshotPipelineDialog({
 
             {snapshotConnections.length === 0 && !connsQ.isLoading && (
               <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-                Chưa có connection Snapshot SSH.{' '}
+                Chưa có kết nối thư mục snapshot.{' '}
                 <Button asChild variant="link" className="h-auto p-0">
                   <Link to="/connections?new=1">Tạo connection trước</Link>
                 </Button>
@@ -383,6 +382,26 @@ export default function SnapshotPipelineDialog({
                 )}
               />
             </div>
+
+            <FormField
+              control={form.control}
+              name="keep_history"
+              render={({ field }) => (
+                <FormItem className="flex items-center gap-2 space-y-0">
+                  <FormControl>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={field.value}
+                      onChange={(event) => field.onChange(event.target.checked)}
+                    />
+                  </FormControl>
+                  <FormLabel className="font-normal">
+                    Giữ lịch sử từng kỳ (bảng <span className="font-mono">_HIST</span>)
+                  </FormLabel>
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}

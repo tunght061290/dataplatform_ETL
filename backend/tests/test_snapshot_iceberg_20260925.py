@@ -16,11 +16,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from pyiceberg.types import DateType, DecimalType, IntegerType, StringType, TimestampType
 
-from app.services import hrm_snapshot_iceberg as ice
-from app.services import hrm_snapshot_loader as loader
-from app.services.hrm_remote import RemoteFileState
-from app.services.hrm_snapshot_contract import PreparedSnapshot, SnapshotTargetConfig
-from app.services.hrm_snapshot_metadata import iceberg_type, to_iceberg
+from app.services import snapshot_iceberg as ice
+from app.services import snapshot_loader as loader
+from app.services.snapshot_remote import RemoteFileState
+from app.services.snapshot_contract import PreparedSnapshot, SnapshotTargetConfig
+from app.services.snapshot_metadata import iceberg_type, to_iceberg
 
 
 def _col(name, data_type, udt, precision="", scale="", length=""):
@@ -148,8 +148,8 @@ def wired(monkeypatch):
         def __exit__(self, *_):
             pass
 
-        def open_text(self, path):
-            table = path.rsplit("\\", 1)[-1][:-4]
+        def open_text(self, path, **_kwargs):
+            table = path.replace("\\", "/").rsplit("/", 1)[-1][:-4]
             body = HEADER + ("1|2|x|t|a\n" if table in state["bad"] else "1|2|2026-09-01|t|a\n")
             from contextlib import contextmanager
 
@@ -165,7 +165,7 @@ def wired(monkeypatch):
         def publish(self):
             state["published"].append(self)
 
-    monkeypatch.setattr(loader, "HrmRemote", Remote)
+    monkeypatch.setattr(loader, "SnapshotRemote", Remote)
     monkeypatch.setattr(loader, "StagedTable", Staged)
     monkeypatch.setattr(loader, "ensure_table", lambda *a: None)
     monkeypatch.setattr(loader, "existing_current_tables", lambda *a: set())
@@ -176,7 +176,7 @@ def wired(monkeypatch):
     return state
 
 
-SOURCE = loader.HrmSourceConfig("h", 22, "u", "p", r"F:\FTP\HRM", "fp")
+SOURCE = loader.SnapshotSourceConfig("h", 22, "u", "p", r"F:\FTP\HRM", "fp")
 TARGET = SnapshotTargetConfig(database="raw", source_code="HRM")
 
 
@@ -220,7 +220,7 @@ def test_a_malformed_csv_leaves_its_tables_unpublished(wired, monkeypatch):
 # ── lake-only: delayed schedule, Telegram switch ──────────────────────────
 
 def test_the_lake_runs_its_window_thirty_minutes_after_ss():
-    from app.queue.tasks.hrm_snapshot import due_windows
+    from app.queue.tasks.snapshot_sync import due_windows
 
     cfg = {"kind": "snapshot_ssh", "operating_mode": "direct",
            "expected_windows": ["1200", "2300"], "schedule_delay_minutes": 30}
@@ -235,12 +235,12 @@ def test_the_lake_runs_its_window_thirty_minutes_after_ss():
 def test_telegram_is_on_by_default_and_can_be_switched_off():
     from app.schemas.snapshot import SnapshotPipelineConfig
 
-    assert SnapshotPipelineConfig(target_database="raw").notify_telegram is True
-    cfg = SnapshotPipelineConfig(target_database="raw", notify_telegram=False,
+    assert SnapshotPipelineConfig(target_database="raw", source_code="ERP").notify_telegram is True
+    cfg = SnapshotPipelineConfig(target_database="raw", source_code="ERP", notify_telegram=False,
                                  schedule_delay_minutes=30)
     assert cfg.notify_telegram is False and cfg.schedule_delay_minutes == 30
     with pytest.raises(ValueError):
-        SnapshotPipelineConfig(target_database="raw", schedule_delay_minutes=90)
+        SnapshotPipelineConfig(target_database="raw", source_code="ERP", schedule_delay_minutes=90)
 
 
 def test_a_snapshot_pipeline_without_a_target_lands_in_the_ingest_namespace(monkeypatch):
@@ -251,6 +251,6 @@ def test_a_snapshot_pipeline_without_a_target_lands_in_the_ingest_namespace(monk
     from app.schemas.snapshot import SnapshotPipelineConfig
 
     monkeypatch.setattr(settings, "LAKE_INGEST_NAMESPACE", "raw_daily")
-    assert SnapshotPipelineConfig().target_database == "raw_daily"
+    assert SnapshotPipelineConfig(source_code="ERP").target_database == "raw_daily"
     monkeypatch.setattr(settings, "LAKE_INGEST_NAMESPACE", "raw")
-    assert SnapshotPipelineConfig().target_database == "raw"
+    assert SnapshotPipelineConfig(source_code="ERP").target_database == "raw"

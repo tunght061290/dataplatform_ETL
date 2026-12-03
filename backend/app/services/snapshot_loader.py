@@ -1,11 +1,11 @@
-"""Direct Snapshot SSH loader for the Iceberg lake (HRM on server 40).
+"""Direct snapshot-folder loader for the Iceberg lake.
 
 Same contract as the SS loader (`load_snapshot`, `inspect_snapshot`,
 `file_observations`, the result/progress shapes) so the worker task is shared;
 the SingleStore staging tables are replaced by open Iceberg transactions
-(`hrm_snapshot_iceberg`). Stages, as on SS:
+(`snapshot_iceberg`). Stages, as on SS:
 
-1. **load** — each CSV is read once over SSH into its Raw/Current/History
+1. **load** — each CSV is read once over SFTP into its Raw/Current/History
    transactions. A bad CSV is recorded and skipped; its siblings go on.
 2. **publish** — the staged tables are committed, together with their DQ rows,
    so every Current table flips to the new snapshot at the end of the load.
@@ -17,16 +17,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Callable
 
-from app.services.hrm_remote import HrmRemote
-from app.services.hrm_snapshot_contract import (  # noqa: F401 — re-exported
-    HrmSourceConfig,
+from app.services.snapshot_remote import SnapshotRemote, remote_join
+from app.services.snapshot_contract import (  # noqa: F401 — re-exported
+    DATA_SUFFIX,
+    SnapshotSourceConfig,
     PreparedSnapshot,
     SnapshotCanceledError,
     SnapshotLoadError,
     SnapshotTargetConfig,
     raise_if_canceled,
 )
-from app.services.hrm_snapshot_iceberg import (
+from app.services.snapshot_iceberg import (
     StagedTable,
     count_rows,
     dq_fields,
@@ -40,8 +41,8 @@ from app.services.hrm_snapshot_iceberg import (
     stage_csv,
     typed_fields,
 )
-from app.services.hrm_snapshot_inspect import inspect_snapshot  # noqa: F401
-from app.services.hrm_snapshot_progress import LoadTracker, file_observations  # noqa: F401
+from app.services.snapshot_inspect import inspect_snapshot  # noqa: F401
+from app.services.snapshot_progress import LoadTracker, file_observations  # noqa: F401
 
 
 def _eq(column: str, value: Any):
@@ -99,11 +100,12 @@ def _validate_table_set(target: SnapshotTargetConfig, metadata: dict[str, list])
         )
 
 
-def _stage_all(source: HrmSourceConfig, prepared: PreparedSnapshot,
+def _stage_all(source: SnapshotSourceConfig, prepared: PreparedSnapshot,
                target: SnapshotTargetConfig, track: LoadTracker, cancel_check) -> dict:
     staged: dict[str, StagedTable] = {}
     track.emit("loading_raw")
-    with HrmRemote(host=source.host, port=source.port, username=source.username,
+    contract = source.contract
+    with SnapshotRemote(host=source.host, port=source.port, username=source.username,
                    password=source.password, timeout=source.timeout,
                    expected_fingerprint=source.ssh_fingerprint) as remote:
         for index, (table, metadata) in enumerate(track.active.items(), 1):
@@ -114,12 +116,19 @@ def _stage_all(source: HrmSourceConfig, prepared: PreparedSnapshot,
                 unit = StagedTable(
                     ensure_table(target.resolved_raw_database, target.raw_table(table), raw_fields(metadata)),
                     ensure_table(target.database, target.current_table(table), typed_fields(metadata)),
-                    ensure_table(target.database, target.history_table(table), history_fields(metadata)),
+                    (
+                        ensure_table(target.database, target.history_table(table), history_fields(metadata))
+                        if target.keep_history else None
+                    ),
                     _and(_eq("DAY_KEY", prepared.snapshot_key[:8]), _eq("SOURCE_FILE", source_file)),
                 )
-                with remote.open_text(f"{prepared.source_path}\\{table}.csv") as stream:
+                with remote.open_text(
+                    remote_join(prepared.source_path, f"{table}{DATA_SUFFIX}"),
+                    encoding=contract.encoding,
+                ) as stream:
                     stage_csv(
                         stream, table=table, metadata=metadata, staged=unit,
+                        delimiter=contract.delimiter, null_marker=contract.null_marker,
                         snapshot_key=prepared.snapshot_key,
                         current_name=target.current_table(table), source_file=source_file,
                         cancel_check=cancel_check,
@@ -168,13 +177,16 @@ def _reconcile(prepared, target, track: LoadTracker) -> None:
         try:
             raw = count_rows(target.resolved_raw_database, target.raw_table(table))
             current = count_rows(target.database, target.current_table(table))
-            history = count_rows(target.database, target.history_table(table),
-                                 "DAY_KEY=%s AND SOURCE_FILE=%s",
-                                 (prepared.snapshot_key[:8], f"{prepared.snapshot_key}/{table}.csv"))
+            history = (
+                count_rows(target.database, target.history_table(table),
+                           "DAY_KEY=%s AND SOURCE_FILE=%s",
+                           (prepared.snapshot_key[:8], f"{prepared.snapshot_key}/{table}.csv"))
+                if target.keep_history else None
+            )
         except Exception as exc:  # noqa: BLE001
             track.fail(table, "reconciling", exc, state="mismatch", index=index)
             continue
-        matched = raw == current == history == expected
+        matched = raw == current == expected and (history is None or history == expected)
         item = {"table": table, "source_rows": expected, "raw_rows": raw, "current_rows": current,
                 "history_rows": history, "dq_error_count": len(track.dq_by_table.get(table, [])),
                 "matched": matched}
@@ -219,10 +231,19 @@ def recover_published_snapshot(
             f"Snapshot {prepared.snapshot_key} chưa được ghi nhận thành công và khớp; không khôi phục"
         )
     newest = max(str(r.get("SNAPSHOT_KEY")) for r in successes) == prepared.snapshot_key
+    if not target.keep_history and not newest:
+        raise RuntimeError(
+            f"Snapshot {prepared.snapshot_key} không còn là bản mới nhất và pipeline không giữ "
+            "lịch sử; không còn dữ liệu để khôi phục số liệu"
+        )
     reconciliation: list[dict[str, Any]] = []
     for table in prepared.active_metadata:
-        history = count(target.database, target.history_table(table), "DAY_KEY=%s AND SOURCE_FILE=%s",
-                        (prepared.snapshot_key[:8], f"{prepared.snapshot_key}/{table}.csv"))
+        history = (
+            count(target.database, target.history_table(table), "DAY_KEY=%s AND SOURCE_FILE=%s",
+                  (prepared.snapshot_key[:8], f"{prepared.snapshot_key}/{table}.csv"))
+            if target.keep_history
+            else count(target.database, target.current_table(table))
+        )
         raw = current = history
         if newest:
             raw = count(target.resolved_raw_database, target.raw_table(table))
@@ -245,7 +266,7 @@ def recover_published_snapshot(
 
 
 def load_snapshot(
-    source: HrmSourceConfig,
+    source: SnapshotSourceConfig,
     prepared: PreparedSnapshot,
     target: SnapshotTargetConfig,
     lakehouse_url: str | None = None,

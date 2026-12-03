@@ -64,7 +64,7 @@ export function useUploadBrandingAsset(kind: 'logo' | 'favicon') {
 }
 
 export function useTestEndpoint<TPayload>(
-  endpoint: 'smtp' | 'telegram' | 'llm' | 'ldap',
+  endpoint: 'smtp' | 'telegram' | 'ldap',
 ) {
   return useMutation({
     mutationFn: async (payload: TPayload) => {

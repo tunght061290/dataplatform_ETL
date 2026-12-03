@@ -7,7 +7,7 @@
 | Tình huống | Đặt ở đâu |
 |---|---|
 | **Feature MỚI** (bất kỳ) | `app/modules/<feature>/` — vertical slice đầy đủ |
-| Sửa core gốc đang có (auth, users, connections, pipelines, query, ai, cdc, catalog-SR) | Sửa tại chỗ trong flat `app/{api,services,repositories,models,schemas}/` — **KHÔNG migrate sang modules/ trừ khi được yêu cầu rõ** |
+| Sửa core gốc đang có (auth, users, connections, pipelines, query, catalog, reconciliation) | Sửa tại chỗ trong flat `app/{api,services,repositories,models,schemas}/` — **KHÔNG migrate sang modules/ trừ khi được yêu cầu rõ** |
 | Thêm 1 file vào flat `app/services/` cho feature mới | ❌ KHÔNG — tạo module thay vì thế |
 
 ## Hai paradigm cùng tồn tại (cố ý, migrate dở)
@@ -17,8 +17,8 @@ Dự án bắt đầu theo **layered** (flat), từ ~Phase 4 chuyển sang **ver
 ### 1. Flat layered — CORE GỐC (legacy nhưng vẫn chạy)
 
 ```
-app/api/v1/*.py        # routers: auth, users, connections, pipelines, query, ai, cdc, catalog (SR/Iceberg), reconciliation, pat, ...
-app/services/*.py      # business logic (43 file) — pipeline_service, query_service, ...
+app/api/v1/*.py        # routers: auth, users, pat, connections, catalog, pipelines (+ backfills, operations), query, reconciliation, admin_*
+app/services/*.py      # business logic — pipeline_service, pipeline_run_service, query_service, ...
 app/repositories/*.py  # DB access (PG asyncpg)
 app/models/*.py        # SQLAlchemy models
 app/schemas/*.py       # Pydantic DTOs
@@ -41,9 +41,8 @@ app/modules/<feature>/
 └── exceptions.py   # custom exceptions của feature
 ```
 
-Module hiện có: `approvals, audit, catalog (OM), dq, monitoring, named_jobs, notifications, organization, permissions, pipeline (readiness), search, settings, storage_analytics, transform, transform_subjects`.
+Module hiện có: `audit, monitoring, notifications, period_audit, pipeline (readiness), role_access, search, settings`.
 
-> ⚠️ **Lưu ý "catalog" xuất hiện 2 nơi**: `app/api/v1/catalog.py` = catalog StarRocks/Iceberg (core gốc); `app/modules/catalog/` = catalog OpenMetadata (OM proxy). Khác mối quan tâm — đừng gộp.
 
 ## Router wiring
 

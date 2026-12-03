@@ -7,6 +7,7 @@ Scope:
 - Integration: POST /pipelines → file `stg_*.sql` được ghi vào tmp_path
 - Integration: DELETE pipeline → file bị xóa
 """
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -29,7 +30,6 @@ from app.services.codegen.dbt_generator import (
     staging_file_path,
 )
 from app.services.codegen.seatunnel_generator import (
-    generate_seatunnel_hocon,
     generate_seatunnel_hocon_for_tables,
     pick_split_strategy,
 )
@@ -376,44 +376,6 @@ def test_staging_file_path(tmp_path):
 
 
 # ─── SeaTunnel generator unit ────────────────────────────────────────────
-def test_seatunnel_full_load():
-    pipe = _mk_pipe("p_full", src_id=None,
-                    field_mappings=[{"source": "id", "sink": "id", "transform": "NONE"},
-                                    {"source": "amount", "sink": "amount", "transform": "NONE"}])
-    fake_conn = Connection(
-        name="x", slug="x_pg", db_type="postgresql", host="h", port=5432,
-        database_name="src_db", username="admin",
-        encrypted_password=b"x", password_iv=b"x",
-        ssl_enabled=False, conn_timeout=10, max_pool_size=5,
-        roles=["source"], last_test_status="untested",
-    )
-    hocon = generate_seatunnel_hocon(pipe, fake_conn)
-    assert "jdbc:postgresql://h:5432/src_db" in hocon
-    assert "org.postgresql.Driver" in hocon
-    assert '"user": "admin"' in hocon
-    assert "${SOURCE_PASSWORD}" in hocon
-    # [2026-06-23] Bỏ provenance cols (_source_connection/_source_schema/
-    # _ingested_at) — sink raw giữ schema 1:1 với source.
-    assert "SELECT id, amount" in hocon
-    assert "FROM public.orders" in hocon
-    assert "_source_connection" not in hocon
-    assert "_ingested_at" not in hocon
-    assert "WHERE" not in hocon  # full_load + no where_filter
-    # [SingleStore fork] Sink is the runtime lakehouse DB over MySQL wire and
-    # the physical namespace is flat (no legacy raw schema prefix).
-    assert "jdbc:mysql://" in hocon
-    assert f'"database": "{settings.LAKEHOUSE_DATABASE}"' in hocon
-    assert '"table": "orders"' in hocon
-    assert "raw.orders" not in hocon
-    assert '"max_retries": 0' in hocon
-    # JDBC sink auto-commits APPEND batches. Zeta replay inside the same job
-    # would duplicate already committed rows, so retries belong to the control
-    # plane after exact cleanup/TRUNCATE only.
-    assert '"job.retry.times": 0' in hocon
-    assert "rewriteBatchedStatements=true" in hocon
-    assert f'"socketTimeout": "{settings.JDBC_SINK_SOCKET_TIMEOUT_MS}"' in hocon
-
-
 def test_oracle_connection_can_raise_batch_read_timeout_without_more_readers():
     pipe = _mk_pipe("slow_oracle_view", src_id=None, parallelism=1)
     conn = Connection(
@@ -435,33 +397,16 @@ def test_oracle_connection_can_raise_batch_read_timeout_without_more_readers():
         extra={"batch_read_timeout_ms": 1_800_000},
     )
 
-    hocon = generate_seatunnel_hocon(pipe, conn)
+    table = SimpleNamespace(
+        source_schema="BSS", source_table="V_SLOW", sink_table="BSS_V_SLOW",
+        field_mappings=[], where_filter=None, watermark_column=None,
+        sync_mode="full_load", sink_version=1,
+    )
+    hocon = generate_seatunnel_hocon_for_tables(pipe, conn, [table])
 
     assert '"oracle.net.READ_TIMEOUT": "1800000"' in hocon
     assert '"oracle.jdbc.ReadTimeout": "1800000"' in hocon
     assert '"parallelism": 1' in hocon
-
-
-def test_seatunnel_incremental_adds_watermark():
-    pipe = _mk_pipe(
-        "p_inc", src_id=None,
-        sync_mode="incremental",
-        watermark_column="updated_at",
-        field_mappings=[{"source": "id", "sink": "id", "transform": "NONE"}],
-        where_filter="status = 'active'",
-    )
-    fake_conn = Connection(
-        name="x", slug="x_mysql", db_type="mysql", host="mysql-host", port=3306,
-        database_name="sales", username="root",
-        encrypted_password=b"x", password_iv=b"x",
-        ssl_enabled=False, conn_timeout=10, max_pool_size=5,
-        roles=["source"], last_test_status="untested",
-    )
-    hocon = generate_seatunnel_hocon(pipe, fake_conn)
-    assert "jdbc:mysql://mysql-host:3306/sales" in hocon
-    assert "com.mysql.cj.jdbc.Driver" in hocon
-    # cả where_filter và watermark gộp bằng AND
-    assert "WHERE (status = 'active') AND updated_at > '${LAST_WATERMARK}'" in hocon
 
 
 def test_seatunnel_iceberg_mixed_table_modes_use_per_sink_save_mode():
@@ -486,7 +431,7 @@ def test_seatunnel_iceberg_mixed_table_modes_use_per_sink_save_mode():
         ),
     ]
     hocon = generate_seatunnel_hocon_for_tables(
-        pipe, fake_conn, tables, use_iceberg=True
+        pipe, fake_conn, tables
     )
     assert hocon.count('"data_save_mode": "DROP_DATA"') == 1
     assert hocon.count('"data_save_mode": "APPEND_DATA"') == 1
@@ -522,7 +467,6 @@ def test_mixed_parent_full_load_does_not_split_incremental_child():
         pipe,
         fake_conn,
         [table],
-        use_iceberg=False,
         columns_by_table=columns,
         row_count_by_table={("public", "fact_orders"): 10_000_000},
     )
@@ -687,14 +631,14 @@ def test_mixed_views_apply_partition_and_readers_to_one_table_only():
         SimpleNamespace(
             source_schema="QLSC", source_table="V_XLSC_MANGNGOAIVI",
             sink_table="BSS_QLSC_V_XLSC_MANGNGOAIVI", field_mappings=[],
-            where_filter=None, watermark_column=None, sync_mode="full_load",
+            where_filter=None, watermark_column=None, sync_mode="incremental",
             sink_version=1, numeric_profile=None, partition_column=None,
             reader_parallelism=None,
         ),
         SimpleNamespace(
             source_schema="QLSC", source_table="V_CEM_BRCD_NET",
             sink_table="BSS_QLSC_V_CEM_BRCD_NET", field_mappings=[],
-            where_filter=None, watermark_column=None, sync_mode="full_load",
+            where_filter=None, watermark_column=None, sync_mode="incremental",
             sink_version=1, numeric_profile=None,
             partition_column="PHANVUNG_ID", reader_parallelism=4,
             partition_splits=64,
@@ -714,7 +658,6 @@ def test_mixed_views_apply_partition_and_readers_to_one_table_only():
         pipe,
         fake_conn,
         tables,
-        use_iceberg=False,
         columns_by_table=columns,
         row_count_by_table={},
     )
@@ -748,7 +691,7 @@ def test_explicit_bounds_allow_exact_ten_reader_connection_budget():
     )
     base = dict(
         source_schema="QLSC", field_mappings=[], where_filter=None,
-        watermark_column=None, sync_mode="full_load", sink_version=1,
+        watermark_column=None, sync_mode="incremental", sink_version=1,
         numeric_profile=None,
     )
     tables = [
@@ -777,7 +720,7 @@ def test_explicit_bounds_allow_exact_ten_reader_connection_budget():
     }
 
     hocon = generate_seatunnel_hocon_for_tables(
-        pipe, fake_conn, tables, use_iceberg=False,
+        pipe, fake_conn, tables,
         columns_by_table=columns, row_count_by_table={},
     )
 
@@ -786,67 +729,14 @@ def test_explicit_bounds_allow_exact_ten_reader_connection_budget():
     # rule the explicit-bounds test above documents, so the pipeline's total
     # stays at the connection's 10 sessions (1 + 1 + 7 + 1) instead of
     # overshooting it by the tail.
-    assert hocon.count('"parallelism": 7') == 1
+    readers = [src["parallelism"] for src in json.loads(hocon)["source"]]
+    assert readers.count(7) == 1
     assert 'PHANVUNG_ID < 1 OR PHANVUNG_ID > 67 OR PHANVUNG_ID IS NULL' in hocon
     # 1 + 1 for the two light tables, 7 in-range + 1 tail for the big one.
-    assert hocon.count('"parallelism": 1') == 3
+    assert readers.count(1) == 3 and sum(readers) == 10
     assert hocon.count('"partition_num": 64') == 1
     assert '"partition_lower_bound": "1"' in hocon
     assert '"partition_upper_bound": "67"' in hocon
-
-
-def test_oracle_singlestore_temporal_compat_preserves_filter_and_rows():
-    pipe = _mk_pipe(
-        "p_oracle_dates",
-        src_id=None,
-        sync_mode="full_load",
-        where_filter=None,
-        parallelism=1,
-    )
-    fake_conn = Connection(
-        name="x", slug="bss", db_type="oracle", host="oracle-host", port=1521,
-        database_name="BSS", username="reader",
-        encrypted_password=b"x", password_iv=b"x",
-        ssl_enabled=False, conn_timeout=10, max_pool_size=8,
-        roles=["source"], last_test_status="untested",
-    )
-    table = SimpleNamespace(
-        source_schema="TINHCUOC",
-        source_table="DBTB_NHANVIEN_CS",
-        sink_table="BSS_TINHCUOC_DBTB_NHANVIEN_CS",
-        field_mappings=[],
-        where_filter="KY_CUOC = 20260701",
-        watermark_column=None,
-        sync_mode="full_load",
-        sink_version=1,
-        numeric_profile=None,
-    )
-    hocon = generate_seatunnel_hocon_for_tables(
-        pipe,
-        fake_conn,
-        [table],
-        use_iceberg=False,
-        columns_by_table={
-            ("TINHCUOC", "DBTB_NHANVIEN_CS"): [
-                {"name": "KY_CUOC", "data_type": "NUMBER(8,0)"},
-                {"name": "NGAY_INS", "data_type": "DATE"},
-                {"name": "NGAY_CN", "data_type": "TIMESTAMP(6)"},
-            ]
-        },
-        row_count_by_table={
-            ("TINHCUOC", "DBTB_NHANVIEN_CS"): 8_705_469
-        },
-    )
-
-    # NGAY_INS is projection compatibility only; it must never become a row
-    # filter. Every KY_CUOC row remains in the snapshot and only an
-    # unrepresentable temporal cell becomes NULL.
-    assert "WHERE (KY_CUOC = 20260701)" in hocon
-    assert "EXTRACT(YEAR FROM src.\\\"NGAY_INS\\\") < 1000 THEN NULL" in hocon
-    assert "EXTRACT(YEAR FROM src.\\\"NGAY_CN\\\") < 1000 THEN NULL" in hocon
-    query_tail = hocon.split('"query": ', 1)[1].split("\n", 1)[0]
-    assert "WHERE (KY_CUOC = 20260701)" in query_tail
-    assert "WHERE NGAY_INS" not in query_tail
 
 
 # ─── Integration via API: file được ghi + cleanup khi delete ─────────────
@@ -989,7 +879,7 @@ def test_statistics_bounds_replace_the_min_max_planning_scan():
     pipe = _mk_pipe("bss_derived_bounds", src_id=None, parallelism=4)
     hocon = generate_seatunnel_hocon_for_tables(
         pipe, _bounds_conn(),
-        [_bounds_table(partition_column="ID_PHANGIAO_KH")], use_iceberg=False,
+        [_bounds_table(sync_mode="incremental", partition_column="ID_PHANGIAO_KH")],
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         split_bounds_by_table={
@@ -1007,7 +897,7 @@ def test_derived_bounds_always_pair_with_a_tail_reader():
     pipe = _mk_pipe("bss_tail_reader", src_id=None, parallelism=4)
     hocon = generate_seatunnel_hocon_for_tables(
         pipe, _bounds_conn(),
-        [_bounds_table(partition_column="ID_PHANGIAO_KH")], use_iceberg=False,
+        [_bounds_table(sync_mode="incremental", partition_column="ID_PHANGIAO_KH")],
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         split_bounds_by_table={
@@ -1030,10 +920,10 @@ def test_operator_bounds_win_over_statistics():
     hocon = generate_seatunnel_hocon_for_tables(
         pipe, _bounds_conn(),
         [_bounds_table(
+            sync_mode="incremental",
             partition_column="ID_PHANGIAO_KH",
             partition_lower_bound="500", partition_upper_bound="900",
         )],
-        use_iceberg=False,
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         split_bounds_by_table={
@@ -1052,7 +942,7 @@ def test_explicit_discovery_policy_retains_bounded_type_split():
     pipe = _mk_pipe("bss_no_bounds", src_id=None, parallelism=4)
     hocon = generate_seatunnel_hocon_for_tables(
         pipe, _bounds_conn(),
-        [_bounds_table(partition_column="ID_PHANGIAO_KH")], use_iceberg=False,
+        [_bounds_table(partition_column="ID_PHANGIAO_KH")],
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         split_bounds_by_table={},
@@ -1125,7 +1015,7 @@ def test_full_load_still_emits_a_partition_column():
     """Without it the engine returns no split key and reads single-threaded."""
     pipe = _mk_pipe("bss_range_default", src_id=None, parallelism=4)
     hocon = generate_seatunnel_hocon_for_tables(
-        pipe, _bounds_conn(), [_bounds_table()], use_iceberg=False,
+        pipe, _bounds_conn(), [_bounds_table()],
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
     )
@@ -1147,7 +1037,7 @@ def test_split_key_lookup_contract_is_pinned_to_the_installed_connector():
     )
     pipe = _mk_pipe("bss_contract", src_id=None, parallelism=4)
     hocon = gen(
-        pipe, _bounds_conn(), [_bounds_table()], use_iceberg=False,
+        pipe, _bounds_conn(), [_bounds_table()],
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
     )
@@ -1174,7 +1064,6 @@ def test_missing_operator_split_column_is_rejected_before_submit():
         generate_seatunnel_hocon_for_tables(
             pipe, _bounds_conn(),
             [_bounds_table(partition_column="ID_PHANGIAO")],  # missing _KH
-            use_iceberg=False,
             columns_by_table=_BOUNDS_COLUMNS,
             row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         )
@@ -1194,8 +1083,7 @@ def test_non_integer_operator_split_column_is_rejected_with_a_way_out():
     with pytest.raises(ValidationException) as err:
         generate_seatunnel_hocon_for_tables(
             pipe, _bounds_conn(),
-            [_bounds_table(partition_column="DOANHTHU")],
-            use_iceberg=False, columns_by_table=columns,
+            [_bounds_table(partition_column="DOANHTHU")], columns_by_table=columns,
             row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         )
     message = str(err.value)
@@ -1209,8 +1097,7 @@ def test_unknown_columns_do_not_block_the_run():
     pipe = _mk_pipe("bss_no_metadata", src_id=None, parallelism=4)
     hocon = generate_seatunnel_hocon_for_tables(
         pipe, _bounds_conn(),
-        [_bounds_table(partition_column="ID_PHANGIAO_KH")],
-        use_iceberg=False, columns_by_table={},
+        [_bounds_table(partition_column="ID_PHANGIAO_KH")], columns_by_table={},
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
     )
     assert '"partition_column"' not in hocon
@@ -1242,7 +1129,7 @@ def test_operator_key_without_metadata_reads_all_rows_without_discovery():
     )
 
     hocon = generate_seatunnel_hocon_for_tables(
-        pipe, conn, [table], use_iceberg=False,
+        pipe, conn, [table],
         columns_by_table={},  # what non-Oracle sources actually supply
         row_count_by_table={("shop", "orders"): 40_000_000},
     )
@@ -1255,7 +1142,7 @@ def test_auto_selected_key_spends_no_reader_on_unknown_nullability():
     """The auto rules already refuse nullable keys, so unknown stays cheap."""
     pipe = _mk_pipe("bss_auto_key", src_id=None, parallelism=4)
     hocon = generate_seatunnel_hocon_for_tables(
-        pipe, _bounds_conn(), [_bounds_table()], use_iceberg=False,
+        pipe, _bounds_conn(), [_bounds_table()],
         columns_by_table=_BOUNDS_COLUMNS,
         row_count_by_table={("CSS", "PHANGIAO_KH"): 406_404_646},
         split_bounds_by_table={},

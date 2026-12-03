@@ -17,7 +17,7 @@ from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from app.services.hrm_snapshot_contract import SnapshotTargetConfig, validate_identifier
+from app.services.snapshot_contract import SnapshotTargetConfig, validate_identifier
 
 INT_RE = re.compile(r"^[+-]?\d+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -72,17 +72,45 @@ def foreign_type_dialect(row: dict[str, str]) -> str | None:
     return None
 
 
+def header_metadata(
+    headers: dict[str, list[str]],
+    source_schema: str = "public",
+    delimiter: str = "|",
+) -> str:
+    """A metadata file for a source that ships none: one text column per
+    header field, in header order. It goes through `parse_metadata` like a
+    real one, so names are validated and the schema hash covers the headers.
+    """
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=delimiter, quotechar='"', lineterminator="\n")
+    fields = sorted(REQUIRED_METADATA)
+    writer.writerow(fields)
+    for table, columns in sorted(headers.items()):
+        for position, column in enumerate(columns, 1):
+            row = {
+                "table_schema": source_schema, "table_name": table,
+                "ordinal_position": str(position), "column_name": column,
+                "data_type": "text", "udt_name": "text",
+            }
+            writer.writerow([row.get(name, "") for name in fields])
+    return out.getvalue()
+
+
 def parse_metadata(
     text: str,
     target: SnapshotTargetConfig | None = None,
     source_schema: str = "public",
+    *,
+    delimiter: str = "|",
+    null_marker: str = r"\N",
 ) -> dict[str, list[dict[str, str]]]:
-    """Normalize the pipe-delimited metadata file entirely in memory.
+    """Normalize the metadata file (an `information_schema.columns` export)
+    entirely in memory.
 
     `source_schema` is the schema/owner the source exports under: 'public' for
     Postgres, 'dbo' for SQL Server, the owner name for Oracle.
     """
-    reader = csv.DictReader(io.StringIO(text), delimiter="|", quotechar='"')
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter, quotechar='"')
     fields = set(reader.fieldnames or [])
     missing = sorted(REQUIRED_METADATA - fields)
     if missing:
@@ -92,7 +120,7 @@ def parse_metadata(
     seen: dict[tuple[str, int, str], dict[str, str]] = {}
     schemas_present: set[str] = set()
     for raw in reader:
-        row = {key: ("" if value in (None, r"\N") else value) for key, value in raw.items()}
+        row = {key: ("" if value in (None, null_marker) else value) for key, value in raw.items()}
         schemas_present.add(row["table_schema"])
         if row["table_schema"] != source_schema:
             continue

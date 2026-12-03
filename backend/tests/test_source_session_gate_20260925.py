@@ -201,17 +201,12 @@ async def test_a_refused_wave_is_emptied_and_sent_again(monkeypatch):
     monkeypatch.setattr(st.db, "run_still_open", AsyncMock(return_value="running"))
     monkeypatch.setattr(st.db, "merge_run_metadata", AsyncMock())
     monkeypatch.setattr(st.db, "update_heartbeat", AsyncMock())
-    truncate = AsyncMock(return_value=["TTS_B_v2"])
-    monkeypatch.setattr(st.db, "truncate_full_load_targets", truncate)
     monkeypatch.setattr(st.asyncio, "sleep", AsyncMock())
     logs: list = []
 
     await st._run_all_waves(_ctx(logs), _cfg(st, ["TTS_A_v2", "TTS_B_v2"]))
 
     assert calls == [(0, False, True), (1, False, True), (1, True, True)]
-    truncate.assert_awaited_once_with(
-        "542b71a9-0d13-4969-a4fc-9f36498aac11", targets=["TTS_B_v2"]
-    )
     assert any("nguồn từ chối session" in str(m) for m in logs)
 
 
@@ -229,7 +224,7 @@ async def test_the_last_permitted_attempt_fails_the_run_normally(monkeypatch):
         raise RuntimeError("ORA-02391: finalized as failed")
 
     monkeypatch.setattr(st, "_run_ingest", run_ingest)
-    for name in ("merge_run_metadata", "update_heartbeat", "truncate_full_load_targets",
+    for name in ("merge_run_metadata", "update_heartbeat",
                  "mark_terminal", "mark_table_runs_terminal"):
         monkeypatch.setattr(st.db, name, AsyncMock())
     monkeypatch.setattr(st.db, "run_still_open", AsyncMock(return_value=None))
@@ -267,7 +262,6 @@ def test_the_refusal_is_handed_back_before_the_run_is_finalized():
     raise_at = source.index("raise WaveRefusedBySource(err_msg)")
     finalize_at = source.index('raw_terminal_status="failed",', raise_at - 5000)
     assert raise_at < source.index("final_status = await db.finalize_table_runs(", raise_at)
-    assert "handing_off_to_next_wave = True" in source[raise_at - 200:raise_at]
     assert finalize_at > 0
 
 

@@ -44,17 +44,6 @@ from app.services.pipeline_run_service import PipelineRunService
 @pytest.fixture(autouse=True)
 def _patch_dbt_root(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
-    # Trigger runs the physical-target ownership guard, which reads the
-    # lakehouse catalog. Without this stub it read the live one, so the
-    # outcome of these tests depended on what production held that day.
-    from app.services import singlestore_target_guard
-
-    async def empty_target_catalog(_names):
-        return []
-
-    monkeypatch.setattr(
-        singlestore_target_guard, "existing_managed_tables", empty_target_catalog
-    )
 
 
 async def _admin_token(client: AsyncClient) -> str:
@@ -413,65 +402,3 @@ async def test_trigger_pattern_with_exclude(
     names = sorted([r.source_table for r in rows])
     assert names == ["fact_a", "fact_b"]
 
-
-@pytest.mark.asyncio
-async def test_pattern_expansion_applies_the_native_convention_on_singlestore(
-    db_session: AsyncSession, admin_user: User, src_conn: Connection, monkeypatch
-):
-    """Both deployments expand a pattern to `<PREFIX>_<SCHEMA>_<TABLE>` UPPERCASE.
-
-    Pinned on both sides so the two paths cannot diverge again: the Lake used
-    to keep the lower-case source name, which a user typing the Oracle name
-    could not find on a case-sensitive StarRocks catalog.
-    """
-    from app.core.config import settings
-
-    await _seed_cache(
-        db_session,
-        src_conn.id,
-        schema="sales",
-        tables=["fact_orders", "fact_payments"],
-    )
-    pipe = Pipeline(
-        name="pattern_native_pipe",
-        source_connection_id=src_conn.id,
-        sink_database="raw",
-        sink_schema="raw",
-        sync_mode="full_load",
-        status="active",
-        source_table=None,
-        sink_table=None,
-        source_selector={
-            "mode": "pattern",
-            "schema_name": "sales",
-            "pattern": "fact_*",
-        },
-        created_by=admin_user.id,
-    )
-    db_session.add(pipe)
-    await db_session.commit()
-    await db_session.refresh(pipe)
-
-    svc = PipelineRunService(
-        PipelineRunRepository(db_session),
-        PipelineRepository(db_session),
-        ConnectionRepository(db_session),
-        dagster=_MockDagster(),
-        table_repo=PipelineTableRepository(db_session),
-        table_run_repo=PipelineTableRunRepository(db_session),
-        cache_repo=SourceTableCacheRepository(db_session),
-    )
-
-    prefix = (src_conn.sink_table_prefix or src_conn.slug).upper()
-    lake_tables = await svc._expand_selector(pipe, pipe.source_selector)
-    assert sorted(t.sink_table for t in lake_tables) == [
-        f"{prefix}_SALES_FACT_ORDERS",
-        f"{prefix}_SALES_FACT_PAYMENTS",
-    ]
-
-    monkeypatch.setattr(settings, "DATALAKE_DIALECT", "singlestore")
-    native_tables = await svc._expand_selector(pipe, pipe.source_selector)
-    assert sorted(t.sink_table for t in native_tables) == [
-        f"{prefix}_SALES_FACT_ORDERS",
-        f"{prefix}_SALES_FACT_PAYMENTS",
-    ]

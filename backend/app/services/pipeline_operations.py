@@ -16,13 +16,8 @@ from app.schemas.pipeline import PipelineUpdate, PipelineTableCreate
 
 
 def normalize_configuration(values):
-    """SingleStore schemas are database aliases, including old raw snapshots."""
-    from app.core.config import settings
-
-    values = dict(values)
-    if settings.DATALAKE_DIALECT.lower() == "singlestore":
-        values["sink_schema"] = values.get("sink_database")
-    return values
+    """A plain copy of a saved configuration (kept as the one entry point)."""
+    return dict(values)
 
 
 def configuration(pipe, tables):

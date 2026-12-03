@@ -199,12 +199,7 @@ async def test_failed_fence_prevents_target_mutations_and_submission(monkeypatch
     monkeypatch.setattr(st, 'SeaTunnelClient', Client)
     for name in ('mark_running', 'merge_run_metadata', 'mark_table_runs_started', 'ensure_sink_namespace', 'mark_terminal', 'mark_table_runs_terminal'):
         monkeypatch.setattr(st.db, name, AsyncMock())
-    for name in ('truncate_full_load_targets', 'begin_full_load_maintenance'):
-        monkeypatch.setattr(st.db, name, AsyncMock(side_effect=lambda *a, **k: events.append('mutation')))
-    import orchestration.assets._range_replace as rr
-    monkeypatch.setattr(rr, 'prepare', AsyncMock(side_effect=lambda *a: events.append('stage')))
     monkeypatch.setattr(st.wap, 'stage_wave', AsyncMock(side_effect=lambda *a, **k: events.append('branch')))
-    monkeypatch.setattr(st, 'prepare_singlestore_targets', AsyncMock(side_effect=lambda *a: events.append('ddl')))
     ctx = SimpleNamespace(log=SimpleNamespace(info=lambda _: None, warning=lambda _: None))
     with pytest.raises(RuntimeError):
         await st._run_ingest(ctx, cfg)

@@ -61,22 +61,3 @@ def apply_mapping_rules(source_table: str, rules: Iterable[dict[str, Any]] | Non
                 continue
         # Unknown kind → skip silently.
     return result
-
-
-def preview_mapping(
-    source_tables: Iterable[str],
-    rules: Iterable[dict[str, Any]] | None,
-    max_rows: int = 5,
-) -> list[dict[str, str]]:
-    """Return a bounded preview list of {source, sink} pairs.
-
-    Order preserved. max_rows caps the result so the API stays predictable.
-    """
-    out: list[dict[str, str]] = []
-    for src in source_tables:
-        if len(out) >= max_rows:
-            break
-        if not isinstance(src, str) or not src:
-            continue
-        out.append({"source": src, "sink": apply_mapping_rules(src, rules)})
-    return out

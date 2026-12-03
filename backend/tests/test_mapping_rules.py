@@ -1,5 +1,5 @@
 """Tests for app.services.mapping_rules pure functions (D-038 Phase 3.7b)."""
-from app.services.mapping_rules import apply_mapping_rules, preview_mapping
+from app.services.mapping_rules import apply_mapping_rules
 
 
 # ---------- apply_mapping_rules ----------------------------------------------
@@ -70,26 +70,3 @@ def test_multiple_strip_prefix_each_applies_if_matches():
 
 def test_empty_source_returns_empty():
     assert apply_mapping_rules("", [{"kind": "lowercase"}]) == ""
-
-
-# ---------- preview_mapping --------------------------------------------------
-
-def test_preview_returns_pairs_in_order():
-    out = preview_mapping(["a_orders", "a_users"], [{"kind": "strip_prefix", "value": "a_"}])
-    assert out == [
-        {"source": "a_orders", "sink": "orders"},
-        {"source": "a_users", "sink": "users"},
-    ]
-
-
-def test_preview_respects_max_rows():
-    sources = [f"t{i}" for i in range(20)]
-    out = preview_mapping(sources, [], max_rows=5)
-    assert len(out) == 5
-    assert out[0] == {"source": "t0", "sink": "t0"}
-
-
-def test_preview_skips_invalid_entries():
-    sources = ["a", "", None, "b"]  # type: ignore[list-item]
-    out = preview_mapping(sources, [])  # type: ignore[arg-type]
-    assert out == [{"source": "a", "sink": "a"}, {"source": "b", "sink": "b"}]

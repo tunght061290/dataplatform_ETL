@@ -2,7 +2,7 @@
 
 Why this exists
 ---------------
-`health_collector` probes *dependencies* (PG, Redis, Dagster, OpenMetadata).
+`health_collector` probes *dependencies* (PG, Redis, Dagster).
 Nothing watched the platform's own processes, so an OOM-killed container was
 invisible: `host_memory` only fires above 95% of the whole host, which a 2 GB
 container never reaches on a 31 GB box.
@@ -234,3 +234,39 @@ async def read_heartbeats(redis) -> list[ComponentRuntime]:
 
 def runtime_to_dict(items: list[ComponentRuntime]) -> list[dict]:
     return [asdict(item) for item in items]
+
+
+WATCHER_PREFIX = "dp:runtime:watcher:"
+
+
+async def observing_long_enough(redis, watcher: str) -> bool:
+    """Whether `watcher` has looked without a break for longer than the
+    staleness threshold, so a stale heartbeat really means a silent process.
+
+    Heartbeat age is wall-clock time. When the host is suspended (a lab VM
+    whose host slept) or the clock is stepped, every heartbeat reads hours
+    old the moment the watcher wakes, before any process had a chance to
+    publish — and arq then replays the missed cron minutes back to back.
+    That paged "API / Dagster daemon KHÔNG PHẢN HỒI" within 5–10 s of the
+    clock step on 01/12 and 02/12/2026 with nothing wrong. A gap in the
+    watcher's own runs longer than the threshold (or a clock running
+    backwards) restarts its observation window; no stale verdict until the
+    window is older than the threshold. The same holds on first start.
+
+    Fail-open (True) when Redis is unreachable: heartbeats are unreadable
+    then anyway, and Redis being down is reported on its own.
+    """
+    key = f"{WATCHER_PREFIX}{watcher}"
+    now = time.time()
+    try:
+        state = await redis.hgetall(key) or {}
+        last = float(state.get("last") or 0)
+        since = float(state.get("since") or 0)
+        if not last or not since or now < last or now - last > HEARTBEAT_STALE_SEC:
+            since = now
+        await redis.hset(key, mapping={"last": str(now), "since": str(since)})
+        await redis.expire(key, HEARTBEAT_TTL_SEC)
+    except Exception:  # noqa: BLE001
+        log.debug("runtime_watcher.state_failed", watcher=watcher)
+        return True
+    return now - since > HEARTBEAT_STALE_SEC

@@ -28,8 +28,9 @@ class SnapshotInstance(Base):
         UniqueConstraint(
             "pipeline_id", "snapshot_key", name="uq_snapshot_pipeline_key"
         ),
+        # Any delivery time HHMM (migration 124); it was 1200/2300 only.
         CheckConstraint(
-            "snapshot_window IN ('1200','2300')", name="ck_snapshot_window"
+            "snapshot_window ~ '^([01][0-9]|2[0-3])[0-5][0-9]$'", name="ck_snapshot_window"
         ),
         CheckConstraint(
             "state IN ('discovered','waiting_files','ready','validated',"

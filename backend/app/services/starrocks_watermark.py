@@ -1,10 +1,10 @@
-"""Query MAX(watermark_column) hiện tại ở bảng đích trên SingleStore.
+"""Query MAX(watermark_column) hiện tại ở bảng đích trên Lake (qua StarRocks).
 
 [2026-06-11] Dùng cho nút "Lấy MAX hiện tại" khi chuyển full_load→incremental:
 FE auto-điền `watermark_initial` = MAX hiện có ở đích → lần incremental đầu chỉ
 nạp ngày MỚI HƠN, không nhân đôi data cũ. Read-only, best-effort (lỗi → None).
 
-[2026-06-23, adapted SingleStore POC 2026-07] Bổ sung phân biệt "sink chưa
+[2026-06-23] Bổ sung phân biệt "sink chưa
 tồn tại" vs "sink rỗng" — trước NULL cho cả 2 trường hợp → FE chỉ biết
 "không có MAX" không biết tại sao. Giờ FE có thể show context-specific
 guidance ("Bảng đích chưa được tạo — dùng biểu thức động
@@ -45,19 +45,15 @@ def _stringify(v: object) -> str:
 
 
 def _table_ref(sink_schema: str, sink_table: str) -> str | None:
-    """Physical reference of a sink table for this deployment.
+    """Physical reference of a sink table: `iceberg_catalog.<namespace>.<table>`.
 
-    [2026-09-27] The Lake keeps targets in the Iceberg catalog
-    (`iceberg_catalog.<namespace>.<table>`); the bare name, which is right on
-    the SingleStore fork, resolves to nothing there, so every Lake target used
-    to be reported "missing" and the pipeline page asked for a recovery
+    [2026-09-27] A bare name resolves to nothing on the Lake, so every target
+    used to be reported "missing" and the pipeline page asked for a recovery
     backfill of tables that were intact.
     """
-    if settings.USE_ICEBERG_SINK:
-        if not _safe_ident(sink_schema):
-            return None
-        return f"`{settings.STARROCKS_ICEBERG_CATALOG}`.`{sink_schema}`.`{sink_table}`"
-    return f"`{sink_table}`"
+    if not _safe_ident(sink_schema):
+        return None
+    return f"`{settings.STARROCKS_ICEBERG_CATALOG}`.`{sink_schema}`.`{sink_table}`"
 
 
 async def _probe_iceberg_table_status(ref: str) -> str:
@@ -84,13 +80,8 @@ async def _probe_iceberg_table_status(ref: str) -> str:
 
 
 async def _probe_table_status(table_name: str, sink_schema: str = "") -> str:
-    """[SingleStore POC 2026-07] Phân biệt sink chưa tồn tại vs sink rỗng —
-    trước đây qua PyIceberg snapshot (`app.integrations.iceberg_client`, đã
-    xoá Bước 3), giờ query trực tiếp information_schema + LIMIT 1 trên
-    SingleStore.
-
-    Trả: "missing" (bảng chưa tồn tại) | "empty" (có bảng, 0 dòng) |
-    "present" (có data) | "unknown" (lỗi connect/query).
+    """Whether a sink table is "missing", "empty", "present" or "unknown"
+    (connect/query error), probed through StarRocks on the Iceberg catalog.
 
     FE dùng cho context-specific guidance: missing → "Bảng đích chưa tạo,
     dùng biểu thức động"; empty → "Bảng đích rỗng, dùng biểu thức động hoặc
@@ -98,36 +89,8 @@ async def _probe_table_status(table_name: str, sink_schema: str = "") -> str:
     """
     if not _safe_ident(table_name) or not settings.STARROCKS_URL:
         return "unknown"
-    if settings.USE_ICEBERG_SINK:
-        ref = _table_ref(sink_schema, table_name)
-        return await _probe_iceberg_table_status(ref) if ref else "unknown"
-    try:
-        cfg = parse_starrocks_dsn(settings.STARROCKS_URL)
-        conn = await aiomysql.connect(
-            **cfg.aiomysql_kwargs(connect_timeout=10, include_db=True),
-            autocommit=True,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("watermark_probe_connect_failed", error=str(exc)[:200])
-        return "unknown"
-    try:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                "SELECT 1 FROM information_schema.tables "
-                "WHERE table_schema = %s AND table_name = %s LIMIT 1",
-                (cfg.database, table_name),
-            )
-            if await cur.fetchone() is None:
-                return "missing"
-            await cur.execute(f"SELECT 1 FROM `{table_name}` LIMIT 1")
-            return "present" if await cur.fetchone() is not None else "empty"
-    except Exception as exc:  # noqa: BLE001
-        logger.debug(
-            "watermark_probe_failed", table=table_name, error=str(exc)[:200],
-        )
-        return "unknown"
-    finally:
-        conn.close()
+    ref = _table_ref(sink_schema, table_name)
+    return await _probe_iceberg_table_status(ref) if ref else "unknown"
 
 
 async def query_watermark_max(
@@ -135,9 +98,7 @@ async def query_watermark_max(
 ) -> dict[str, str | None]:
     """requests = [(sink_schema, sink_table, watermark_column)].
 
-    [SingleStore POC 2026-07] Namespace flat — `sink_schema` KHÔNG còn dùng
-    để qualify (giữ trong chữ ký cho caller không phải sửa), bảng vật lý là
-    bare `sink_table` trong 1 database (đã pin qua include_db=True).
+    Each table is read as `iceberg_catalog.<sink_schema>.<sink_table>`.
 
     Trả {sink_table: max_str | None}. Bảng rỗng/chưa tồn tại/lỗi → None.
     """
@@ -302,7 +263,7 @@ async def query_watermark_with_status(
         {sink_table: {"current_max": str | None, "status": str}}
         status ∈ {"missing", "empty", "present", "unknown"}
 
-    Khi MAX là None: probe SingleStore để phân biệt missing/empty/present
+    Khi MAX là None: probe StarRocks để phân biệt missing/empty/present
     (data có nhưng cột watermark NULL). FE hiển thị guidance phù hợp thay
     vì chỉ "không đọc được MAX". Probe chạy đồng thời cho mọi sink rỗng.
     """

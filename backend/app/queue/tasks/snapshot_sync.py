@@ -19,8 +19,9 @@ from app.schemas.snapshot import (
     SnapshotObservationCreate,
     SnapshotPipelineConfig,
 )
-from app.services.hrm_snapshot_loader import (
-    HrmSourceConfig,
+from app.services.snapshot_contract import file_contract
+from app.services.snapshot_loader import (
+    SnapshotSourceConfig,
     PreparedSnapshot,
     SnapshotCanceledError,
     SnapshotTargetConfig,
@@ -30,7 +31,6 @@ from app.services.hrm_snapshot_loader import (
     load_snapshot,
     recover_published_snapshot,
 )
-from app.services.hrm_quality_log import OracleQualityConfig, write_oracle_quality_logs
 
 logger = structlog.get_logger(__name__)
 
@@ -56,20 +56,25 @@ async def _load_runtime(pipeline_id: UUID):
         fingerprint = str(extra.get("ssh_fingerprint") or "")
         if not fingerprint:
             raise RuntimeError("Connection Snapshot SSH chưa có SSH fingerprint")
-        source = HrmSourceConfig(
+        remote_base = str(extra.get("remote_base_path") or "")
+        if not remote_base:
+            raise RuntimeError("Connection Snapshot chưa khai thư mục nguồn")
+        source = SnapshotSourceConfig(
             host=conn.host or "",
             port=conn.port or 22,
             username=conn.username or "",
             password=decrypt_password(conn.encrypted_password, conn.password_iv),
-            remote_base=str(extra.get("remote_base_path") or r"F:\FTP\HRM"),
+            remote_base=remote_base,
             ssh_fingerprint=fingerprint,
             timeout=min(conn.conn_timeout or 30, 60),
+            contract=file_contract(extra),
         )
         target = SnapshotTargetConfig(
             database=cfg.target_database,
             source_code=cfg.source_code,
             raw_database=cfg.raw_database,
             raw_table_name_mode=cfg.raw_table_name_mode,
+            keep_history=cfg.keep_history,
         )
         return source, target, cfg
 
@@ -94,7 +99,7 @@ async def _update_run(
         repo = PipelineRunRepository(session)
         run = await repo.get_by_id(run_id)
         if run is None:
-            logger.error("hrm_pipeline_run_missing", run_id=str(run_id))
+            logger.error("snapshot_pipeline_run_missing", run_id=str(run_id))
             return
         if run.status in {"success", "failed", "partial_success", "canceled"}:
             # Never resurrect a run that another recovery path already made
@@ -102,7 +107,7 @@ async def _update_run(
             # run disagree with snapshot/file state after a true orphan reap.
             if status is not None and status != run.status:
                 logger.warning(
-                    "hrm_terminal_run_update_ignored",
+                    "snapshot_terminal_run_update_ignored",
                     run_id=str(run_id),
                     current_status=run.status,
                     requested_status=status,
@@ -162,7 +167,6 @@ async def _update_run(
                 "table_reconciliation": result.get("table_reconciliation", []),
                 "dq_error_count": result.get("dq_error_count", 0),
                 "file_errors": file_errors,
-                "quality_log": result.get("quality_log"),
             })
         if error is not None and "Đối soát MISMATCH" in error:
             metadata["reconciliation_status"] = "MISMATCH"
@@ -301,7 +305,7 @@ def _start_cancel_watcher(
                         return
             except Exception as exc:  # cancel watcher is fail-soft
                 logger.warning(
-                    "hrm_cancel_watcher_error",
+                    "snapshot_cancel_watcher_error",
                     run_id=str(run_id),
                     error=str(exc),
                 )
@@ -327,7 +331,7 @@ async def _stop_watcher(task: asyncio.Task[None]) -> None:
 async def _load_with_live_progress(
     run_id: UUID,
     pipeline_id: UUID,
-    source: HrmSourceConfig,
+    source: SnapshotSourceConfig,
     prepared: PreparedSnapshot,
     target: SnapshotTargetConfig,
     lakehouse_url: str,
@@ -372,7 +376,7 @@ async def _load_with_live_progress(
                     )
                 except Exception as exc:  # progress is fail-soft
                     logger.warning(
-                        "hrm_progress_update_failed",
+                        "snapshot_progress_update_failed",
                         run_id=str(run_id),
                         error=str(exc),
                     )
@@ -395,14 +399,14 @@ async def _load_with_live_progress(
             )
         except Exception as exc:
             logger.warning(
-                "hrm_progress_update_failed", run_id=str(run_id), error=str(exc)
+                "snapshot_progress_update_failed", run_id=str(run_id), error=str(exc)
             )
     return await task
 
 
 async def _inspect_with_heartbeat(
     run_id: UUID,
-    source: HrmSourceConfig,
+    source: SnapshotSourceConfig,
     target: SnapshotTargetConfig,
     *,
     cancel_check: Callable[[], bool] | None = None,
@@ -433,7 +437,7 @@ async def _notify_run(
 ) -> dict[str, str]:
     from app.core.database import AsyncSessionLocal
     from app.models.pipeline_run import PipelineRun
-    from app.services.hrm_notifications import send_hrm_telegram
+    from app.services.snapshot_notifications import send_snapshot_telegram
 
     try:
         async with AsyncSessionLocal() as session:
@@ -452,7 +456,7 @@ async def _notify_run(
             config = SnapshotPipelineConfig.model_validate(pipe.snapshot_config or {})
             if not config.notify_telegram:
                 return {"status": "disabled", "message": "Pipeline tắt thông báo Telegram"}
-            delivery = await send_hrm_telegram(
+            delivery = await send_snapshot_telegram(
                 session,
                 succeeded=succeeded,
                 pipeline_name=pipe.name,
@@ -468,7 +472,7 @@ async def _notify_run(
             )
             return delivery.to_dict()
     except Exception as exc:  # pragma: no cover - notification is fail-soft
-        logger.exception("hrm_telegram_unexpected_error", error=str(exc))
+        logger.exception("snapshot_telegram_unexpected_error", error=str(exc))
         return {"status": "failed", "message": f"Telegram lỗi nội bộ: {type(exc).__name__}"}
 
 
@@ -493,105 +497,11 @@ async def _registry_complete(pipeline_id: UUID, prepared: PreparedSnapshot) -> b
     return set(prepared.active_metadata) <= have
 
 
-async def _quality_rows_from_registry(
-    pipeline_id: UUID,
-    snapshot_key: str,
-    selected_tables: list[str] | None = None,
-) -> list[dict[str, Any]]:
-    """Recover table-level audit figures for idempotent/no-op reruns."""
-    from app.core.database import AsyncSessionLocal
-    from app.models.snapshot import SnapshotFile, SnapshotInstance
-
-    async with AsyncSessionLocal() as session:
-        stmt = (
-            select(SnapshotFile)
-            .join(SnapshotInstance, SnapshotInstance.id == SnapshotFile.snapshot_id)
-            .where(
-                SnapshotInstance.pipeline_id == pipeline_id,
-                SnapshotInstance.snapshot_key == snapshot_key,
-            )
-            .order_by(SnapshotFile.source_table)
-        )
-        if selected_tables:
-            stmt = stmt.where(SnapshotFile.source_table.in_(selected_tables))
-        files = (await session.execute(stmt)).scalars().all()
-    rows: list[dict[str, Any]] = []
-    for file_row in files:
-        details = file_row.file_metadata or {}
-        if file_row.row_count is None or details.get("current_rows") is None:
-            raise RuntimeError(
-                f"Audit snapshot thiếu source/current count ở {file_row.source_table}"
-            )
-        rows.append(
-            {
-                "table": file_row.source_table,
-                "source_rows": int(file_row.row_count),
-                "current_rows": int(details["current_rows"]),
-                "matched": file_row.state == "reconciled",
-            }
-        )
-    return rows
-
-
-async def _write_quality_audit(
-    pipeline_id: UUID,
-    prepared: PreparedSnapshot,
-    result: dict[str, Any],
-    config: SnapshotPipelineConfig,
-) -> dict[str, Any]:
-    """Write mandatory Oracle audit when the pipeline selects a connection."""
-    if config.quality_connection_id is None:
-        return {"status": "SKIPPED", "rows": 0, "reason": "not_configured"}
-
-    from app.core.database import AsyncSessionLocal
-    from app.models.connection import Connection
-
-    async with AsyncSessionLocal() as session:
-        connection = await session.get(Connection, config.quality_connection_id)
-        if connection is None:
-            raise RuntimeError("Connection Oracle ghi quality không còn tồn tại")
-        if connection.db_type != "oracle":
-            raise RuntimeError("Connection ghi quality phải là loại Oracle")
-        if not connection.encrypted_password or not connection.password_iv:
-            raise RuntimeError("Connection Oracle ghi quality chưa có mật khẩu")
-        oracle = OracleQualityConfig(
-            host=connection.host or "",
-            port=connection.port or 1521,
-            service_name=connection.database_name,
-            username=connection.username or "",
-            password=decrypt_password(
-                connection.encrypted_password, connection.password_iv
-            ),
-        )
-
-    reconciliations = result.get("table_reconciliation")
-    if not isinstance(reconciliations, list) or not reconciliations:
-        reconciliations = await _quality_rows_from_registry(
-            pipeline_id,
-            prepared.snapshot_key,
-            list(prepared.selected_tables),
-        )
-    audit = await asyncio.to_thread(
-        write_oracle_quality_logs,
-        oracle,
-        snapshot_key=prepared.snapshot_key,
-        window=prepared.window,
-        source_code=config.source_code,
-        target_database=config.target_database,
-        reconciliations=reconciliations,
-    )
-    if audit.get("status") != "PASS":
-        raise RuntimeError(
-            f"Oracle quality ghi nhận {audit.get('failed_tables', 0)} bảng lệch"
-        )
-    return audit
-
-
 async def _record(
     pipeline_id: UUID,
     run_id: UUID,
     prepared: PreparedSnapshot,
-    source: HrmSourceConfig,
+    source: SnapshotSourceConfig,
     target: SnapshotTargetConfig,
     state: str,
     result: dict[str, Any] | None = None,
@@ -634,7 +544,6 @@ async def _record(
             "reporter": "dataplatform_worker_direct_v1",
             "target_database": target.database,
             "source_code": target.source_code,
-            "execution_owner": "dataplatform_worker_97",
             "run_id": str(run_id),
             "source_host": source.host,
             "source_port": source.port,
@@ -646,7 +555,6 @@ async def _record(
             "table_reconciliation": result.get("table_reconciliation", []),
             "telegram_status": (telegram or {}).get("status"),
             "telegram_message": (telegram or {}).get("message"),
-            "quality_log": result.get("quality_log"),
             "run_scope": "selected_files" if prepared.selected_tables else "all_files",
             "selected_tables": list(prepared.selected_tables),
         },
@@ -678,7 +586,7 @@ async def _record(
             "success", "failed", "partial_success", "canceled"
         }:
             logger.warning(
-                "hrm_snapshot_record_ignored_for_terminal_run",
+                "snapshot_record_ignored_for_terminal_run",
                 run_id=str(run_id),
                 requested_state=state,
                 current_status=run.status if run else None,
@@ -706,7 +614,7 @@ async def _snapshot_exists(pipeline_id: UUID, snapshot_key: str) -> bool:
         ).scalar_one_or_none() is not None
 
 
-async def run_hrm_snapshot(
+async def run_snapshot_sync(
     ctx: dict,
     pipeline_id: str,
     run_id: str,
@@ -720,7 +628,7 @@ async def run_hrm_snapshot(
     del user_id  # attribution is persisted on PipelineRun at queue time
     pid = UUID(pipeline_id)
     rid = UUID(run_id)
-    lock_key = f"hrm:run-lock:{pipeline_id}"
+    lock_key = f"snapshot:run-lock:{pipeline_id}"
     redis = ctx.get("redis")
     locked = await redis.set(lock_key, "1", ex=43200, nx=True) if redis else True
     if not locked:
@@ -735,7 +643,7 @@ async def run_hrm_snapshot(
         )
         return {"status": "failed", "reason": "another_run_is_active"}
     prepared: PreparedSnapshot | None = None
-    source: HrmSourceConfig | None = None
+    source: SnapshotSourceConfig | None = None
     target: SnapshotTargetConfig | None = None
     current_stage = "connecting_source"
     cancel_check, watcher = _start_cancel_watcher(rid)
@@ -779,34 +687,6 @@ async def run_hrm_snapshot(
                 raise RuntimeError(
                     "Metadata snapshot đã thay đổi; hãy chạy lại toàn bộ snapshot để bảo đảm schema"
                 )
-        # The loader publishes with DELETE+INSERT.  Fail closed before its
-        # first SingleStore DDL/DML when an exact generated name already
-        # exists without a successful run proving this pipeline owned it.
-        if settings.DATALAKE_DIALECT.lower() == "singlestore":
-            from app.core.database import AsyncSessionLocal
-            from app.services.singlestore_target_guard import (
-                assert_writer_targets_safe,
-                snapshot_pipeline_owns_current_database,
-            )
-
-            target_tables = [target.dq_table, target.run_table]
-            for table in prepared.active_metadata:
-                target_tables.extend(
-                    [
-                        target.raw_table(table),
-                        target.current_table(table),
-                        target.history_table(table),
-                    ]
-                )
-            async with AsyncSessionLocal() as session:
-                owns_target = await snapshot_pipeline_owns_current_database(
-                    session, pid
-                )
-            await assert_writer_targets_safe(
-                target_tables,
-                owns_current=owns_target,
-                writer_label=f"snapshot pipeline {pid}",
-            )
         current_stage = "loading_gold"
         await _update_run(rid, stage=current_stage)
         preserve_existing_files = (
@@ -822,10 +702,8 @@ async def run_hrm_snapshot(
             "gold_running",
             preserve_files=preserve_existing_files,
         )
-        # SingleStore loads through LAKEHOUSE_URL; the Iceberg loader writes
-        # through the REST catalog and counts through StarRocks instead.
-        if settings.DATALAKE_DIALECT.lower() == "singlestore" and not settings.LAKEHOUSE_URL:
-            raise RuntimeError("LAKEHOUSE_URL chưa được cấu hình")
+        # The Iceberg loader writes through the REST catalog and counts
+        # through StarRocks.
         result = await _load_with_live_progress(
             rid,
             pid,
@@ -853,11 +731,6 @@ async def run_hrm_snapshot(
                     f"Khôi phục số liệu: {result['reconciliation_mismatch_count']} bảng raw/current "
                     "khác lát lịch sử của snapshot"
                 )
-        current_stage = "writing_quality_log"
-        await _update_run(rid, stage=current_stage)
-        result["quality_log"] = await _write_quality_audit(
-            pid, prepared, result, cfg
-        )
         current_stage = "notifying_telegram"
         telegram = await _notify_run(
             pid,
@@ -894,10 +767,10 @@ async def run_hrm_snapshot(
             telegram=telegram,
         )
         if result.get("status") == "already_succeeded":
-            logger.info("hrm_snapshot_already_succeeded", pipeline_id=pipeline_id, snapshot=prepared.snapshot_key)
+            logger.info("snapshot_already_succeeded", pipeline_id=pipeline_id, snapshot=prepared.snapshot_key)
             return result
         logger.info(
-            "hrm_snapshot_direct_success",
+            "snapshot_direct_success",
             pipeline_id=pipeline_id,
             snapshot=prepared.snapshot_key,
             source_rows=result.get("source_row_count"),
@@ -927,7 +800,7 @@ async def run_hrm_snapshot(
                     preserve_files=True,
                 )
             except Exception as record_exc:  # pragma: no cover - preserve original intent
-                logger.error("hrm_snapshot_cancel_record_failed", error=str(record_exc))
+                logger.error("snapshot_cancel_record_failed", error=str(record_exc))
         await _update_run(
             rid,
             status="canceled",
@@ -937,7 +810,7 @@ async def run_hrm_snapshot(
             telegram=telegram,
         )
         logger.info(
-            "hrm_snapshot_canceled",
+            "snapshot_canceled",
             pipeline_id=pipeline_id,
             run_id=str(rid),
             stage=current_stage,
@@ -971,7 +844,7 @@ async def run_hrm_snapshot(
                     error_tables=load_error.file_errors if load_error else None,
                 )
             except Exception as record_exc:  # pragma: no cover - preserve original error
-                logger.error("hrm_snapshot_failure_record_failed", error=str(record_exc))
+                logger.error("snapshot_failure_record_failed", error=str(record_exc))
         await _update_run(
             rid,
             status="failed",
@@ -981,7 +854,7 @@ async def run_hrm_snapshot(
             error=str(exc),
             telegram=telegram,
         )
-        logger.exception("hrm_snapshot_direct_failed", pipeline_id=pipeline_id, error=str(exc))
+        logger.exception("snapshot_direct_failed", pipeline_id=pipeline_id, error=str(exc))
         raise
     finally:
         await _stop_watcher(watcher)
@@ -1063,13 +936,13 @@ async def _enqueue_window(ctx: dict, window: str | None = None) -> dict[str, int
                     triggered_by="schedule",
                     window=window,
                     pool=ctx["redis"],
-                    job_id=f"hrm:schedule:{pipe.id}:{day}:{window}",
+                    job_id=f"snapshot:schedule:{pipe.id}:{day}:{window}",
                 )
                 queued += 1
         except Exception as exc:  # one pipeline must not block the others
             skipped += 1
             logger.warning(
-                "hrm_schedule_queue_skipped",
+                "snapshot_schedule_queue_skipped",
                 pipeline_id=str(pipe.id),
                 window=window,
                 error=str(exc),
@@ -1077,6 +950,6 @@ async def _enqueue_window(ctx: dict, window: str | None = None) -> dict[str, int
     return {"pipelines": len(pipelines), "queued": queued, "skipped": skipped}
 
 
-async def hrm_window_schedule(ctx: dict) -> dict[str, int]:
+async def snapshot_window_schedule(ctx: dict) -> dict[str, int]:
     """Hourly entry point: queue whichever pipelines deliver at this hour."""
     return await _enqueue_window(ctx)

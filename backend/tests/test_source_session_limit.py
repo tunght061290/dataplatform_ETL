@@ -59,7 +59,7 @@ def _tables(n: int) -> list[PipelineTable]:
 def _render(conn: Connection, n_tables: int) -> dict:
     return json.loads(
         generate_seatunnel_hocon_for_tables(
-            _pipe(), conn, _tables(n_tables), use_iceberg=False,
+            _pipe(), conn, _tables(n_tables),
         )
     )
 

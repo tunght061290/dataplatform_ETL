@@ -18,10 +18,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from app.services.hrm_remote import RemoteFileState
+from app.services.snapshot_remote import RemoteFileState
 
 HISTORY_SUFFIX = "_HIST"
 METADATA_FILE = "information_schema_columns.csv"
+DATA_SUFFIX = ".csv"
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 
 
@@ -31,7 +32,46 @@ def validate_identifier(name: str, label: str) -> None:
 
 
 @dataclass(frozen=True)
-class HrmSourceConfig:
+class FileContract:
+    """How one source writes its snapshot folders (connection settings).
+
+    The defaults are the convention the first source used — a
+    `information_schema.columns` export named ``information_schema_columns.csv``,
+    ``|``-separated UTF-8 files, ``\\N`` for NULL, folders named
+    ``YYYYMMDD_HHMMSS`` — so a connection saved before these were settings
+    reads exactly as before. An empty ``metadata_file`` means the source ships
+    no metadata: tables are the data files present, columns their header row,
+    every column text.
+    """
+
+    metadata_file: str = METADATA_FILE
+    delimiter: str = "|"
+    encoding: str = "utf-8-sig"
+    null_marker: str = r"\N"
+    folder_format: str = "%Y%m%d_%H%M%S"
+
+
+def file_contract(extra: dict | None) -> FileContract:
+    """The file contract a connection's `extra` declares. A key that is absent
+    keeps the default; an empty metadata file name is meaningful (no file)."""
+    extra = extra or {}
+    defaults = FileContract()
+
+    def pick(key: str, default: str) -> str:
+        value = extra.get(key)
+        return default if value is None else str(value)
+
+    return FileContract(
+        metadata_file=pick("metadata_file", defaults.metadata_file).strip(),
+        delimiter=pick("delimiter", defaults.delimiter),
+        encoding=pick("encoding", defaults.encoding),
+        null_marker=pick("null_marker", defaults.null_marker),
+        folder_format=pick("folder_format", defaults.folder_format),
+    )
+
+
+@dataclass(frozen=True)
+class SnapshotSourceConfig:
     host: str
     port: int
     username: str
@@ -39,6 +79,7 @@ class HrmSourceConfig:
     remote_base: str
     ssh_fingerprint: str
     timeout: int = 30
+    contract: FileContract = field(default_factory=FileContract)
 
 
 @dataclass(frozen=True)
@@ -54,6 +95,8 @@ class SnapshotTargetConfig:
     source_code: str
     raw_database: str | None = None
     raw_table_name_mode: str = "isolated"
+    # Off: no `_HIST` table — Raw and Current hold the latest snapshot only.
+    keep_history: bool = True
 
     def __post_init__(self) -> None:
         validate_identifier(self.database, "Namespace đích")

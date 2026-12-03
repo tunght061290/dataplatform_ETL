@@ -730,7 +730,6 @@
       "apiKeys": "API Keys",
       "users": "Người dùng",
       "roleAccess": "Vai trò & truy cập",
-      "organizations": "Tổ chức",
       "permissions": "Phân quyền",
       "audit": "Nhật ký kiểm toán",
       "personas": "Persona (Quyền dữ liệu)",
@@ -845,35 +844,6 @@
       "triggerFailed": "Trigger tác vụ thất bại",
       "updateFailed": "Cập nhật tác vụ thất bại"
     },
-    "ai": {
-      "title": "Cấu hình AI",
-      "description": "Cấu hình LLM provider để bật AI Decompose / Explain / Fix trong SQL Workspace. Key được mã hóa lưu trong DB.",
-      "provider": "Provider",
-      "groqHint": "⭐ Recommended: Groq cho free Llama 3.3 70B, nhanh nhất và chất lượng tương đương Gemini Flash.",
-      "ollamaHint": "⚠ Ollama cần GPU (RTX 3090 trở lên) để chạy tốt. Trên CPU sẽ rất chậm.",
-      "model": "Model",
-      "baseUrl": "Base URL",
-      "baseUrlHintOllama": "URL Ollama server (vd. http://192.168.1.10:11434/v1 nếu chạy máy khác).",
-      "apiKey": "API Key",
-      "keySet": "Đã có key",
-      "keyPlaceholder": "sk-... / AIza... / gsk_...",
-      "keyPlaceholderReplace": "Gõ key mới để thay thế",
-      "keyHint": "Lấy free API key tại",
-      "test": "Test kết nối",
-      "testNeedsKey": "Nhập API key (hoặc lưu một key) để kiểm tra.",
-      "testFailed": "Test thất bại",
-      "loadFailed": "Không tải được cấu hình AI",
-      "saved": "Đã lưu cấu hình AI",
-      "saveFailed": "Lưu thất bại",
-      "modelHint": {
-        "gemini": "gemini-2.5-flash (rẻ + nhanh) hoặc gemini-2.5-pro.",
-        "groq": "llama-3.3-70b-versatile (free) hoặc llama-3.1-8b-instant.",
-        "ollama": "qwen2.5-coder:7b cho SQL; llama3.3:70b nếu có GPU mạnh.",
-        "openai": "gpt-4o-mini (rẻ) hoặc gpt-4o (đắt, chất lượng cao)."
-      },
-      "hideKey": "Ẩn",
-      "showKey": "Hiện"
-    },
     "preferences": {
       "title": "Tùy chọn giao diện",
       "businessMode": {
@@ -923,7 +893,6 @@
         "smtp": "SMTP",
         "telegram": "Telegram",
         "ldap": "LDAP / SSO",
-        "llm": "AI / LLM",
         "feature_flags": "Tính năng",
         "security": "Bảo mật",
         "data": "Dữ liệu",
@@ -1047,7 +1016,15 @@
       "confirmResumeAction": "Bật lại",
       "chatIdSaveFailed": "Lưu Telegram chat ID thất bại",
       "sendCodeFailed": "Gửi mã xác thực thất bại",
-      "verifyFailed": "Xác thực Telegram thất bại"
+      "verifyFailed": "Xác thực Telegram thất bại",
+      "channelsTitle": "Kênh nhận cảnh báo",
+      "channelInApp": "Trong ứng dụng",
+      "channelAlwaysOn": "Luôn bật",
+      "channelEmail": "Email",
+      "channelNoSmtp": "Chưa gửi được — hệ thống chưa cấu hình máy chủ email (SMTP)",
+      "channelNoBot": "Chưa gửi được — hệ thống chưa cấu hình bot Telegram",
+      "channelNotVerified": "Chưa xác thực chat ID (bên dưới)",
+      "channelConfigure": "Cấu hình"
     },
     "catalogSchedule": {
       "preset": {
@@ -2314,8 +2291,6 @@
       "neverLoggedIn": "Chưa đăng nhập lần nào",
       "org": "Đơn vị",
       "orgNone": "— Chưa gán —",
-      "clearance": "Mức bảo mật",
-      "clearanceLevel": "Cấp {{n}}",
       "abacHint": "Dùng cho phân quyền theo đơn vị và persona yêu cầu mức bảo mật tối thiểu.",
       "adminRolePending": "Thay đổi quyền admin cần người thứ hai duyệt — đã gửi vào hàng đợi Phê duyệt."
     },
@@ -3257,7 +3232,6 @@
       }
     },
     "retryFailed": {
-      "button": "🔄 Chạy lại {{count}} bảng lỗi",
       "confirmTitle": "Chạy lại bảng lỗi của run #{{runNumber}}?",
       "confirmBody": "Sẽ chạy lại {{count}} bảng đã thất bại, đúng dải dữ liệu run gốc đang nạp (bảng nạp theo lát T-N không chuyển sang lát của hôm nay). Các bảng đã thành công sẽ KHÔNG bị đụng tới (Iceberg snapshot giữ nguyên).",
       "confirmMore": "+ {{extra}} bảng khác",
@@ -3265,7 +3239,8 @@
       "loadingSamples": "Đang tải danh sách bảng lỗi...",
       "toastSuccess": "Đã tạo run #{{runNumber}} retry {{count}} bảng lỗi",
       "toastErrorPrefix": "Không retry được",
-      "lineageTooltip": "Run này là retry của {{count}} bảng lỗi từ run trước"
+      "lineageTooltip": "Run này là retry của {{count}} bảng lỗi từ run trước",
+      "button": "Chạy lại {{count}} bảng lỗi"
     },
     "stop": "Dừng",
     "canceling": "Đang gửi lệnh hủy run...",
@@ -3412,7 +3387,6 @@
         "sourceSqlHint": "Chỉ SELECT. Chỉ được dùng tham số :ngay (định dạng YYYY-MM-DD). Multi-statement / DML / DDL bị từ chối.",
         "conditionLabel": "Điều kiện WHERE trên đích",
         "conditionHint": "Áp lên dest table (Iceberg). Chỉ tham số :ngay. Ví dụ: date_partition = :ngay",
-        "scheduleInfoCdc": "Đối soát CDC có hai mức:\n• Nhẹ, tự động — kiểm connector, vị trí đọc và độ trễ; không đọc DB nguồn.\n• Nội dung — nút 'Đối soát nội dung' bên dưới: đếm số dòng thật ở cả hai đầu lúc hàng đợi rỗng và so giá trị 200 dòng mẫu mỗi bảng. Có đọc DB nguồn, nên chạy ngoài giờ cao điểm.",
         "scheduleInfoBatch": "Đối soát chạy tự động 5 phút sau mỗi lần pipeline ingest thành công (event-driven).",
         "modeLight": "Nhẹ",
         "modeFull": "Đầy đủ",
@@ -3431,11 +3405,8 @@
           "custom": "Tùy chỉnh… (gõ cron expression)"
         },
         "cronInvalid": "Cron không hợp lệ",
-        "toleranceLabel": "Ngưỡng lệch số dòng khi đang stream (CDC)",
-        "toleranceHint": "Chỉ áp dụng cho CDC. Khi đếm lúc dữ liệu vẫn đang chảy, lệch từ 1 đến N dòng được ghi là 'Chưa kết luận' — không báo động, nhưng cũng KHÔNG tính là Khớp. Lệch hơn N là 'Lệch'. Chỉ số dòng bằng nhau mới là 'Khớp'. Muốn xác nhận đích đúng, dùng 'Đối soát nội dung'. Mặc định {{default}}.",
         "savedToast": "Đã lưu cấu hình đối soát.",
         "errMissingSql": "Bật đối soát thì cần điền cả SQL đếm nguồn + điều kiện WHERE đích.",
-        "errInvalidTolerance": "Ngưỡng lệch phải là số nguyên ≥ 0.",
         "historyTitle": "Lịch sử đối soát 30 ngày",
         "historyCount": "({{count}} bản ghi trong {{days}} ngày)",
         "historyEmpty": "Chưa có lịch sử đối soát trong 30 ngày gần đây.",
@@ -3466,10 +3437,6 @@
         "deletedToast": "Đã xóa quy tắc.",
         "editTitle": "Chỉnh quy tắc đối soát — {{table}}",
         "editHint": "Đổi giữa Tự động và Tùy chỉnh, hoặc override tolerance CDC riêng cho bảng này.",
-        "toleranceOverride": "Ngưỡng trễ riêng: {{seconds}} giây",
-        "toleranceOverrideLabel": "Ngưỡng trễ riêng cho CDC (giây)",
-        "toleranceOverridePlaceholder": "Để trống = dùng mặc định pipeline",
-        "toleranceOverrideHint": "Áp riêng cho quy tắc này. Để trống thì dùng ngưỡng của pipeline.",
         "bulkEnableAll": "Bật tất cả ({{count}} bảng)",
         "bulkEnabledToast": "Đã bật rule cho {{count}} bảng",
         "bulkPartialToast": "Bật {{ok}} bảng OK, {{fail}} lỗi",
@@ -3638,7 +3605,26 @@
         "refreshCandidateFailed": "Bản mới của {{count}} bảng nạp lỗi nên chưa được thay vào. Bảng hiện tại vẫn giữ nguyên dữ liệu của lần nạp thành công trước.",
         "refreshInProgress": "Đang nạp bản mới cho {{count}} bảng vào nhánh tạm. Bảng hiện tại vẫn dùng được bình thường (dữ liệu của lần nạp trước) cho tới khi bản mới được kiểm tra và publish.",
         "waitingTurnCaption": "Chờ tới lượt — các bảng được nạp lần lượt, từng bảng một.",
-        "liveRateHint": "Tốc độ HIỆN TẠI (đo trong ~3 giây gần nhất). Khác với \"Tốc độ TB\" ở trên (trung bình cả run)."
+        "liveRateHint": "Tốc độ HIỆN TẠI (đo trong ~3 giây gần nhất). Khác với \"Tốc độ TB\" ở trên (trung bình cả run).",
+        "selectionToolbar": "Chọn bảng để chạy",
+        "selectAll": "Chọn tất cả ({{count}})",
+        "deselectShown": "Bỏ chọn các bảng đang hiển thị",
+        "selectTable": "Chọn {{table}}",
+        "selectedCount": "Đã chọn {{count}}/{{total}} bảng",
+        "selectedHidden": "· {{count}} đang ẩn do bộ lọc",
+        "clearSelection": "Bỏ chọn",
+        "shiftHint": "Giữ Shift để chọn một dải bảng liền nhau",
+        "runSelected": "Chạy {{count}} bảng",
+        "runSelectedBusy": "Đang có run chạy — chờ run xong rồi chạy",
+        "runSelectedTooMany": "Mỗi lần chạy tối đa {{max}} bảng — hãy bỏ bớt.",
+        "runManyConfirmTitle": "Chạy {{count}} bảng đã chọn?",
+        "runManyConfirmBody": "{{count}} bảng sẽ được xếp vào cùng một run mới của pipeline này.",
+        "groupFullLoad": "Đầy đủ · {{count}} bảng — dữ liệu bảng đích sẽ bị xóa rồi nạp lại toàn bộ từ nguồn. Có thể mất nhiều thời gian.",
+        "groupIncremental": "Nạp bù · {{count}} bảng — chỉ đọc phần dữ liệu mới sau mốc hiện tại.",
+        "groupSkipped": "Bỏ qua · {{count}} bảng — bảng đích đang rỗng nhưng checkpoint vẫn còn, chạy nạp bù thường sẽ bỏ sót lịch sử. Hãy khôi phục ở tab Nạp lại dữ liệu.",
+        "runManyConfirmAction": "Chạy {{count}} bảng",
+        "runManyToast": "Đã tạo run {{runId}} cho {{count}} bảng",
+        "runManyFailed": "Chạy các bảng đã chọn thất bại"
       },
       "recentRuns": {
         "title": "Lần chạy gần đây",
@@ -4524,7 +4510,7 @@
       "cron": "Đặt lịch",
       "event": "Theo chuỗi",
       "manual": "Thủ công",
-      "snapshot": "Snapshot SSH"
+      "snapshot": "Thư mục snapshot"
     },
     "triggerFilterLabel": "Cách chạy",
     "triggeredBy": {
@@ -7254,26 +7240,14 @@
   },
   "batchOps": {
     "title": "Nạp lại dữ liệu",
-    "saved": "Đã lưu thay đổi",
     "error": "Không tải hoặc lưu được dữ liệu. Vui lòng thử lại.",
-    "backfillHelp": "Mỗi phần của một đợt xóa đúng lát/dải đó ở bảng đích rồi nạp lại từ nguồn; các phần chạy lần lượt, gặp lỗi thì tạm dừng để kiểm tra. Đợt không chạy trong khung giờ đã chọn, nhường lịch chạy và các run khác trên cùng nguồn, và xếp hàng sau đợt cũ hơn trên cùng nguồn. Cần có một lần chạy đã kết thúc trước đó.",
-    "campaignName": "Tên đợt nạp lại",
-    "unknownFormat": "Chưa xác nhận định dạng",
-    "from": "Từ mốc",
-    "to": "Đến mốc",
-    "partition": "Chia phần",
-    "preview": "Xem trước kế hoạch",
     "openRun": "Mở run",
-    "pause": "Tạm dừng đợt",
-    "resume": "Tiếp tục / thử lại phần lỗi",
-    "cancel": "Kết thúc đợt",
-    "campaignRuns": "Các lần thực thi của đợt",
-    "attempt": "Lần {{n}}",
-    "reviewPlan": "Duyệt kế hoạch: {{count}} phần",
-    "planEffect": "Mỗi phần xóa đúng lát/dải đó ở bảng đích rồi nạp lại từ nguồn. Nếu lỗi xảy ra sau khi xóa, phần đó có thể chưa đầy đủ cho đến khi chạy lại thành công. Kế hoạch chưa ước lượng số dòng hay thời gian đọc nguồn.",
-    "activateFirst": "Bật pipeline trước khi bắt đầu đợt nạp lại.",
-    "start": "Bắt đầu đợt đã duyệt",
-    "cancelEffect": "Dừng các phần chưa chạy và yêu cầu hủy run hiện tại. Các phần đã thành công vẫn giữ nguyên. Dải đang thực thi có thể cần được nạp lại nếu bị dừng sau khi xóa.",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "cancel": "Kết thúc",
+    "activateFirst": "Bật pipeline trước khi nạp lại.",
+    "start": "Bắt đầu",
+    "cancelEffect": "Các phần chưa chạy sẽ bị bỏ; phần đã xong giữ nguyên.",
     "runDetail": "Chi tiết lần chạy & nhật ký",
     "timelineHelp": "Chuẩn bị gồm kiểm tra cấu trúc, quyền truy cập và metadata JDBC; bảng cũ cũng được kiểm tra, có dùng lại cache còn hợp lệ. Đang nạp bắt đầu khi engine nhận job. Mốc chưa ghi nhận hiển thị dấu —.",
     "backToCampaign": "Xem đợt nạp lại",
@@ -7293,14 +7267,6 @@
       "completed": "Hoàn tất",
       "canceled": "Đã kết thúc"
     },
-    "stage": {
-      "created": "Tiếp nhận yêu cầu",
-      "prepared": "Chuẩn bị xong",
-      "started": "Bắt đầu chạy",
-      "worker": "Worker bắt đầu",
-      "submitted": "Gửi tác vụ nạp",
-      "finished": "Kết thúc"
-    },
     "execution": {
       "config_snapshot": "Cấu hình tại thời điểm chạy",
       "startup_phase_ms": "Thời gian chuẩn bị theo giai đoạn (ms)",
@@ -7309,8 +7275,7 @@
       "batch_telegram": "Trạng thái gửi Telegram",
       "failure": "Chẩn đoán lỗi"
     },
-    "backfillWhy": "Mỗi lần chạy theo lịch chỉ nạp lát dữ liệu của ngày chạy (vd T-2, tháng trước). Một lát bị lỡ — cờ nguồn không về, run lỗi, lịch không chạy — sẽ không được lần chạy sau nạp lại; với bảng nạp tiếp theo mốc lớn nhất, dải bị bỏ sót cũng vậy. Dùng mục này để tìm và nạp lại các phần đó.",
-    "verifiedInline": "{{done}}/{{total}} bảng đã nạp thành công",
+    "verifiedInline": "{{done}}/{{total}} bảng đã nạp",
     "oldestInline": "cũ nhất {{at}}",
     "workflow": {
       "queued": "Tiếp nhận yêu cầu",
@@ -7319,69 +7284,67 @@
       "verifying": "Kiểm tra kết quả",
       "completed": "Kết thúc"
     },
-    "started": "Đã tạo đợt nạp lại; các phần sẽ chạy khi tới lượt.",
-    "campaigns": "Các đợt nạp lại",
-    "currentPart": "Phần {{n}}/{{total}}: {{table}} — {{range}}",
-    "waiting": "Đang chờ: {{reason}} (từ {{since}})",
+    "started": "Đã tạo đợt nạp lại.",
     "split": {
-      "slice": "Theo lát của lịch",
-      "range": "Một khoảng (1 lần chạy)",
+      "slice": "Theo lịch",
+      "range": "Một lần chạy",
       "day": "Từng ngày",
       "month": "Từng tháng",
-      "value": "Từng giá trị số nguyên"
+      "value": "Từng giá trị",
+      "auto": "Mặc định của từng bảng"
     },
     "range": {
-      "title": "Nạp lại theo khoảng tự chọn",
+      "title": "Nạp lại một khoảng",
       "help": "Chọn bảng và dải mốc (gồm cả hai đầu). “Theo lát của lịch” chia đúng như lịch nạp: bảng theo kỳ tháng lưu dạng ngày chỉ ra một phần mỗi tháng.",
       "recovery": "Bảng đích rỗng nhưng checkpoint vẫn còn: {{tables}}. Chạy thường sẽ bỏ qua lịch sử — dải khôi phục đã được điền sẵn bên dưới.",
-      "recoveryName": "Khôi phục bảng đích rỗng"
+      "recoveryName": "Khôi phục bảng đích rỗng",
+      "open": "Nạp lại khoảng khác…",
+      "allTables": "Tất cả bảng nạp tăng dần ({{count}})",
+      "from": "Từ ngày",
+      "to": "Đến ngày",
+      "manual": "Các bảng này không lưu mốc dạng ngày — nhập giá trị mốc:",
+      "split": "Chia thành",
+      "next": "Xem kế hoạch",
+      "name": "Nạp lại {{from}} → {{to}}",
+      "nameManual": "Nạp lại theo khoảng",
+      "noTables": "Pipeline không có bảng nạp tăng dần."
     },
     "policy": {
-      "title": "Khi nào được chạy",
-      "quiet": "Không chạy trong khung giờ",
-      "quietFrom": "Giờ bắt đầu khung không chạy",
-      "quietTo": "Giờ kết thúc khung không chạy",
-      "yield": "Nhường lịch chạy trên cùng nguồn trong",
-      "minutes": "phút tới",
-      "help": "Mặc định lấy từ cấu hình hệ thống (lịch đêm giữ nguồn 00:00–07:30). Ngoài ra đợt luôn chờ khi nguồn đang có run khác hoặc có đợt cũ hơn trên cùng nguồn chưa xong.",
-      "summaryQuiet": "Không chạy {{from}}–{{to}}",
-      "summaryAnyTime": "Chạy mọi giờ",
+      "quiet": "Không chạy từ",
+      "quietFrom": "Giờ bắt đầu",
+      "quietTo": "Giờ kết thúc",
+      "yield": "Nhường lịch chạy trên cùng nguồn trước",
+      "minutes": "phút",
+      "summaryQuiet": "ngoài {{from}}–{{to}}",
+      "summaryAnyTime": "mọi giờ",
       "summaryYield": "nhường lịch {{minutes}} phút"
     },
     "gaps": {
-      "title": "Lát còn thiếu",
-      "help": "Các lát mà lịch lẽ ra đã nạp từ {{since}} đến {{until}}, đối chiếu với dữ liệu đang có ở bảng đích. Mặc định tính từ ngày tạo pipeline; dữ liệu cũ hơn có thể nguồn không còn giữ.",
-      "helpLoading": "Đang đối chiếu các lát mà lịch lẽ ra đã nạp với dữ liệu ở bảng đích…",
-      "since": "Từ ngày",
-      "until": "Đến ngày",
+      "title": "Ngày / tháng còn thiếu",
       "check": "Kiểm tra",
-      "loading": "Đang kiểm tra bảng đích…",
-      "none": "Không thiếu lát nào trong khoảng này.",
-      "campaignName": "Nạp lát thiếu đến {{date}}",
-      "plan": "Lập đợt nạp {{count}} lát đã chọn",
+      "loading": "Đang đối chiếu với bảng đích…",
+      "none": "Đủ dữ liệu — không thiếu ngày/tháng nào.",
+      "campaignName": "Nạp mục thiếu đến {{date}}",
+      "plan": "Nạp lại {{count}} mục đã chọn",
       "selectAll": "Chọn tất cả",
       "selectNone": "Bỏ chọn",
-      "tooMany": "Một đợt tối đa {{max}} lát; hãy bỏ bớt hoặc thu hẹp khoảng ngày.",
-      "missingCount": "Thiếu {{count}} lát",
-      "complete": "Đủ",
-      "coverage": "Có {{present}}/{{expected}} lát theo {{grain}} · cột {{column}}",
-      "grain": {
-        "day": "ngày",
-        "month": "tháng"
+      "tooMany": "Tối đa {{max}} mục mỗi lần.",
+      "missingCount": "Thiếu {{count}}",
+      "sourceEmpty": "0 dòng",
+      "notChecked": "Chưa kiểm tra được",
+      "change": "Đổi",
+      "completeCount": "{{count}} bảng đủ",
+      "unsupported": "{{count}} bảng không kiểm tra theo ngày",
+      "reasonShort": {
+        "cursor": "nạp tiếp theo mốc lớn nhất",
+        "not_incremental": "nạp toàn bộ mỗi lần",
+        "value_kind": "chưa rõ định dạng cột mốc",
+        "expression": "mốc bắt đầu không theo lịch"
       },
-      "reason": {
-        "cursor": "Bảng này nạp tiếp theo mốc lớn nhất, không theo lát, nên không xác định được lát thiếu. Dùng “Nạp lại theo khoảng tự chọn” bên dưới.",
-        "value_kind": "Chưa xác nhận định dạng cột mốc (ngày/tháng) nên chưa kiểm tra được lát thiếu.",
-        "not_incremental": "Bảng nạp toàn bộ mỗi lần chạy.",
-        "expression": "Không dựng được lát từ “Mốc bắt đầu” của bảng."
-      },
-      "missingList": "Lát thiếu của {{name}}",
-      "sourceEmpty": "lần nạp gần nhất đọc 0 dòng",
-      "failedRun": "run #{{n}} lỗi",
-      "pending": "Đang chờ lịch chạy: {{values}}",
-      "scheduled": "Lịch sẽ tự nạp: {{values}} (lần tới {{at}})",
-      "unknown": "Không tính là thiếu — cấu hình lịch trước {{from}} không được lưu lại nên không suy ra được lịch thật: {{values}}. Nếu cần, chọn lát cụ thể ở phần Nạp lại theo dải.",
-      "notChecked": "Không kiểm tra được {{count}} bảng — xem lỗi ở từng bảng phía trên."
+      "sourceEmptyTitle": "Lần nạp gần nhất đọc 0 dòng — không chọn sẵn",
+      "upcoming": "Lịch sẽ tự nạp: {{values}}",
+      "unknownShort": "Không đánh giá: {{values}}",
+      "unknownTitle": "Cấu hình lịch trước thời điểm này không được lưu nên không suy ra được — nạp tay nếu cần."
     },
     "readTrial": {
       "title": "Chia tải đọc",
@@ -7393,6 +7356,28 @@
       "verified": "Đã kiểm lại cấu trúc vật lý của bảng nguồn trước khi công bố.",
       "tables": "Bảng áp dụng: {{tables}}",
       "consistency": "Mỗi luồng đọc nhất quán theo câu lệnh của nó; các luồng bắt đầu cách nhau vài giây, như cách đọc theo partition."
+    },
+    "recovery": {
+      "title": "{{count}} bảng đích rỗng nhưng còn checkpoint — chạy thường sẽ bỏ sót lịch sử",
+      "action": "Khôi phục",
+      "name": "Khôi phục bảng đích rỗng"
+    },
+    "active": {
+      "title": "Đang nạp lại",
+      "progress": "{{done}}/{{total}} phần",
+      "waiting": "Đang chờ: {{reason}}"
+    },
+    "history": {
+      "title": "Đợt đã xong ({{count}})",
+      "lastRun": "Run cuối"
+    },
+    "cancelTitle": "Kết thúc đợt nạp lại?",
+    "plan": {
+      "title": "Nạp lại {{count}} phần?",
+      "loading": "Đang lập kế hoạch…",
+      "effect": "Mỗi phần xóa đúng dải đó ở bảng đích rồi nạp lại từ nguồn, lần lượt từng phần.",
+      "timing": "Thời gian chạy",
+      "change": "Đổi"
     }
   },
   "grouping": {

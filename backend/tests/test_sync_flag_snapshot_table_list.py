@@ -25,7 +25,7 @@ from orchestration.assets import _sync_flag as sf
 async def test_an_empty_reconciliation_does_not_drop_the_tables(db_session, admin_user):
     ct, iv = encrypt_password("x")
     conn = Connection(
-        name="hrm_ssh", slug="hrm_ssh", db_type="postgresql", host="h", port=22,
+        name="snapshot_ssh", slug="snapshot_ssh", db_type="postgresql", host="h", port=22,
         database_name="d", username="u", encrypted_password=ct, password_iv=iv,
         ssl_enabled=False, conn_timeout=10, max_pool_size=1, roles=["source"],
         created_by=admin_user.id, last_test_status="untested",

@@ -171,29 +171,6 @@ def test_batch_trigger_rejects_a_non_batch_pipeline():
 
 # ── F04 — publish is two renames, so recovery must know all three states ──
 
-def test_promote_finishes_a_swap_that_died_between_the_renames():
-    """base gone, backup and candidate present: the worst reachable state.
-
-    It used to hit the "backup already exists" refusal, which left the serving
-    name missing and required a human. The swap is completable, and idempotent.
-    """
-    import inspect
-
-    from orchestration.assets import _schema_rebuild
-
-    source = inspect.getsource(_schema_rebuild._promote_one)
-    recovery = "if base not in objects and candidate in objects and backup in objects:"
-    refusal = 'raise RuntimeError(\n            f"Backup {backup} đã tồn tại'
-    assert recovery in source
-    assert source.index(recovery) < source.index(refusal), (
-        "mid-swap recovery has to be tried before the manual-inspection refusal"
-    )
-
-
-
-
-
-
 # ── redeploy must stop every writer it is about to replace ────────────────
 
 

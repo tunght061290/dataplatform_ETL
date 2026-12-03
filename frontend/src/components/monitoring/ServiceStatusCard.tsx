@@ -7,13 +7,11 @@ import HelpHint from './HelpHint';
 import type {
   StarRocksHealth,
   StarRocksNode,
-  OpenMetadataHealth,
   DagsterHealth,
 } from '@/types/monitoring';
 
 interface Props {
   starrocks: StarRocksHealth | null | undefined;
-  openmetadata: OpenMetadataHealth | null | undefined;
   dagster: DagsterHealth | null | undefined;
   loading: boolean;
 }
@@ -99,9 +97,8 @@ function Hint({ lines }: { lines: string[] }) {
   );
 }
 
-// Compose service names as defined in docker-compose.company*.yml (the OM
-// service is `openmetadata-server`, not `openmetadata`). Run from the deploy
-// directory with `-f` pointing at this stack's compose file.
+// Compose service names as defined in the deploy compose file. Run from the
+// deploy directory with `-f` pointing at this stack's compose file.
 const HINTS: Record<string, string[]> = {
   'starrocks-fe': [
     'docker compose logs starrocks-fe --tail 50',
@@ -112,11 +109,6 @@ const HINTS: Record<string, string[]> = {
     'docker compose logs starrocks-be --tail 50',
     'docker compose restart starrocks-be',
     'Check port 8040 (heartbeat) — FE must see BE',
-  ],
-  openmetadata: [
-    'docker compose -f <compose-file> logs openmetadata-server --tail 50',
-    'docker compose -f <compose-file> restart openmetadata-server',
-    'Check port 8585 — needs openmetadata_db ready',
   ],
   'dagster-webserver': [
     'docker compose -f <compose-file> logs dagster-webserver --tail 50',
@@ -130,7 +122,7 @@ const HINTS: Record<string, string[]> = {
   ],
 };
 
-export default function ServiceStatusCard({ starrocks, openmetadata, dagster, loading }: Props) {
+export default function ServiceStatusCard({ starrocks, dagster, loading }: Props) {
   const { t } = useTranslation();
   return (
     <Card>
@@ -145,7 +137,7 @@ export default function ServiceStatusCard({ starrocks, openmetadata, dagster, lo
         {loading ? (
           <Skeleton className="h-40 w-full" />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* StarRocks */}
             <div className="space-y-1.5">
               <div className="text-xs font-semibold uppercase text-muted-foreground">
@@ -177,29 +169,6 @@ export default function ServiceStatusCard({ starrocks, openmetadata, dagster, lo
                     </div>
                   ))}
                 </>
-              ) : (
-                <div className="text-xs text-muted-foreground py-2">{t('monitoring.serviceStatus.notConnected')}</div>
-              )}
-            </div>
-
-            {/* Catalog service */}
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold uppercase text-muted-foreground">
-                Catalog Service
-              </div>
-              {openmetadata ? (
-                <div>
-                  <div className="flex items-center gap-2 border rounded p-2 text-sm">
-                    <StatusIcon ok={openmetadata.status === 'up'} />
-                    <span className="font-mono text-xs">Catalog Server</span>
-                    {openmetadata.version && (
-                      <span className="text-xs text-muted-foreground ml-auto">
-                        v{openmetadata.version}
-                      </span>
-                    )}
-                  </div>
-                  {openmetadata.status !== 'up' && <Hint lines={HINTS.openmetadata} />}
-                </div>
               ) : (
                 <div className="text-xs text-muted-foreground py-2">{t('monitoring.serviceStatus.notConnected')}</div>
               )}

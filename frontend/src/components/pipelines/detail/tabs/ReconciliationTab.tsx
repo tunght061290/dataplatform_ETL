@@ -1,5 +1,5 @@
 // I2 Ingest Reconciliation v1.1 — per-pipeline Camp B verify config tab.
-// Toggle enable + per-table rules + (CDC-only) tolerance.
+// Toggle enable + per-table rules.
 // Save is a single PATCH carrying only the I2 fields; pipeline_service
 // still preserves legacy count_source_sql / count_condition when present,
 // but the pipeline-wide SQL editor is intentionally hidden from operators.
@@ -11,7 +11,6 @@ import { Loader2, ShieldCheck, History, PlayCircle } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -47,11 +46,6 @@ interface Props {
   pipe: Pipeline;
 }
 
-// CDC default tolerance per roadmap I2 — 5 min (300s). Only surfaced on
-// pipeline_type='cdc'; batch pipelines never see this field (Batch is
-// strict-equality per I4).
-const CDC_DEFAULT_TOLERANCE = 300;
-
 export default function ReconciliationTab({ pipe }: Props) {
   const { t } = useTranslation();
   const updateMu = useUpdatePipeline();
@@ -61,11 +55,6 @@ export default function ReconciliationTab({ pipe }: Props) {
   // we want to drop the dirty flag).
   const [enabled, setEnabled] = useState(pipe.reconciliation_enabled);
   const [cron, setCron] = useState(pipe.reconciliation_cron ?? '');
-  const [tolerance, setTolerance] = useState<string>(
-    pipe.cdc_tolerance_seconds != null
-      ? String(pipe.cdc_tolerance_seconds)
-      : '',
-  );
   const hasTables = (pipe.tables?.length ?? 0) > 0;
   const sourceSql = pipe.count_source_sql ?? '';
   const condition = pipe.count_condition ?? '';
@@ -73,24 +62,15 @@ export default function ReconciliationTab({ pipe }: Props) {
   useEffect(() => {
     setEnabled(pipe.reconciliation_enabled);
     setCron(pipe.reconciliation_cron ?? '');
-    setTolerance(
-      pipe.cdc_tolerance_seconds != null
-        ? String(pipe.cdc_tolerance_seconds)
-        : '',
-    );
   }, [pipe]);
-
-  const isCdc = pipe.pipeline_type === 'cdc';
 
   // Surface dirty state so the Save button only lights up when something
   // changed — avoids accidental no-op PATCHes that still bump pipeline.version.
   const dirty = useMemo(() => {
     if (enabled !== pipe.reconciliation_enabled) return true;
     if (cron !== (pipe.reconciliation_cron ?? '')) return true;
-    const tolNum = tolerance === '' ? null : Number(tolerance);
-    if (tolNum !== (pipe.cdc_tolerance_seconds ?? null)) return true;
     return false;
-  }, [enabled, cron, tolerance, pipe]);
+  }, [enabled, cron, pipe]);
 
   const onSave = async () => {
     // BE only demands legacy SQL when the pipeline has NO tables to fan out
@@ -104,12 +84,6 @@ export default function ReconciliationTab({ pipe }: Props) {
       toast.error(t('pipelines.detail.recon.errMissingSql'));
       return;
     }
-    const tolNum = tolerance.trim() === '' ? null : Number(tolerance);
-    // [M4-C2 audit round 3] Also check upper bound (86400s = 1 day).
-    if (tolNum != null && (Number.isNaN(tolNum) || tolNum < 0 || tolNum > 86400 || !Number.isInteger(tolNum))) {
-      toast.error(t('pipelines.detail.recon.errInvalidTolerance'));
-      return;
-    }
     try {
       await updateMu.mutateAsync({
         id: pipe.id,
@@ -118,7 +92,6 @@ export default function ReconciliationTab({ pipe }: Props) {
           count_source_sql: sourceSql.trim() || null,
           count_condition: condition.trim() || null,
           reconciliation_cron: cron.trim() || null,
-          cdc_tolerance_seconds: isCdc ? tolNum : null,
         },
       });
       toast.success(t('pipelines.detail.recon.savedToast'));
@@ -161,51 +134,17 @@ export default function ReconciliationTab({ pipe }: Props) {
           {/* [2026-06-16] BỎ ô Cron override — học theo Fivetran/Airbyte/DMS:
               cadence ở mức platform/connector, KHÔNG per-pipeline. Per-pipeline
               schedule tạo ops nightmare (N pipeline × N cron khác nhau = load
-              spike không dự đoán).
-                - Batch: event-driven 5p sau pipeline_run thành công (đủ tốt).
-                - CDC: 1 cadence GLOBAL `settings.CDC_RECON_CADENCE_MINUTES`
-                  (default 15p). Quản trị viên đổi qua .env + restart sensor.
-              Chỉ giữ ô Tolerance (per-CDC pipeline) vì write-rate khác nhau. */}
+              spike không dự đoán). Batch: event-driven 5p sau pipeline_run
+              thành công. */}
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-[12px] text-muted-foreground flex items-start gap-2">
             <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />
             <span>
-              {isCdc
-                ? t('pipelines.detail.recon.scheduleInfoCdc', {
-                    defaultValue:
-                      'Đối soát CDC chạy tự động ở mức nền tảng (mặc định mỗi 15 phút) cho mọi pipeline CDC. Liên hệ quản trị viên để đổi tần suất chung (CDC_RECON_CADENCE_MINUTES).',
-                  })
-                : t('pipelines.detail.recon.scheduleInfoBatch', {
-                    defaultValue:
-                      'Đối soát chạy tự động 5 phút sau mỗi lần pipeline ingest thành công (event-driven).',
-                  })}
+              {t('pipelines.detail.recon.scheduleInfoBatch', {
+                defaultValue:
+                  'Đối soát chạy tự động 5 phút sau mỗi lần pipeline ingest thành công (event-driven).',
+              })}
             </span>
           </div>
-
-          {/* Tolerance only meaningful for CDC pipelines (I4 — Batch is
-              strict-equality with no tolerance). Hide entirely for batch
-              to avoid confusing operators. */}
-          {isCdc && (
-            <div className="space-y-2 max-w-md">
-              <Label htmlFor="reconciliation-tolerance" className="text-sm">
-                {t('pipelines.detail.recon.toleranceLabel')}
-              </Label>
-              <Input
-                id="reconciliation-tolerance"
-                type="number"
-                min={0}
-                max={86400}
-                value={tolerance}
-                onChange={(e) => setTolerance(e.target.value)}
-                placeholder={String(CDC_DEFAULT_TOLERANCE)}
-                className="font-mono text-xs"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                {t('pipelines.detail.recon.toleranceHint', {
-                  default: CDC_DEFAULT_TOLERANCE,
-                })}
-              </p>
-            </div>
-          )}
 
           <div className="flex justify-end pt-2">
             <Button

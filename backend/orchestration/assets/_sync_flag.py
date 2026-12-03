@@ -647,9 +647,17 @@ LEFT JOIN connections c ON c.id = p.source_connection_id
 WHERE r.id = ANY($1::uuid[]) AND p.pipeline_type = 'batch'
 """
 
+# A source set that loads once a month (monthly or yearly periods, a monthly
+# snapshot) owes one flag a month, on the schedule's first evening; a daily
+# set, or a snapshot taken every run or day, is flagged like any table.
+_MONTHLY_SET = """(jsonb_typeof(t.source_set) = 'object' AND NOT (
+       COALESCE(t.source_set->>'table', '') LIKE '%{YYYYMMDD}%'
+       OR (t.source_set->>'kind' = 'snapshot'
+           AND COALESCE(t.source_set->>'snapshot_every', 'month') <> 'month')))"""
+
 _PIPELINE_TABLES_SQL = """
 SELECT t.id, t.pipeline_id, t.ordinal, t.source_schema, t.source_table, t.sink_table, t.sync_mode,
-       t.watermark_column, t.created_at, (jsonb_typeof(t.source_set) = 'object') AS is_source_set
+       t.watermark_column, t.created_at, """ + _MONTHLY_SET + """ AS is_source_set
 FROM pipeline_tables t
 WHERE t.pipeline_id = ANY($1::uuid[])
 ORDER BY t.ordinal
@@ -660,7 +668,7 @@ SELECT tr.id, tr.run_id, tr.pipeline_table_id, tr.source_schema, tr.source_table
        tr.status, tr.rows_read, tr.rows_written, tr.started_at, tr.finished_at, tr.error_message,
        tr.seatunnel_job_id, tr.created_at, t.sync_mode, t.watermark_column,
        t.watermark_initial, t.watermark_value_kind,
-       (jsonb_typeof(t.source_set) = 'object') AS is_source_set
+       """ + _MONTHLY_SET + """ AS is_source_set
 FROM pipeline_table_runs tr
 LEFT JOIN pipeline_tables t ON t.id = tr.pipeline_table_id
 WHERE tr.run_id = ANY($1::uuid[])
@@ -1012,7 +1020,7 @@ async def _scheduled(
                c.name AS source_system, t.source_schema, t.source_table, t.sink_table, t.sync_mode,
                p.created_at AS pipeline_created_at, t.created_at AS table_created_at,
                -- JSON null is an ordinary table, not a set.
-               (jsonb_typeof(t.source_set) = 'object') AS is_source_set
+               """ + _MONTHLY_SET + """ AS is_source_set
         FROM pipelines p JOIN pipeline_tables t ON t.pipeline_id = p.id
         LEFT JOIN connections c ON c.id = p.source_connection_id
         WHERE p.pipeline_type = 'batch' AND p.status = 'active'

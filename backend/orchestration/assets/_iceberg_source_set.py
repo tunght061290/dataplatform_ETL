@@ -79,11 +79,12 @@ def member_problems(
     """Rows per period value, and what is wrong with the staged members.
 
     ``got`` is ``{(period value or "*", member code or "*"): rows}`` as the
-    staged data holds them. Same rules as the SingleStore publish
-    (`_range_replace._check_members`).
+    staged data holds them.
     """
     got = dict(got)
     expected: dict[str, dict[str, int]] = ss.get("expected") or {}
+    # Plans made before 2026-12-03 listed the members allowed to be empty;
+    # since then such a member is counted and held to its count (`exact`).
     allowed_empty = set(ss.get("expected_empty") or [])
     exact = set(ss.get("exact") or [])
     problems: list[str] = []
@@ -213,7 +214,7 @@ async def check(
 
 
 async def record_state(intent: dict[str, Any], checked: dict[str, Any]) -> None:
-    """What the publish taught: each month's load count and finality."""
+    """What the publish taught: each period's load count and finality."""
     import asyncpg
 
     from app.services.source_set.periods import record_publish
@@ -227,6 +228,7 @@ async def record_state(intent: dict[str, Any], checked: dict[str, Any]) -> None:
         return
     today = date.fromisoformat(str(ss["today"])) if ss.get("today") else datetime.now(timezone.utc).date()
     run_id = str(intent["run_id"])
+    cycle = str(ss.get("cycle") or "month")
     conn = await asyncpg.connect(asyncpg_dsn())
     try:
         async with conn.transaction():
@@ -237,7 +239,7 @@ async def record_state(intent: dict[str, Any], checked: dict[str, Any]) -> None:
                 current = json.loads(current or "{}")
             if rng.get("scope_all"):
                 state = record_publish(current, {}, today=today, run_id=run_id,
-                                       snapshot_rows=int(checked.get("staged") or 0))
+                                       snapshot_rows=int(checked.get("staged") or 0), cycle=cycle)
             else:
                 periods = ss.get("periods") or {}
                 per_period = checked.get("periods") or {}
@@ -246,7 +248,7 @@ async def record_state(intent: dict[str, Any], checked: dict[str, Any]) -> None:
                     periods.get(value, value): {"changed": value not in unchanged, "rows": per_period.get(value, 0)}
                     for value in rng.get("scope_values") or []
                 }
-                state = record_publish(current, outcomes, today=today, run_id=run_id)
+                state = record_publish(current, outcomes, today=today, run_id=run_id, cycle=cycle)
             await conn.execute(
                 "UPDATE pipeline_tables SET source_set_state=$1::jsonb WHERE id=$2::uuid",
                 json.dumps(state), table_id,

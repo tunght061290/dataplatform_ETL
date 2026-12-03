@@ -6,7 +6,6 @@ Endpoints:
   PATCH  /settings/{section}             — upsert items in section (admin)
   POST   /settings/test/smtp             — test SMTP
   POST   /settings/test/telegram         — test Telegram
-  POST   /settings/test/llm              — test LLM
   POST   /settings/test/ldap             — test LDAP
   GET    /public/branding                — branding for login page (no auth)
 
@@ -39,7 +38,6 @@ from .schemas import (
     SectionOut,
     SectionUpdate,
     TestLdapRequest,
-    TestLlmRequest,
     TestResult,
     TestSmtpRequest,
     TestTelegramRequest,
@@ -52,7 +50,7 @@ from .branding_storage import (
     upload_logo,
 )
 from .service import SettingsService
-from .testers import test_ldap, test_llm, test_smtp, test_telegram
+from .testers import test_ldap, test_smtp, test_telegram
 
 logger = structlog.get_logger()
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -64,7 +62,7 @@ ldap_login_router = APIRouter(prefix="/auth/ldap", tags=["auth"])
 # (JWT TTL, rate limit, QUERY_AUTO_LIMIT, default locale) nên Save xong không
 # có tác dụng. Để wire DB-driven lại phải có cache layer cho middleware/query
 # service — defer v1.1.
-_SECTIONS = ["branding", "smtp", "telegram", "ldap", "llm"]
+_SECTIONS = ["branding", "smtp", "telegram", "ldap"]
 
 
 @router.get("", response_model=dict[str, SectionOut])
@@ -116,7 +114,7 @@ async def update_section(
 
 async def _restore_masked_test_secrets(
     section: str,
-    payload: TestSmtpRequest | TestTelegramRequest | TestLdapRequest | TestLlmRequest,
+    payload: TestSmtpRequest | TestTelegramRequest | TestLdapRequest,
     field_map: dict[str, str],
     db: AsyncSession,
 ):
@@ -220,18 +218,6 @@ async def test_telegram_route(
     return result
 
 
-@router.post("/test/llm", response_model=TestResult)
-async def test_llm_route(
-    payload: TestLlmRequest,
-    _: User = Depends(require_roles("admin")),
-    db: AsyncSession = Depends(get_db),
-):
-    # "***" = the key saved on the server: test with it (the UI could only
-    # test a freshly typed key, never the stored one).
-    payload = await _restore_masked_test_secrets("llm", payload, {"api_key": "api_key"}, db)
-    return await test_llm(payload)
-
-
 @router.post("/test/ldap", response_model=TestResult)
 async def test_ldap_route(
     payload: TestLdapRequest,
@@ -332,7 +318,7 @@ async def get_app_config():
             f"{dialect}:{cfg.STARROCKS_ICEBERG_CATALOG}:{namespace}"
         ),
         lakehouse_service="",
-        sink_kind="iceberg" if cfg.USE_ICEBERG_SINK else dialect,
+        sink_kind="iceberg",
         sink_label="StarRocks" if dialect == "starrocks" else "Lakehouse",
         cdc_max_tables_per_pipeline=cfg.CDC_MAX_TABLES_PER_PIPELINE,
         cdc_slot_size=cfg.CDC_SLOT_SIZE,

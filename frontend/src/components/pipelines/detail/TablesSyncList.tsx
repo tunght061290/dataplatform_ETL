@@ -16,16 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   useRunSubRuns,
   useTablesLastStatus,
@@ -33,10 +24,15 @@ import {
 } from '@/hooks/usePipelines';
 import { toastApiError } from '@/lib/apiError';
 import { formatCompact, formatNumber, formatRelative, formatAppDateTime } from '@/lib/formatters';
+import { hasRole } from '@/lib/roles';
 import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/stores/authStore';
 import RetryFailedButton from '@/components/pipelines/RetryFailedButton';
 import type { Pipeline, PipelineRun, PipelineTableRun, RunStatus } from '@/types/pipeline';
 import { addedAfterRun, runTableIds, subRunsByTableId } from './runTables';
+import RunTablesConfirmDialog, { MAX_TABLES_PER_RUN } from './RunTablesConfirmDialog';
+import TableSelectionBar from './TableSelectionBar';
+import { useTableSelection } from './useTableSelection';
 
 type FilterKey = 'all' | 'success' | 'failed' | 'canceled' | 'running' | 'pending';
 
@@ -136,12 +132,21 @@ export default function TablesSyncList({
 }: Props) {
   const { t } = useTranslation();
   const triggerTable = useTriggerPipelineTables();
-  const [pendingTableId, setPendingTableId] = useState<string | null>(null);
-  // Confirm trước khi chạy 1 bảng — trước đây click Play là chạy luôn, dễ
-  // trigger nhầm khi user chỉ muốn xem, hoặc reset checkpoint của bảng đang
+  const user = useAuthStore((s) => s.user);
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Confirm trước khi chạy — trước đây click Play là chạy luôn, dễ trigger
+  // nhầm khi user chỉ muốn xem, hoặc reset checkpoint của bảng đang
   // incremental. Dialog cảnh báo hành vi thật (incremental tiếp tục / full_load
-  // TRUNCATE) rồi mới enqueue.
-  const [confirmRow, setConfirmRow] = useState<Row | null>(null);
+  // TRUNCATE) rồi mới enqueue. 1 bảng (Play ở dòng) hoặc nhiều bảng (thanh
+  // chọn) dùng chung dialog; `fromSelection` để xoá lựa chọn khi chạy xong.
+  const [confirm, setConfirm] = useState<{ rows: Row[]; fromSelection: boolean } | null>(
+    null,
+  );
+  // [2026-12-02] Chọn nhiều bảng để chạy cùng một run — trước đây phải bấm
+  // Play từng bảng, mỗi lần một run riêng (và run sau bị chặn khi run trước
+  // còn chạy).
+  const allTableIds = useMemo(() => pipe.tables.map((tb) => tb.id), [pipe.tables]);
+  const selection = useTableSelection(allTableIds);
   // [Phase 3.8 D-053 2026-05-14] Pipelines vài chục/trăm bảng → cần search +
   // filter theo status để inspect nhanh (vd: tìm 5 fail trong 100 bảng).
   const [query, setQuery] = useState('');
@@ -470,6 +475,7 @@ export default function TablesSyncList({
       return true;
     });
   }, [rows, query, filter]);
+  const visibleIds = useMemo(() => visible.map((r) => r.tableId), [visible]);
 
   if (pipe.tables.length === 0) return null;
 
@@ -510,40 +516,62 @@ export default function TablesSyncList({
   const runOneDisabled =
     isRunInFlight || triggerTable.isPending || pipe.status !== 'active';
 
+  // Selecting only serves "run these": hidden where nothing can run — a
+  // single-table pipeline (its Play is enough), an inactive one, or a role
+  // the trigger endpoint refuses (same rule as RetryFailedButton).
+  // The trigger endpoints take admin/de only; other roles see the state of a
+  // row but no button that can only answer 403.
+  const canRun = hasRole(user, 'admin', 'de');
+  const canSelect = pipe.tables.length > 1 && pipe.status === 'active' && canRun;
+  const selectedRows = rows.filter((r) => selection.selected.has(r.tableId));
+  const selectionBlockedReason = isRunInFlight
+    ? t('pipelines.detail.tables.runSelectedBusy')
+    : selectedRows.length > MAX_TABLES_PER_RUN
+      ? t('pipelines.detail.tables.runSelectedTooMany', { max: MAX_TABLES_PER_RUN })
+      : null;
+
   const needsRecovery = (row: Row) =>
     recoveryRequiredSinks.some((s) => s.toUpperCase() === row.sinkTable.toUpperCase());
-  const runOneTable = async (row: Row) => {
-    if (needsRecovery(row)) {
-      toast.error(
-        t(
-          'pipelines.watermark.recoveryRequiredToast',
-          'Bảng đích đang rỗng nhưng checkpoint vẫn còn. Hãy khôi phục ở tab Nạp lại dữ liệu, không chạy incremental thường.',
-        ),
-      );
-      return;
-    }
-    setPendingTableId(row.tableId);
+  const runTables = async (targets: Row[], fromSelection: boolean) => {
+    if (targets.length === 0) return;
+    setPendingIds(new Set(targets.map((r) => r.tableId)));
+    // The API caps `reason` at 500 characters; a long selection (or one long
+    // schema.table → sink name) must not turn a valid run into a 422.
+    const reasonFull =
+      targets.length === 1
+        ? `manual selected table run: ${targets[0].name}`
+        : `manual selected table run (${targets.length} tables): ` +
+          targets.map((r) => r.sourceTable).join(', ');
+    const reason = reasonFull.length > 500 ? `${reasonFull.slice(0, 499)}…` : reasonFull;
     try {
       const result = await triggerTable.mutateAsync({
         id: pipe.id,
-        tableIds: [row.tableId],
-        reason: `manual selected table run: ${row.name}`,
+        tableIds: targets.map((r) => r.tableId),
+        reason,
       });
+      const runId = result.run_id.slice(0, 8);
       toast.success(
-        t('pipelines.detail.tables.runOneToast', {
-          table: row.sourceTable,
-          runId: result.run_id.slice(0, 8),
-        }),
+        targets.length === 1
+          ? t('pipelines.detail.tables.runOneToast', {
+              table: targets[0].sourceTable,
+              runId,
+            })
+          : t('pipelines.detail.tables.runManyToast', { count: targets.length, runId }),
       );
+      if (fromSelection) selection.clear();
     } catch (err: unknown) {
+      // Keep the selection: the operator fixes the cause and presses Run again.
       toastApiError(
         err,
-        t('pipelines.detail.tables.runOneFailed', 'Chạy lại bảng thất bại'),
+        targets.length === 1
+          ? t('pipelines.detail.tables.runOneFailed', 'Chạy lại bảng thất bại')
+          : t('pipelines.detail.tables.runManyFailed'),
       );
     } finally {
-      setPendingTableId(null);
+      setPendingIds(new Set());
     }
   };
+  const captionIndent = canSelect ? 'ml-11' : 'ml-5';
 
   return (
     <Card>
@@ -681,6 +709,18 @@ export default function TablesSyncList({
             </div>
           </div>
         )}
+        {canSelect && (
+          <TableSelectionBar
+            visibleIds={visibleIds}
+            selected={selection.selected}
+            total={pipe.tables.length}
+            onSelectVisible={(on) => selection.setMany(visibleIds, on)}
+            onClear={selection.clear}
+            onRun={() => setConfirm({ rows: selectedRows, fromSelection: true })}
+            blockedReason={selectionBlockedReason}
+            isStarting={triggerTable.isPending}
+          />
+        )}
         {visible.length === 0 ? (
           <div className="text-xs text-muted-foreground py-4 text-center">
             {t('pipelines.detail.tables.empty')}
@@ -688,6 +728,7 @@ export default function TablesSyncList({
         ) : (
           <ul className="divide-y divide-border max-h-72 overflow-y-auto">
             {visible.map((r) => {
+              const isSelected = canSelect && selection.selected.has(r.tableId);
               // [2026-06-25] Hiển thị per-table error inline khi bảng fail.
               // Trước đây user chỉ thấy icon đỏ, phải mở popup Logs mới biết
               // tại sao — bí. Error_message giờ đã được humanize ở BE (xem
@@ -702,11 +743,33 @@ export default function TablesSyncList({
                   key={r.key}
                   className={cn(
                     'py-1.5 text-sm',
+                    canSelect && 'px-1.5 transition-colors',
+                    isSelected && 'bg-primary/5',
                     (r.status === 'failed' || r.status === 'partial_success') &&
                       'text-destructive',
                   )}
                 >
                   <div className="flex items-center gap-2">
+                    {canSelect && (
+                      <Checkbox
+                        checked={isSelected}
+                        // The hit area reaches past the 16px box (Fitts) without
+                        // moving the row's layout.
+                        className="relative after:absolute after:-inset-2 after:content-['']"
+                        aria-label={t('pipelines.detail.tables.selectTable', {
+                          table: r.name,
+                        })}
+                        // Shift+click would otherwise also drag a text
+                        // selection across the rows in between.
+                        onMouseDown={(e) => {
+                          if (e.shiftKey) e.preventDefault();
+                        }}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          selection.toggle(r.tableId, visibleIds, e.shiftKey);
+                        }}
+                      />
+                    )}
                     <span
                       className="shrink-0"
                       title={
@@ -779,7 +842,7 @@ export default function TablesSyncList({
                         A run can only be cancelled, and only for the whole
                         pipeline (the Dừng button in the header), so a pause
                         glyph would promise an action that does not exist. */}
-                    {pendingTableId === r.tableId ? (
+                    {pendingIds.has(r.tableId) ? (
                       <span
                         className="flex h-7 w-7 shrink-0 items-center justify-center"
                         title={t('pipelines.detail.tables.runOneStartingTitle')}
@@ -793,6 +856,8 @@ export default function TablesSyncList({
                       >
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
                       </span>
+                    ) : !canRun ? (
+                      <span className="h-7 w-7 shrink-0" aria-hidden />
                     ) : runOneDisabled ? (
                       <span
                         className="flex h-7 w-7 shrink-0 items-center justify-center"
@@ -819,7 +884,7 @@ export default function TablesSyncList({
                             ? t('pipelines.detail.tables.runOneIncrementalTitle')
                             : t('pipelines.detail.tables.runOneFullLoadTitle')
                         }
-                        onClick={() => setConfirmRow(r)}
+                        onClick={() => setConfirm({ rows: [r], fromSelection: false })}
                       >
                         <Play className="h-3.5 w-3.5" />
                       </Button>
@@ -827,24 +892,27 @@ export default function TablesSyncList({
                   </div>
                   {showError && (
                     <p
-                      className="text-[11px] text-destructive/85 ml-5 mt-0.5 whitespace-pre-line line-clamp-3"
+                      className={cn(
+                        'text-[11px] text-destructive/85 mt-0.5 whitespace-pre-line line-clamp-3',
+                        captionIndent,
+                      )}
                       title={r.error ?? undefined}
                     >
                       {r.error}
                     </p>
                   )}
                   {r.status === 'pending' && isLatestRunInFlight && (
-                    <p className="text-[11px] text-muted-foreground ml-5 mt-0.5">
+                    <p className={cn('text-[11px] text-muted-foreground mt-0.5', captionIndent)}>
                       {t('pipelines.detail.tables.waitingTurnCaption')}
                     </p>
                   )}
                   {r.status === 'publishing' && (
-                    <p className="text-[11px] text-muted-foreground ml-5 mt-0.5">
+                    <p className={cn('text-[11px] text-muted-foreground mt-0.5', captionIndent)}>
                       {t('pipelines.detail.tables.publishingCaption')}
                     </p>
                   )}
                   {r.status === 'not_loaded' && (
-                    <p className="text-[11px] text-muted-foreground ml-5 mt-0.5">
+                    <p className={cn('text-[11px] text-muted-foreground mt-0.5', captionIndent)}>
                       {t('pipelines.detail.tables.notLoadedTitle', {
                         run: latestRun?.run_number ?? '',
                       })}
@@ -856,63 +924,16 @@ export default function TablesSyncList({
           </ul>
         )}
       </CardContent>
-      <AlertDialog
-        open={confirmRow !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmRow(null);
+      <RunTablesConfirmDialog
+        tables={confirm?.rows ?? null}
+        needsRecovery={needsRecovery}
+        onCancel={() => setConfirm(null)}
+        onConfirm={(runnable) => {
+          const fromSelection = confirm?.fromSelection ?? false;
+          setConfirm(null);
+          void runTables(runnable, fromSelection);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(
-                'pipelines.detail.tables.runOneConfirmTitle',
-                'Chạy lại 1 bảng?',
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2 text-sm">
-                <p>
-                  {t(
-                    'pipelines.detail.tables.runOneConfirmBody',
-                    'Bảng sẽ được xếp vào một run mới của pipeline này.',
-                  )}
-                </p>
-                <div className="rounded border bg-muted/40 p-2 font-mono text-xs">
-                  {confirmRow?.name}
-                </div>
-                {confirmRow?.syncMode === 'full_load' ? (
-                  <p className="text-warning">
-                    {t(
-                      'pipelines.detail.tables.runOneConfirmFullLoad',
-                      'Chế độ Full load — bảng đích sẽ bị nạp lại toàn bộ (TRUNCATE + reload). Có thể mất nhiều thời gian.',
-                    )}
-                  </p>
-                ) : (
-                  <p className="text-muted-foreground">
-                    {t(
-                      'pipelines.detail.tables.runOneConfirmIncremental',
-                      'Chế độ Incremental — chỉ đọc phần dữ liệu mới sau checkpoint hiện tại.',
-                    )}
-                  </p>
-                )}
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const row = confirmRow;
-                setConfirmRow(null);
-                if (row) void runOneTable(row);
-              }}
-            >
-              {t('pipelines.detail.tables.runOneConfirmAction', 'Chạy ngay')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </Card>
   );
 }

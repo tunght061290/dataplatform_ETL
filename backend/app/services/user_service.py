@@ -129,10 +129,6 @@ class UserService:
             user.is_active = payload.is_active
         if payload.note is not None:
             user.note = payload.note
-        if "org_id" in payload.model_fields_set:
-            user.org_id = payload.org_id
-        if payload.clearance_level is not None:
-            user.clearance_level = payload.clearance_level
 
         updated = await self.user_repo.update(user)
         if payload.is_active is False:

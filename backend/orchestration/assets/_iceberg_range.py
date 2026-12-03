@@ -138,7 +138,7 @@ def starrocks_literal(raw: str, field_type: Any) -> str:
 
 
 def _bounds(s) -> list[tuple[str, str]]:
-    """``[(operator, raw bound)]`` exactly as `_range_replace.range_predicate`."""
+    """``[(operator, raw bound)]`` of a range slice (inclusive/exclusive ends)."""
     lower_op = ">=" if s.lower_inclusive else ">"
     upper_op = "<=" if s.upper_inclusive else "<"
     if s.hi is None:

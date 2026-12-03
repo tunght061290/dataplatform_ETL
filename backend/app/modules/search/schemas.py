@@ -2,12 +2,6 @@
 from pydantic import BaseModel
 
 
-class ColumnMatchHit(BaseModel):
-    """Wave 1 W1 (2026-05-28) — column-level search snippet."""
-    column: str
-    snippet: str
-
-
 class AssetHit(BaseModel):
     fqn: str
     name: str
@@ -17,10 +11,6 @@ class AssetHit(BaseModel):
     #   {"name": ["foo<mark>bar</mark>baz"], "description": [...]}
     # FE renders these as `<mark>` markup; falls back to plain `name` if empty.
     highlight: dict[str, list[str]] | None = None
-    # Wave 1 W1 (2026-05-28): structured column-description matches —
-    # populated when SEARCH_INDEX_COLUMN_DESC=True AND the hit has
-    # `columns.description` highlight fragments. Empty otherwise.
-    column_matches: list[ColumnMatchHit] = []
 
 
 class PipelineHit(BaseModel):

@@ -30,7 +30,6 @@ const SubscriptionMatrixPage = lazy(
 );
 const AuditLogPage = lazy(() => import('@/pages/admin/AuditLogPage'));
 const QueryHistoryPage = lazy(() => import('@/pages/admin/QueryHistoryPage'));
-const BatchPlannerStatePage = lazy(() => import('@/pages/admin/BatchPlannerStatePage'));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const ForbiddenPage = lazy(() => import('@/pages/ForbiddenPage'));
 
@@ -177,7 +176,6 @@ export const router = createBrowserRouter([
               },
               { path: '/admin/notifications/matrix', element: <SubscriptionMatrixPage /> },
               // FINAL_BATCH 18+21+64 observability dashboard
-              { path: '/admin/batch-planner-state', element: <BatchPlannerStatePage /> },
               // Audit / Compliance hidden from sidebar Sprint H, URL still accessible
               { path: '/admin/audit/logs', element: <AuditLogPage /> },
               // Old standalone URL → its place in Settings → Kiểm toán.

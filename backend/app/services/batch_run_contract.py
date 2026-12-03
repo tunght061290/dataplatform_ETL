@@ -71,11 +71,7 @@ def resolve_retry_tables(pipe, tables, parent, table_runs, only=None):
     if snapshot:
         from app.core.config import settings
 
-        namespace_fields = ["source_connection_id", "sink_database"]
-        # SingleStore uses the physical database, including snapshots from
-        # before create/update agreed on the legacy `raw` schema alias.
-        if settings.DATALAKE_DIALECT.lower() != "singlestore":
-            namespace_fields.append("sink_schema")
+        namespace_fields = ["source_connection_id", "sink_database", "sink_schema"]
         for key in namespace_fields:
             if str(snapshot.get(key)) != str(getattr(pipe, key)):
                 raise ConflictException(

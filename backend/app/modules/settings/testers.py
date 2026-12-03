@@ -6,14 +6,13 @@ from __future__ import annotations
 
 import asyncio
 from email.message import EmailMessage
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 import structlog
 
 from .schemas import (
     TestLdapRequest,
-    TestLlmRequest,
     TestResult,
     TestSmtpRequest,
     TestTelegramRequest,
@@ -78,101 +77,6 @@ async def test_telegram(req: TestTelegramRequest) -> TestResult:
             )
     except Exception as e:  # noqa: BLE001
         return TestResult(ok=False, message=f"Telegram lỗi: {type(e).__name__}: {e}")
-
-
-_DEFAULT_BASE_URLS = {
-    "gemini": "https://generativelanguage.googleapis.com/v1beta",
-    "groq": "https://api.groq.com/openai/v1",
-    "ollama": "http://ollama:11434/v1",
-    "openai": "https://api.openai.com/v1",
-}
-
-
-async def _test_gemini(req: TestLlmRequest) -> TestResult:
-    model = req.model or "gemini-2.5-flash"
-    base = (req.base_url or _DEFAULT_BASE_URLS["gemini"]).rstrip("/")
-    url = f"{base}/models/{model}:generateContent"
-    payload = {"contents": [{"parts": [{"text": req.prompt}]}]}
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            r = await client.post(
-                url, headers={"x-goog-api-key": req.api_key}, json=payload
-            )
-            if r.status_code == 200:
-                data = r.json()
-                text = ""
-                try:
-                    text = data["candidates"][0]["content"]["parts"][0]["text"]
-                except (KeyError, IndexError):
-                    pass
-                return TestResult(
-                    ok=True, message="Gemini OK", detail={"sample": text[:200]}
-                )
-            return TestResult(
-                ok=False,
-                message=f"Gemini lỗi {r.status_code}",
-                detail=r.json() if r.content else None,
-            )
-    except Exception as e:  # noqa: BLE001
-        return TestResult(ok=False, message=f"Gemini lỗi: {type(e).__name__}: {e}")
-
-
-async def _test_openai_compat(
-    req: TestLlmRequest, label: str, default_model: str
-) -> TestResult:
-    """Shared tester cho Groq / Ollama / OpenAI (OpenAI Chat Completions spec)."""
-    model = req.model or default_model
-    base = (req.base_url or _DEFAULT_BASE_URLS[req.provider]).rstrip("/")
-    url = f"{base}/chat/completions"
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    # Ollama local thường không cần key; ai khác bắt buộc.
-    if req.api_key:
-        headers["Authorization"] = f"Bearer {req.api_key}"
-    elif req.provider != "ollama":
-        return TestResult(ok=False, message=f"{label} yêu cầu API key")
-
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": req.prompt}],
-        "max_tokens": 32,
-        "temperature": 0.1,
-    }
-    # Ollama trên CPU có thể mất 30-60s cho một prompt nhỏ.
-    timeout = 120 if req.provider == "ollama" else 20
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            r = await client.post(url, headers=headers, json=payload)
-            if r.status_code == 200:
-                data = r.json()
-                text = ""
-                try:
-                    text = data["choices"][0]["message"]["content"]
-                except (KeyError, IndexError):
-                    pass
-                return TestResult(
-                    ok=True, message=f"{label} OK", detail={"sample": text[:200]}
-                )
-            return TestResult(
-                ok=False,
-                message=f"{label} lỗi {r.status_code}",
-                detail=r.json() if r.content else None,
-            )
-    except Exception as e:  # noqa: BLE001
-        return TestResult(ok=False, message=f"{label} lỗi: {type(e).__name__}: {e}")
-
-
-async def test_llm(req: TestLlmRequest) -> TestResult:
-    if req.provider == "gemini":
-        return await _test_gemini(req)
-    if req.provider == "groq":
-        return await _test_openai_compat(req, "Groq", "llama-3.3-70b-versatile")
-    if req.provider == "ollama":
-        return await _test_openai_compat(req, "Ollama", "qwen2.5-coder:7b")
-    if req.provider == "openai":
-        return await _test_openai_compat(req, "OpenAI", "gpt-4o-mini")
-    return TestResult(
-        ok=False, message=f"Provider '{req.provider}' chưa được hỗ trợ tester."
-    )
 
 
 async def test_ldap(req: TestLdapRequest) -> TestResult:

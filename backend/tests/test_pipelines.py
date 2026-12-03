@@ -28,10 +28,6 @@ from app.models.user import User
 @pytest.fixture(autouse=True)
 def _patch_dbt_root(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DBT_PROJECT_DIR", str(tmp_path))
-    from app.services import singlestore_target_guard
-    async def empty_target_catalog(_names):
-        return []
-    monkeypatch.setattr(singlestore_target_guard, "existing_managed_tables", empty_target_catalog)
     monkeypatch.setattr(settings, "LAKEHOUSE_URL", "mysql://test:test@unreachable-test-target:3306/batch_test")
     monkeypatch.setattr(settings, "STARROCKS_URL", "mysql://test:test@unreachable-test-target:3306/batch_test")
     return tmp_path

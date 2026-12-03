@@ -1,25 +1,33 @@
-"""Find a snapshot folder on the SSH source and prove its files are complete.
+"""Find a snapshot folder on the source and prove its files are complete.
 
-Unchanged from the SS deployment: the folder is chosen by delivery window, the
-metadata file is parsed, and every expected CSV must keep the same size and
-modification time across `stable_seconds` before anything is loaded.
+The folder is chosen by delivery window, the metadata file is parsed (or, for
+a source that ships none, the data files' header rows), and every expected
+file must keep the same size and modification time across `stable_seconds`
+before anything is loaded.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import time as time_module
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable
 
-from app.services.hrm_remote import HrmRemote, RemoteFileState, assert_files_ready
-from app.services.hrm_snapshot_contract import (
-    METADATA_FILE,
-    HrmSourceConfig,
+from app.services.snapshot_remote import (
+    RemoteFileState,
+    SnapshotRemote,
+    assert_files_ready,
+    remote_join,
+)
+from app.services.snapshot_contract import (
+    DATA_SUFFIX,
+    FileContract,
+    SnapshotSourceConfig,
     PreparedSnapshot,
     SnapshotTargetConfig,
     raise_if_canceled,
 )
-from app.services.hrm_snapshot_metadata import parse_metadata
+from app.services.snapshot_metadata import header_metadata, parse_metadata
 
 
 DEFAULT_WINDOWS: tuple[str, ...] = ("1200", "2300")
@@ -58,6 +66,31 @@ def _select_snapshot(
     return candidates[-1] if candidates else None
 
 
+def read_metadata(
+    remote: SnapshotRemote, source_path: str, contract: FileContract, source_schema: str,
+) -> tuple[str, list[str]]:
+    """The metadata text of one snapshot folder and the files it consists of.
+
+    A source without a metadata file is described by its data files: one
+    table per file, its columns the header row (read as text).
+    """
+    if contract.metadata_file:
+        text = remote.read_text(
+            remote_join(source_path, contract.metadata_file), encoding=contract.encoding
+        )
+        return text, [contract.metadata_file]
+    headers: dict[str, list[str]] = {}
+    for name in remote.list_files(source_path, DATA_SUFFIX):
+        line = remote.read_first_line(remote_join(source_path, name), encoding=contract.encoding)
+        header = next(csv.reader([line], delimiter=contract.delimiter, quotechar='"'), [])
+        if not header:
+            raise RuntimeError(f"{name} không có dòng tiêu đề")
+        headers[name[: -len(DATA_SUFFIX)]] = header
+    if not headers:
+        raise RuntimeError(f"Thư mục {source_path} không có file dữ liệu {DATA_SUFFIX}")
+    return header_metadata(headers, source_schema, contract.delimiter), []
+
+
 def _manifest_hash(states: dict[str, RemoteFileState]) -> str:
     body = "\n".join(
         f"{name}|{state.size_bytes}|{state.modified_ticks}"
@@ -67,7 +100,7 @@ def _manifest_hash(states: dict[str, RemoteFileState]) -> str:
 
 
 def inspect_snapshot(
-    source: HrmSourceConfig,
+    source: SnapshotSourceConfig,
     target: SnapshotTargetConfig,
     *,
     snapshot_key: str | None = None,
@@ -90,12 +123,14 @@ def inspect_snapshot(
     last_problem: str | None = None
     while True:
         raise_if_canceled(cancel_check)
-        with HrmRemote(
+        with SnapshotRemote(
             host=source.host, port=source.port, username=source.username,
             password=source.password, timeout=source.timeout,
             expected_fingerprint=source.ssh_fingerprint,
         ) as remote:
-            folders = remote.list_snapshots(source.remote_base)
+            contract = source.contract
+            folder_names = remote.list_snapshot_folders(source.remote_base, contract.folder_format)
+            folders = list(folder_names)
             selected = _select_snapshot(folders, snapshot_key, window, target_date)
             if selected:
                 try:
@@ -107,11 +142,14 @@ def inspect_snapshot(
                     selected_window = _window(selected, expected_windows)
                     if window and selected_window != window:
                         raise RuntimeError("Window không khớp snapshot")
-                    base = source.remote_base.rstrip("\\/")
-                    source_path = f"{base}\\{selected}"
-                    metadata_path = f"{source_path}\\{METADATA_FILE}"
-                    metadata_text = remote.read_text(metadata_path)
-                    metadata = parse_metadata(metadata_text, target, source_schema)
+                    source_path = remote_join(source.remote_base, folder_names[selected])
+                    metadata_text, extra_files = read_metadata(
+                        remote, source_path, contract, source_schema
+                    )
+                    metadata = parse_metadata(
+                        metadata_text, target, source_schema,
+                        delimiter=contract.delimiter, null_marker=contract.null_marker,
+                    )
                     requested: list[str] = []
                     if source_tables:
                         by_fold = {name.casefold(): name for name in metadata}
@@ -122,7 +160,7 @@ def inspect_snapshot(
                             )
                         requested = [by_fold[name.casefold()] for name in source_tables]
                     active_tables = requested or list(metadata)
-                    names = sorted([f"{table}.csv" for table in active_tables] + [METADATA_FILE])
+                    names = sorted([f"{table}{DATA_SUFFIX}" for table in active_tables] + extra_files)
                     first = remote.file_states(source_path, names)
                     if stable_seconds:
                         remaining = float(stable_seconds)

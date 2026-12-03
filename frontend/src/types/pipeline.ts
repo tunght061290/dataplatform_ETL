@@ -113,13 +113,13 @@ export interface MappingRulesConfig {
 export interface SnapshotPipelineConfig {
   kind: 'snapshot_ssh' | 'hrm_snapshot';
   operating_mode: 'direct';
-  execution_owner: 'dataplatform_worker_97';
   loader: 'direct_ssh';
   target_database: string;
   raw_database?: string | null;
   raw_table_name_mode?: 'isolated' | 'legacy';
   source_code: string;
-  quality_connection_id?: string | null;
+  /** Giữ bảng lịch sử `<BẢNG>_HIST`, một lát mỗi kỳ (mặc định bật). */
+  keep_history?: boolean;
   /** Schema/owner của bảng trong file metadata: 'public', 'dbo', hoặc tên owner Oracle. */
   source_schema: string;
   /** Loại DB của nguồn — chỉ dùng để sinh câu lệnh lấy metadata cho phía nguồn. */
@@ -204,7 +204,6 @@ export interface SnapshotListResponse {
 export interface SnapshotSummaryResponse {
   pipeline_id: string;
   operating_mode: 'direct';
-  execution_owner: 'dataplatform_worker_97';
   loader: 'direct_ssh';
   target_database: string;
   raw_database?: string | null;
@@ -302,50 +301,47 @@ export interface PipelineTable {
   created_at: string;
 }
 
-/** [OpenSpec 011] One target fed by a set of source tables (province × month). */
+/** [OpenSpec 011] One target fed by a set of source tables of one shape:
+ * `{member}` in the schema or table name, and/or a period token in the table
+ * name ({YYYY}, {YYYYMM}, {MMYYYY}, {YYYYMMDD}). */
 export interface SourceSetConfig {
   version?: 1;
   kind: 'periodic' | 'snapshot';
-  schema_prefix?: string | null;
+  /** One schema, or a pattern with {member} (`shop_{member}`). */
+  schema?: string | null;
+  /** A fixed list of schemas, each one a member. */
   schemas?: string[];
   table: string;
   db_link?: string | null;
   member_column?: string | null;
   period_column?: string | null;
-  period_format?: 'MMYYYY' | 'YYYYMM' | null;
-  period_offset_months?: number;
+  period_format?: 'YYYY' | 'YYYYMM' | 'MMYYYY' | 'YYYYMMDD' | null;
+  period_offset?: number;
   first_period?: string | null;
   include?: string[];
   exclude?: string[];
-  expected_empty?: string[];
   null_columns?: string[];
   readers?: number;
   min_age_minutes?: number;
-  window?: string;
+  /** Automatic runs only inside HH:MM-HH:MM; null = any time. */
+  window?: string | null;
   count_check?: boolean | null;
   max_periods_per_run?: number;
-  trial_of?: string | null;
+  snapshot_every?: 'run' | 'day' | 'month';
 }
 
 export interface SourceSetPeriodState {
   status: 'provisional' | 'refreshed' | 'final';
   loads: number;
-  last_load_month: string;
+  last_loaded_on?: string;
   rows: number;
   last_loaded_at: string;
 }
 
 export interface SourceSetState {
   periods?: Record<string, SourceSetPeriodState>;
-  snapshot?: { last_load_month: string; rows: number; last_loaded_at: string };
+  snapshot?: { last_loaded_on?: string; rows: number; last_loaded_at: string };
   blocked?: { message: string; at: string };
-  watch?: {
-    at?: string;
-    external_write?: boolean;
-    possible_write?: boolean;
-    last_external_write_at?: string | null;
-    trial_compare?: { keys: number; equal: number; different: Record<string, [number, number]> };
-  };
 }
 
 export interface SourceSetPreviewMember {
@@ -360,6 +356,7 @@ export interface SourceSetPreviewMember {
 
 export interface SourceSetPreview {
   source: string;
+  source_type?: string;
   period: string | null;
   table: string;
   target_exists: boolean;

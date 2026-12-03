@@ -129,6 +129,13 @@ class SubscriptionOut(BaseModel):
         return v if v is not None else []
 
 
+class ChannelStatusOut(BaseModel):
+    """Delivery channels the platform has a server for (in-app always)."""
+
+    email: bool
+    telegram: bool
+
+
 class SubscriptionUpdate(BaseModel):
     telegram_chat_id: str | None = None
     paused: bool | None = None

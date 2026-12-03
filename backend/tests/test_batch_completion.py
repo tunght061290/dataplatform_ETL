@@ -108,16 +108,9 @@ def test_retry_never_falls_back_to_reused_ordinal():
         resolve_retry_tables(pipe, [a, table("C", 1)], parent, [failed])
 
 
-@pytest.mark.parametrize("dialect", ["singlestore", "starrocks"])
-def test_retry_schema_alias_respects_physical_namespace(monkeypatch, dialect):
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "DATALAKE_DIALECT", dialect)
+def test_retry_refuses_a_changed_sink_namespace():
     pipe, parent, a, b, failed = contract_fixture()
     parent.run_metadata["config_snapshot"]["sink_schema"] = "raw"
-    if dialect == "singlestore":
-        assert resolve_retry_tables(pipe, [a, b], parent, [failed]) == [b]
-        pipe.sink_database = "another_database"
     with pytest.raises(ConflictException):
         resolve_retry_tables(pipe, [a, b], parent, [failed])
 
@@ -533,7 +526,6 @@ async def test_operations_api_preview_policy_and_restore_with_audit(
     client, db_session, admin_user, monkeypatch, tmp_path, legacy_schema
 ):
     from app.core.config import settings
-    from app.services import singlestore_target_guard
     from app.api.v1.pipelines import _svc
     from app.modules.audit.models import AuditLog
 
@@ -545,10 +537,6 @@ async def test_operations_api_preview_policy_and_restore_with_audit(
         settings, "STARROCKS_URL", "mysql://test:test@unreachable:3306/batch_test"
     )
 
-    async def no_targets(_names):
-        return []
-
-    monkeypatch.setattr(singlestore_target_guard, "existing_managed_tables", no_targets)
     pipe = await seed(db_session, admin_user)
     connection = await db_session.get(Connection, pipe.source_connection_id)
     connection.sink_table_prefix = "TEST"
@@ -726,17 +714,9 @@ async def test_operations_migration_round_trip(db_session, admin_user):
 async def test_sink_claims_are_scoped_by_the_namespace_that_owns_the_table(
     db_session, admin_user, monkeypatch
 ):
-    """Which namespace owns a sink table depends on what the target really is.
-
-    A native SingleStore deployment has exactly one physical database, so a
-    row left holding a legacy `sink_schema` must still be found by its
-    database — otherwise two pipelines claim the same physical table.
-
-    On Iceberg the namespace IS the owner: `raw.T` and `batch_test.T` are two
-    different tables, and reporting a collision between them would block a
-    legitimate create. So the same repository call must answer differently,
-    and this covers both rather than pinning the SS answer on a Lake.
-    """
+    """On Iceberg the namespace IS the owner: `raw.T` and `batch_test.T` are
+    two different tables, and reporting a collision between them would block
+    a legitimate create."""
     from app.core.config import settings
     from app.repositories.pipeline_repository import PipelineRepository
 
@@ -747,17 +727,7 @@ async def test_sink_claims_are_scoped_by_the_namespace_that_owns_the_table(
     )
     repo = PipelineRepository(db_session)
 
-    # Iceberg/StarRocks: the namespace asked about is not the one that owns it.
-    assert settings.DATALAKE_DIALECT.lower() != "singlestore"
     assert await repo.find_sink_collisions("batch_test", ["test_claim"]) == []
-    assert await repo.find_sink_collisions("raw", ["test_claim"]) == [
-        ("TEST_CLAIM", pipe.id, pipe.name)
-    ]
-    assert await repo.find_sink_collisions("raw", ["TEST_CLAIM"], pipe.id) == []
-
-    # Native SingleStore: the one physical database owns it, legacy schema or not.
-    monkeypatch.setattr(settings, "DATALAKE_DIALECT", "singlestore")
-    monkeypatch.setattr(settings, "LAKEHOUSE_DATABASE", "batch_test")
     assert await repo.find_sink_collisions("raw", ["test_claim"]) == [
         ("TEST_CLAIM", pipe.id, pipe.name)
     ]

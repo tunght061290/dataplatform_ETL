@@ -36,7 +36,6 @@ _SECRET_KEYS = {
     "smtp.password",
     "telegram.bot_token",
     "ldap.bind_password",
-    "llm.api_key",
 }
 
 # Module-level cache → {cache key: (expires_at, version, dict)}

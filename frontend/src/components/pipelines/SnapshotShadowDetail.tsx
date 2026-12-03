@@ -102,7 +102,6 @@ const STAGE_LABEL: Record<string, string> = {
   published: 'Đã ghi Current / History',
   reconciling: 'Đối soát từng bảng',
   reconciled: 'Đối soát hoàn tất',
-  writing_quality_log: 'Ghi nhật ký quality Oracle',
   skipped_after_error: 'Bỏ qua do lỗi trước đó',
   orphaned: 'Worker đã dừng',
   notifying_telegram: 'Gửi thông báo Telegram',
@@ -239,10 +238,6 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
   const canRun = pipe.status === 'active' && connectionReady && telegramReady && !runActive;
   const reconciliationStatus = String(latestRun?.details.reconciliation_status ?? '—');
   const telegramStatus = String(latestRun?.details.telegram_status ?? '—');
-  const qualityLog = latestRun?.details.quality_log
-    && typeof latestRun.details.quality_log === 'object'
-    ? latestRun.details.quality_log as Record<string, unknown>
-    : null;
   const selectedBelongsToFailedRun = latestRun?.status === 'failed'
     && selectedSnapshot?.details.run_id === latestRun.id;
   const effectiveFileState = (file: SnapshotFileObservation) => (
@@ -291,7 +286,7 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
   const nextAction = (() => {
     if (pipe.status !== 'active') return 'Pipeline đang tạm dừng. Hãy bật lại tại danh sách pipeline.';
     if (!connectionReady) return 'Nguồn SSH chưa sẵn sàng. Hãy lưu mật khẩu và test lại connection.';
-    if (!telegramReady) return 'Chưa có nhóm Telegram Snapshot SSH đã gửi thử thành công.';
+    if (!telegramReady) return 'Chưa có nhóm Telegram thư mục snapshot đã gửi thử thành công.';
     if (runActive) return `Run #${latestRun?.run_number} đang xử lý. Màn hình tự cập nhật mỗi 10 giây.`;
     return null;
   })();
@@ -405,7 +400,7 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold">{pipe.name}</h1>
-              <Badge variant="outline" className="border-teal-400/60 text-teal-700">Snapshot SSH</Badge>
+              <Badge variant="outline" className="border-teal-400/60 text-teal-700">Thư mục snapshot</Badge>
               <Badge variant="outline">{pipe.status === 'active' ? 'Đang hoạt động' : 'Tạm dừng'}</Badge>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -448,9 +443,7 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
         ) : (
           <span className={telegramReady ? 'text-emerald-700' : 'text-destructive'}><Send className="mr-1 inline h-4 w-4" />Telegram {telegramReady ? 'sẵn sàng' : 'chưa sẵn sàng'}</span>
         )}
-        <span className={cfg.quality_connection_id ? 'text-emerald-700' : 'text-muted-foreground'}><Database className="mr-1 inline h-4 w-4" />Quality Oracle {cfg.quality_connection_id ? 'đã cấu hình' : 'không dùng'}</span>
         <span><Clock3 className="mr-1 inline h-4 w-4" />Lịch {scheduleLabel}</span>
-        <span className="text-muted-foreground">Platform thực thi trực tiếp trên worker .97</span>
       </div>
 
       {nextAction && (
@@ -503,7 +496,7 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
         <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-1 text-xs text-muted-foreground"><Activity className="h-3.5 w-3.5" />Tiến độ bảng</CardTitle></CardHeader><CardContent><div className="text-lg font-semibold tabular-nums">{latestRun ? `${number(latestRun.tables_succeeded)} / ${number(latestRun.total_tables)}` : '—'}</div><div className="mt-1 text-xs text-muted-foreground">{latestRun?.tables_failed ? `${number(latestRun.tables_failed)} bảng lỗi` : 'Đã đối soát / tổng số'}</div></CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-xs text-muted-foreground">Bản ghi nguồn / đích</CardTitle></CardHeader><CardContent><div className="text-lg font-semibold tabular-nums">{number(latestRun?.rows_read)} / {number(latestRun?.rows_written)}</div><div className="mt-1 text-xs text-muted-foreground">DQ: {number(latestRun?.rows_errored)}</div></CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-1 text-xs text-muted-foreground"><Gauge className="h-3.5 w-3.5" />Tốc độ trung bình</CardTitle></CardHeader><CardContent><div className="text-lg font-semibold tabular-nums">{latestRun ? `${number(latestRun.records_per_second)} bản ghi/s` : '—'}</div><div className="mt-1 text-xs text-muted-foreground">Trong {elapsed(latestRun?.elapsed_seconds)}</div></CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardTitle className="text-xs text-muted-foreground">Đối soát</CardTitle></CardHeader><CardContent><div className={cn('text-lg font-semibold', reconciliationStatus === 'MATCH' && 'text-emerald-600')}>{reconciliationStatus}</div><div className="mt-1 text-xs text-muted-foreground">{qualityLog ? `Oracle ${String(qualityLog.status)} · ${number(Number(qualityLog.rows ?? 0))} bảng` : cfg.quality_connection_id ? 'Oracle: chưa ghi nhận' : 'Không ghi Oracle'}</div></CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardTitle className="text-xs text-muted-foreground">Đối soát</CardTitle></CardHeader><CardContent><div className={cn('text-lg font-semibold', reconciliationStatus === 'MATCH' && 'text-emerald-600')}>{reconciliationStatus}</div><div className="mt-1 text-xs text-muted-foreground">{`Raw / Current${cfg.keep_history === false ? '' : ' / History'} so với nguồn`}</div></CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-1 text-xs text-muted-foreground"><Send className="h-3.5 w-3.5" />Telegram</CardTitle></CardHeader><CardContent className={cn('text-lg font-semibold', telegramStatus === 'sent' && 'text-emerald-600')}>{TELEGRAM_LABEL[telegramStatus] ?? telegramStatus}</CardContent></Card>
       </div>
 
@@ -617,14 +610,14 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
       <details className="rounded-md border bg-card">
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Cấu hình kỹ thuật</summary>
         <div className="grid gap-4 border-t p-4 text-sm md:grid-cols-3">
-          <div><div className="text-xs text-muted-foreground">Nguồn SSH</div><div className="font-mono">{connectionQ.data?.host ?? '—'}:{connectionQ.data?.port ?? 22}</div></div>
-          <div><div className="text-xs text-muted-foreground">Remote folder</div><div className="break-all font-mono text-xs">{String(connectionQ.data?.extra.remote_base_path ?? 'F:\\FTP\\HRM')}</div></div>
+          <div><div className="text-xs text-muted-foreground">Nguồn SFTP</div><div className="font-mono">{connectionQ.data?.host ?? '—'}:{connectionQ.data?.port ?? 22}</div></div>
+          <div><div className="text-xs text-muted-foreground">Remote folder</div><div className="break-all font-mono text-xs">{String(connectionQ.data?.extra.remote_base_path ?? '—')}</div></div>
           <div><div className="text-xs text-muted-foreground">Database Raw</div><div className="flex items-center gap-1 font-semibold"><Database className="h-3.5 w-3.5" />{cfg.raw_database ?? cfg.target_database}</div></div>
           <div><div className="text-xs text-muted-foreground">Database Current / History</div><div className="flex items-center gap-1 font-semibold"><Database className="h-3.5 w-3.5" />{cfg.target_database}</div></div>
-          <div><div className="text-xs text-muted-foreground">Thực thi</div><div>Worker .97 · {scheduleLabel}</div></div>
+          <div><div className="text-xs text-muted-foreground">Lịch</div><div>{scheduleLabel}</div></div>
           <div><div className="text-xs text-muted-foreground">Mã nguồn</div><div className="font-mono font-semibold">{cfg.source_code}</div></div>
           <div><div className="text-xs text-muted-foreground">Tên bảng Raw</div><div className="font-mono text-xs">{cfg.raw_table_name_mode === 'legacy' ? `${cfg.source_code}_PUBLIC_*` : `${cfg.source_code}_RAW_PUBLIC_*`}</div></div>
-          <div><div className="text-xs text-muted-foreground">Nhật ký quality</div><div>{cfg.quality_connection_id ? 'Oracle TBL_QUALITY_CHECK_LOG · chống ghi trùng' : 'Không cấu hình'}</div></div>
+          <div><div className="text-xs text-muted-foreground">Lịch sử</div><div>{cfg.keep_history === false ? 'Không giữ — chỉ bản mới nhất' : `Giữ mỗi kỳ (${cfg.source_code}_PUBLIC_*_HIST)`}</div></div>
           <div><div className="text-xs text-muted-foreground">Schema</div><div>Tự nhận bảng mới, chỉ tự thêm cột nối cuối an toàn</div></div>
         </div>
       </details>
@@ -648,7 +641,7 @@ export default function SnapshotShadowDetail({ pipe, onBack }: Props) {
         description={(
           <div className="space-y-2">
             <p>
-              Hệ thống sẽ quét thư mục nguồn <span className="font-mono text-xs">{String(connectionQ.data?.extra.remote_base_path ?? 'F:\\FTP\\HRM')}</span> và nạp toàn bộ CSV của snapshot mới nhất vào <span className="font-mono">{cfg.target_database}</span>.
+              Hệ thống sẽ quét thư mục nguồn <span className="font-mono text-xs">{String(connectionQ.data?.extra.remote_base_path ?? '—')}</span> và nạp toàn bộ CSV của snapshot mới nhất vào <span className="font-mono">{cfg.target_database}</span>.
             </p>
             <p>
               Nếu snapshot đó đã đối soát khớp trước đó, hệ thống sẽ bỏ qua ghi dữ liệu. Nếu là snapshot mới, các bảng Current sẽ được ghi lại và có bản mới trong History.

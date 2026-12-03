@@ -1220,26 +1220,6 @@ class MappingRule(BaseModel):
     kind: str = Field(..., max_length=50)
 
 
-class PreviewMappingRequest(BaseModel):
-    """`POST /pipelines/preview-mapping` body — không cần pipeline tồn tại."""
-
-    source_tables: list[str] = Field(..., min_length=1, max_length=50)
-    rules: list[MappingRule] = Field(default_factory=list, max_length=20)
-    sink_schema: Optional[str] = Field(None, max_length=255)
-
-
-class MappingPreviewRow(BaseModel):
-    source: str
-    sink: str
-
-
-class PreviewMappingResponse(BaseModel):
-    """Bounded preview (max 5 rows) — service tự cắt."""
-
-    previews: list[MappingPreviewRow] = Field(default_factory=list)
-    sink_schema: Optional[str] = None
-
-
 class PipelineSourceCountResponse(BaseModel):
     """Phase 3.4: COUNT(*) trên source table (best-effort, timeout 5s).
 

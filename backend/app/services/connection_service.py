@@ -7,6 +7,7 @@ Test connection thực sự mở kết nối tới DB ngoài (timeout 10s):
   trong Phase 2.1; sẽ thêm dần ở sub-phase sau.
 """
 import asyncio
+import csv
 import ipaddress
 import socket
 import time
@@ -31,7 +32,7 @@ from app.schemas.connection import (
     ConnectionTestResponse,
     ConnectionUpdate,
 )
-from app.services.hrm_remote import HrmRemote
+from app.services.snapshot_remote import SnapshotRemote, remote_join
 
 logger = structlog.get_logger()
 
@@ -287,9 +288,9 @@ class ConnectionService:
         if conn.db_type == "snapshot_folder":
             snapshot_extra = conn.extra if isinstance(conn.extra, dict) else {}
             if not snapshot_extra.get("remote_base_path"):
-                raise ConflictException("Snapshot SSH yêu cầu thư mục gốc")
+                raise ConflictException("Nguồn snapshot yêu cầu thư mục nguồn")
             if not snapshot_extra.get("ssh_fingerprint"):
-                raise ConflictException("Snapshot SSH yêu cầu SSH fingerprint")
+                raise ConflictException("Nguồn snapshot yêu cầu SSH fingerprint")
 
         updated = await self.conn_repo.update(conn)
         await self._attach_pipeline_count(updated)
@@ -621,16 +622,25 @@ class ConnectionService:
             # not apply; host-key pinning below is the trust boundary.
             start_s = time.monotonic()
             try:
-                remote_base = (extra or {}).get("remote_base_path", r"F:\FTP\HRM")
+                remote_base = (extra or {}).get("remote_base_path") or ""
                 fingerprint = (extra or {}).get("ssh_fingerprint", "")
+                if not remote_base:
+                    return ConnectionTestResponse(
+                        success=False, message="Chưa nhập thư mục nguồn.",
+                    )
                 if not fingerprint:
                     return ConnectionTestResponse(
                         success=False,
                         message="Chưa nhập SSH fingerprint của server nguồn.",
                     )
+                from app.services.snapshot_contract import file_contract
+                from app.services.snapshot_inspect import read_metadata
+                from app.services.snapshot_metadata import REQUIRED_METADATA
+
+                contract = file_contract(extra)
 
                 def probe() -> tuple[int, str]:
-                    with HrmRemote(
+                    with SnapshotRemote(
                         host=host,
                         port=port,
                         username=username,
@@ -638,29 +648,31 @@ class ConnectionService:
                         timeout=min(timeout, 15),
                         expected_fingerprint=fingerprint,
                     ) as remote:
-                        snapshots = remote.list_snapshots(remote_base)
-                        if not snapshots:
+                        folders = remote.list_snapshot_folders(remote_base, contract.folder_format)
+                        if not folders:
                             raise RuntimeError(
-                                f"Không tìm thấy folder snapshot trong {remote_base}"
+                                f"Không có thư mục nào trong {remote_base} đặt tên theo "
+                                f"định dạng {contract.folder_format}"
                             )
-                        base_path = remote_base.rstrip("\\/")
                         last_error: Exception | None = None
-                        for latest in reversed(snapshots[-5:]):
+                        for key in reversed(list(folders)[-5:]):
                             try:
-                                metadata_path = (
-                                    f"{base_path}\\{latest}\\"
-                                    "information_schema_columns.csv"
+                                text, _files = read_metadata(
+                                    remote, remote_join(remote_base, folders[key]), contract, "public",
                                 )
-                                metadata = remote.read_text(metadata_path)
-                                header = metadata.splitlines()[0] if metadata else ""
-                                required = {"table_name", "ordinal_position", "column_name"}
-                                if not required.issubset(set(header.lstrip("\ufeff").split("|"))):
-                                    raise RuntimeError("header metadata không đúng contract HRM")
-                                return len(snapshots), latest
-                            except RuntimeError as exc:
+                                header = next(csv.reader(
+                                    [text.splitlines()[0] if text else ""], delimiter=contract.delimiter,
+                                ), [])
+                                missing = REQUIRED_METADATA - {h.lstrip("\ufeff") for h in header}
+                                if missing:
+                                    raise RuntimeError(
+                                        "file metadata thiếu cột: " + ", ".join(sorted(missing))
+                                    )
+                                return len(folders), folders[key]
+                            except (RuntimeError, OSError) as exc:
                                 last_error = exc
                         raise RuntimeError(
-                            "Không đọc được metadata trong 5 snapshot gần nhất: "
+                            "Không đọc được metadata trong 5 thư mục gần nhất: "
                             f"{last_error or 'unknown error'}"
                         )
 
@@ -671,10 +683,10 @@ class ConnectionService:
                 return ConnectionTestResponse(
                     success=True,
                     message=(
-                        "SSH thành công; đã đọc thư mục snapshot và metadata của "
-                        f"snapshot mới nhất {latest} ({count} folder hợp lệ)."
+                        "SFTP thành công; đã đọc thư mục snapshot mới nhất "
+                        f"{latest} ({count} thư mục hợp lệ)."
                     ),
-                    server_version="OpenSSH / Windows PowerShell",
+                    server_version="OpenSSH / SFTP",
                     latency_ms=latency_ms,
                 )
             except asyncio.TimeoutError:

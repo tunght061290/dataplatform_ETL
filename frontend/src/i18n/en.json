@@ -578,7 +578,6 @@
       "apiKeys": "API Keys",
       "users": "Users",
       "roleAccess": "Roles & access",
-      "organizations": "Organizations",
       "permissions": "Permissions",
       "audit": "Audit Logs",
       "personas": "Personas (Data permissions)",
@@ -693,35 +692,6 @@
       "triggerFailed": "Failed to trigger job",
       "updateFailed": "Failed to update job"
     },
-    "ai": {
-      "title": "AI Configuration",
-      "description": "Configure an LLM provider to enable AI Decompose / Explain / Fix in SQL Workspace. The key is encrypted at rest.",
-      "provider": "Provider",
-      "groqHint": "⭐ Recommended: Groq for free Llama 3.3 70B — fastest and on par with Gemini Flash.",
-      "ollamaHint": "⚠ Ollama needs a GPU (RTX 3090+) to perform well. CPU inference is very slow.",
-      "model": "Model",
-      "baseUrl": "Base URL",
-      "baseUrlHintOllama": "Ollama server URL (e.g. http://192.168.1.10:11434/v1 when on another host).",
-      "apiKey": "API Key",
-      "keySet": "Key configured",
-      "keyPlaceholder": "sk-... / AIza... / gsk_...",
-      "keyPlaceholderReplace": "Type a new key to replace",
-      "keyHint": "Get a free API key at",
-      "test": "Test connection",
-      "testNeedsKey": "Enter an API key (or save one) to test.",
-      "testFailed": "Test failed",
-      "loadFailed": "Failed to load AI settings",
-      "saved": "AI settings saved",
-      "saveFailed": "Save failed",
-      "modelHint": {
-        "gemini": "gemini-2.5-flash (cheap + fast) or gemini-2.5-pro.",
-        "groq": "llama-3.3-70b-versatile (free) or llama-3.1-8b-instant.",
-        "ollama": "qwen2.5-coder:7b for SQL; llama3.3:70b if you have a strong GPU.",
-        "openai": "gpt-4o-mini (cheap) or gpt-4o (expensive, high quality)."
-      },
-      "hideKey": "Hide",
-      "showKey": "Show"
-    },
     "preferences": {
       "title": "Interface preferences",
       "businessMode": {
@@ -771,7 +741,6 @@
         "smtp": "SMTP",
         "telegram": "Telegram",
         "ldap": "LDAP / SSO",
-        "llm": "AI / LLM",
         "feature_flags": "Features",
         "security": "Security",
         "data": "Data",
@@ -895,7 +864,15 @@
       "confirmResumeAction": "Resume",
       "chatIdSaveFailed": "Failed to save Telegram chat ID",
       "sendCodeFailed": "Failed to send verification code",
-      "verifyFailed": "Telegram verification failed"
+      "verifyFailed": "Telegram verification failed",
+      "channelsTitle": "Where alerts arrive",
+      "channelInApp": "In app",
+      "channelAlwaysOn": "Always on",
+      "channelEmail": "Email",
+      "channelNoSmtp": "Not sent — no mail server (SMTP) is configured",
+      "channelNoBot": "Not sent — no Telegram bot is configured",
+      "channelNotVerified": "Chat ID not verified yet (below)",
+      "channelConfigure": "Configure"
     },
     "catalogSchedule": {
       "preset": {
@@ -1835,8 +1812,6 @@
       "neverLoggedIn": "Has never signed in",
       "org": "Unit",
       "orgNone": "— None —",
-      "clearance": "Clearance",
-      "clearanceLevel": "Level {{n}}",
       "abacHint": "Used by unit-scoped access and personas that require a minimum clearance.",
       "adminRolePending": "Changing admin rights needs a second person's approval — sent to the Approvals queue."
     },
@@ -2778,7 +2753,6 @@
       }
     },
     "retryFailed": {
-      "button": "🔄 Retry {{count}} failed tables",
       "confirmTitle": "Retry failed tables of run #{{runNumber}}?",
       "confirmBody": "Re-runs {{count}} failed tables only, over the same data range the original run was loading (a T-N slice table does not move to today's slice). Successful tables are NOT touched (Iceberg snapshots preserved).",
       "confirmMore": "+ {{extra}} more",
@@ -2786,7 +2760,9 @@
       "loadingSamples": "Loading failed table list...",
       "toastSuccess": "Created run #{{runNumber}} retrying {{count}} failed tables",
       "toastErrorPrefix": "Cannot retry",
-      "lineageTooltip": "This run retries {{count}} failed tables from a previous run"
+      "lineageTooltip": "This run retries {{count}} failed tables from a previous run",
+      "button_one": "Retry {{count}} failed table",
+      "button_other": "Retry {{count}} failed tables"
     },
     "stop": "Stop",
     "canceling": "Cancel request sent...",
@@ -2933,7 +2909,6 @@
         "sourceSqlHint": "SELECT only. Only the :ngay bind param is allowed (YYYY-MM-DD). Multi-statement / DML / DDL rejected.",
         "conditionLabel": "Sink WHERE condition",
         "conditionHint": "Applied to dest table (Iceberg). Only :ngay bind param. Example: date_partition = :ngay",
-        "scheduleInfoCdc": "CDC reconciliation has two levels:\n• Light, automatic — checks the connector, read position and lag; never reads the source DB.\n• Content — the 'Content reconciliation' button below: counts real rows on both sides while the queue is empty and compares the values of 200 sample rows per table. It reads the source DB, so run it off-peak.",
         "scheduleInfoBatch": "Reconciliation runs 5 min after each successful pipeline ingest (event-driven).",
         "modeLight": "Light",
         "modeFull": "Full",
@@ -2952,11 +2927,8 @@
           "custom": "Custom… (enter cron expression)"
         },
         "cronInvalid": "Invalid cron",
-        "toleranceLabel": "Row-difference threshold while streaming (CDC)",
-        "toleranceHint": "CDC only. When counted while data is still flowing, a difference of 1 to N rows is recorded as 'Inconclusive' — no alarm, but NOT a match either. More than N is 'Mismatch'. Only equal counts are 'Match'. To confirm the target is correct, use 'Content reconciliation'. Default {{default}}.",
         "savedToast": "Reconciliation config saved.",
         "errMissingSql": "Enabling reconciliation requires both source count SQL and sink WHERE condition.",
-        "errInvalidTolerance": "The threshold must be an integer ≥ 0.",
         "historyTitle": "30-day reconciliation history",
         "historyCount": "({{count}} rows over {{days}} days)",
         "historyEmpty": "No reconciliation history in the last 30 days.",
@@ -2987,10 +2959,6 @@
         "deletedToast": "Rule deleted.",
         "editTitle": "Edit reconciliation rule — {{table}}",
         "editHint": "Switch between Auto and Custom, or override CDC tolerance per table.",
-        "toleranceOverride": "Own lag threshold: {{seconds}} s",
-        "toleranceOverrideLabel": "CDC lag threshold override (seconds)",
-        "toleranceOverridePlaceholder": "Leave blank to use pipeline default",
-        "toleranceOverrideHint": "Applies to this rule only. Leave empty to use the pipeline's threshold.",
         "bulkEnableAll": "Enable all ({{count}} tables)",
         "bulkEnabledToast": "Enabled rules for {{count}} tables",
         "bulkPartialToast": "{{ok}} OK, {{fail}} failed",
@@ -3159,7 +3127,32 @@
         "refreshCandidateFailed": "The new version of {{count}} table(s) failed to load and was not swapped in. The current tables keep the previous successful load.",
         "refreshInProgress": "Loading a new version of {{count}} table(s) into a staging branch. The current tables remain usable (previous load) until the new version is verified and published.",
         "waitingTurnCaption": "Waiting its turn — tables are loaded one at a time.",
-        "liveRateHint": "CURRENT rate (measured over the last ~3 seconds). Differs from the \"Avg rate\" above (average over the run)."
+        "liveRateHint": "CURRENT rate (measured over the last ~3 seconds). Differs from the \"Avg rate\" above (average over the run).",
+        "selectionToolbar": "Select tables to run",
+        "selectAll": "Select all ({{count}})",
+        "deselectShown": "Deselect the tables shown",
+        "selectTable": "Select {{table}}",
+        "selectedCount": "{{count}}/{{total}} tables selected",
+        "selectedHidden": "· {{count}} hidden by the filter",
+        "clearSelection": "Clear",
+        "shiftHint": "Hold Shift to select a range of tables",
+        "runSelected_one": "Run {{count}} table",
+        "runSelected_other": "Run {{count}} tables",
+        "runSelectedBusy": "A run is in progress — run these once it finishes",
+        "runSelectedTooMany": "At most {{max}} tables per run — deselect some.",
+        "runManyConfirmTitle": "Run the {{count}} selected tables?",
+        "runManyConfirmBody_one": "{{count}} table will be queued into one new run of this pipeline.",
+        "runManyConfirmBody_other": "{{count}} tables will be queued into one new run of this pipeline.",
+        "groupFullLoad_one": "Full load · {{count}} table — the target's data is cleared and reloaded from the source. May take a while.",
+        "groupFullLoad_other": "Full load · {{count}} tables — the targets' data is cleared and reloaded from the source. May take a while.",
+        "groupIncremental_one": "Incremental · {{count}} table — only reads new data after the current checkpoint.",
+        "groupIncremental_other": "Incremental · {{count}} tables — only read new data after the current checkpoint.",
+        "groupSkipped_one": "Skipped · {{count}} table — the target is empty but its checkpoint survived, so a normal incremental run would miss the history. Recover it in the Reload data tab.",
+        "groupSkipped_other": "Skipped · {{count}} tables — the targets are empty but their checkpoints survived, so a normal incremental run would miss the history. Recover them in the Reload data tab.",
+        "runManyConfirmAction_one": "Run {{count}} table",
+        "runManyConfirmAction_other": "Run {{count}} tables",
+        "runManyToast": "Created run {{runId}} for {{count}} tables",
+        "runManyFailed": "Failed to run the selected tables"
       },
       "recentRuns": {
         "title": "Recent runs",
@@ -7254,26 +7247,14 @@
   },
   "batchOps": {
     "title": "Reload data",
-    "saved": "Changes saved",
     "error": "Unable to load or save data. Please try again.",
-    "backfillHelp": "Each part of a campaign deletes exactly that slice/range at the target and reloads it from the source; parts run one at a time and an error pauses the campaign for review. A campaign does not run inside its quiet window, yields to schedules and other runs on the same source, and queues behind older campaigns on the same source. Requires a run that has already finished.",
-    "campaignName": "Campaign name",
-    "unknownFormat": "Format not confirmed",
-    "from": "From value",
-    "to": "To value",
-    "partition": "Partition by",
-    "preview": "Preview plan",
     "openRun": "Open run",
-    "pause": "Pause campaign",
-    "resume": "Resume / retry failed partition",
-    "cancel": "End campaign",
-    "campaignRuns": "Campaign execution attempts",
-    "attempt": "Attempt {{n}}",
-    "reviewPlan": "Review plan: {{count}} partitions",
-    "planEffect": "Each part deletes exactly that slice/range at the target, then reloads it from the source. If a failure happens after the delete, that part may be incomplete until it is rerun successfully. The plan does not estimate rows or source read time.",
-    "activateFirst": "Activate the pipeline before starting a reload campaign.",
-    "start": "Start reviewed campaign",
-    "cancelEffect": "Stop future partitions and request cancellation of the current run. Completed partitions are retained. A partition interrupted after deletion may need to be reloaded.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "cancel": "Stop",
+    "activateFirst": "Activate the pipeline before reloading.",
+    "start": "Start",
+    "cancelEffect": "Parts not yet run are dropped; finished parts stay.",
     "runDetail": "Run details & logs",
     "timelineHelp": "Preparation checks schema, access and JDBC metadata. Existing tables are checked using valid cached metadata where possible. Loading starts when the engine accepts the job. Unrecorded milestones show —.",
     "backToCampaign": "View reload campaign",
@@ -7293,14 +7274,6 @@
       "completed": "Completed",
       "canceled": "Ended"
     },
-    "stage": {
-      "created": "Request received",
-      "prepared": "Preparation completed",
-      "started": "Run started",
-      "worker": "Worker started",
-      "submitted": "Load task submitted",
-      "finished": "Finished"
-    },
     "execution": {
       "config_snapshot": "Configuration used by this run",
       "startup_phase_ms": "Preparation stage durations (ms)",
@@ -7309,8 +7282,7 @@
       "batch_telegram": "Telegram delivery status",
       "failure": "Failure diagnosis"
     },
-    "backfillWhy": "Each scheduled run loads only its own slice of data (e.g. T-2, last month). A missed slice — the source flag never came, the run failed, the schedule did not fire — is never loaded by a later run; for a table that loads past its highest value, a skipped range is not either. Use this to find and reload them.",
-    "verifiedInline": "{{done}}/{{total}} tables loaded successfully",
+    "verifiedInline": "{{done}}/{{total}} tables loaded",
     "oldestInline": "oldest {{at}}",
     "workflow": {
       "queued": "Queued",
@@ -7319,69 +7291,67 @@
       "verifying": "Verifying results",
       "completed": "Finished"
     },
-    "started": "Reload campaign created; parts run when their turn comes.",
-    "campaigns": "Reload campaigns",
-    "currentPart": "Part {{n}}/{{total}}: {{table}} — {{range}}",
-    "waiting": "Waiting: {{reason}} (since {{since}})",
+    "started": "Reload created.",
     "split": {
-      "slice": "By the schedule's slices",
-      "range": "One range (one run)",
-      "day": "Each day",
-      "month": "Each month",
-      "value": "Each integer value"
+      "slice": "By schedule",
+      "range": "One run",
+      "day": "One per day",
+      "month": "One per month",
+      "value": "One per value",
+      "auto": "Each table's default"
     },
     "range": {
-      "title": "Reload a chosen range",
+      "title": "Reload a range",
       "help": "Pick tables and a value range (both ends included). “By the schedule's slices” splits the way the schedule loads: a monthly period stored as a date gives one part per month.",
       "recovery": "Target is empty but its checkpoint remains: {{tables}}. A normal run would skip the history — a recovery range is pre-filled below.",
-      "recoveryName": "Recover empty target"
+      "recoveryName": "Recover empty target",
+      "open": "Reload another range…",
+      "allTables": "All incremental tables ({{count}})",
+      "from": "From",
+      "to": "To",
+      "manual": "These tables do not store dates — type the watermark values:",
+      "split": "Split into",
+      "next": "Review plan",
+      "name": "Reload {{from}} → {{to}}",
+      "nameManual": "Reload a range",
+      "noTables": "This pipeline has no incremental tables."
     },
     "policy": {
-      "title": "When it may run",
-      "quiet": "Do not run between",
-      "quietFrom": "Quiet window start",
-      "quietTo": "Quiet window end",
-      "yield": "Yield to schedules on the same source due in the next",
+      "quiet": "Not between",
+      "quietFrom": "Start time",
+      "quietTo": "End time",
+      "yield": "Give way to schedules on the same source within",
       "minutes": "minutes",
-      "help": "Defaults come from the deployment settings (nightly loads own the sources 00:00–07:30). A campaign also always waits while another run uses the source or an older campaign on it is unfinished.",
-      "summaryQuiet": "Not between {{from}}–{{to}}",
-      "summaryAnyTime": "Any time",
-      "summaryYield": "yields {{minutes}} min to schedules"
+      "summaryQuiet": "outside {{from}}–{{to}}",
+      "summaryAnyTime": "any time",
+      "summaryYield": "yields {{minutes}} min"
     },
     "gaps": {
-      "title": "Missing slices",
-      "help": "Slices the schedule should have loaded from {{since}} to {{until}}, checked against the data at the target. Starts from the day the pipeline was created by default; older data may no longer be kept at the source.",
-      "helpLoading": "Checking the slices the schedule should have loaded against the target…",
-      "since": "From",
-      "until": "To",
+      "title": "Missing days / months",
       "check": "Check",
-      "loading": "Checking the target…",
-      "none": "No slice is missing in this period.",
-      "campaignName": "Reload missing slices up to {{date}}",
-      "plan": "Plan a reload of {{count}} selected slices",
+      "loading": "Comparing with the target…",
+      "none": "Complete — no day or month is missing.",
+      "campaignName": "Missing items up to {{date}}",
+      "plan": "Reload {{count}} selected",
       "selectAll": "Select all",
-      "selectNone": "Clear selection",
-      "tooMany": "A campaign holds at most {{max}} slices; deselect some or narrow the dates.",
+      "selectNone": "Clear",
+      "tooMany": "At most {{max}} items per reload.",
       "missingCount": "{{count}} missing",
-      "complete": "Complete",
-      "coverage": "{{present}}/{{expected}} {{grain}} slices · column {{column}}",
-      "grain": {
-        "day": "daily",
-        "month": "monthly"
+      "sourceEmpty": "0 rows",
+      "notChecked": "Could not check",
+      "change": "Change",
+      "completeCount": "{{count}} tables complete",
+      "unsupported": "{{count}} tables not checked by date",
+      "reasonShort": {
+        "cursor": "loads past the highest value",
+        "not_incremental": "full load every run",
+        "value_kind": "watermark format unknown",
+        "expression": "start value is not schedule-based"
       },
-      "reason": {
-        "cursor": "This table loads past its highest value rather than by slice, so missing slices cannot be told. Use “Reload a chosen range” below.",
-        "value_kind": "The watermark format (day/month) is not confirmed, so missing slices cannot be checked yet.",
-        "not_incremental": "This table is fully reloaded on every run.",
-        "expression": "The table's start expression could not be turned into slices."
-      },
-      "missingList": "Missing slices of {{name}}",
-      "sourceEmpty": "last load read 0 rows",
-      "failedRun": "run #{{n}} failed",
-      "pending": "Waiting for the schedule: {{values}}",
-      "scheduled": "The schedule will load: {{values}} (next {{at}})",
-      "unknown": "Not counted as missing — the schedule before {{from}} was not recorded, so its real fires cannot be told: {{values}}. Reload a specific range if needed.",
-      "notChecked": "{{count}} table(s) could not be checked — see the error on each table above."
+      "sourceEmptyTitle": "The last load read 0 rows — not pre-selected",
+      "upcoming": "Scheduled to load: {{values}}",
+      "unknownShort": "Not assessed: {{values}}",
+      "unknownTitle": "The schedule before this point was not recorded — reload by hand if needed."
     },
     "readTrial": {
       "title": "Read balancing",
@@ -7393,6 +7363,28 @@
       "verified": "Source physical layout re-checked before publishing.",
       "tables": "Tables: {{tables}}",
       "consistency": "Each reader is consistent within its own statement; readers start seconds apart, as with partition reads."
+    },
+    "recovery": {
+      "title": "{{count}} empty targets still have a checkpoint — a normal run would skip their history",
+      "action": "Recover",
+      "name": "Recover empty targets"
+    },
+    "active": {
+      "title": "Reloading",
+      "progress": "{{done}}/{{total}} parts",
+      "waiting": "Waiting: {{reason}}"
+    },
+    "history": {
+      "title": "Finished reloads ({{count}})",
+      "lastRun": "Last run"
+    },
+    "cancelTitle": "Stop this reload?",
+    "plan": {
+      "title": "Reload {{count}} parts?",
+      "loading": "Planning…",
+      "effect": "Each part deletes exactly that range in the target and reloads it from the source, one part at a time.",
+      "timing": "When it runs",
+      "change": "Change"
     }
   },
   "grouping": {

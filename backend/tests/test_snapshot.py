@@ -108,6 +108,11 @@ async def test_snapshot_connection_requires_encrypted_password(
     assert body["extra"] == {
         "kind": "snapshot_folder",
         "remote_base_path": r"F:\FTP\HRM",
+        "metadata_file": "information_schema_columns.csv",
+        "delimiter": "|",
+        "encoding": "utf-8-sig",
+        "null_marker": r"\N",
+        "folder_format": "%Y%m%d_%H%M%S",
         "ssh_fingerprint": "SHA256:s5YIMp9p4xMk21dbyr53S115SRHQZyBmEZ81uh9qvMw",
     }
     assert body["secret_configured"] is True
@@ -123,6 +128,11 @@ async def test_snapshot_connection_requires_ssh_fingerprint(
     payload["extra"] = {
         "kind": "snapshot_folder",
         "remote_base_path": r"F:\FTP\HRM",
+        "metadata_file": "information_schema_columns.csv",
+        "delimiter": "|",
+        "encoding": "utf-8-sig",
+        "null_marker": r"\N",
+        "folder_format": "%Y%m%d_%H%M%S",
     }
     response = await client.post(
         "/api/v1/connections",
@@ -150,7 +160,6 @@ async def test_direct_pipeline_uses_configured_target_and_has_no_seatunnel_artif
     assert body["dbt_model_name"] is None
     assert body["tables"] == []
     assert body["snapshot_config"]["loader"] == "direct_ssh"
-    assert body["snapshot_config"]["execution_owner"] == "dataplatform_worker_97"
     assert body["snapshot_config"]["target_database"] == settings.LAKEHOUSE_DATABASE
     assert body["snapshot_config"]["source_code"] == "HRM"
     assert body["snapshot_config"]["kind"] == "snapshot_ssh"
@@ -216,13 +225,8 @@ async def test_snapshot_ssh_uses_managed_database_and_keeps_source_code(
     )
     assert response.status_code == 201, response.text
     body = response.json()
-    # SingleStore forces its one managed database; the Iceberg lake keeps the
-    # namespace the pipeline chose.
-    expected = (
-        settings.LAKEHOUSE_DATABASE
-        if settings.DATALAKE_DIALECT.lower() == "singlestore"
-        else "erp_gold_zone"
-    )
+    # The lake keeps the namespace the pipeline chose.
+    expected = "erp_gold_zone"
     assert body["sink_database"] == expected
     assert body["sink_schema"] == expected
     assert body["snapshot_config"]["target_database"] == expected
@@ -242,60 +246,10 @@ async def test_snapshot_ssh_uses_managed_database_and_keeps_source_code(
         },
     )
     assert edited.status_code == 200, edited.text
-    expected_edit = (
-        settings.LAKEHOUSE_DATABASE
-        if settings.DATALAKE_DIALECT.lower() == "singlestore"
-        else "erp_archive"
-    )
+    expected_edit = "erp_archive"
     assert edited.json()["sink_database"] == expected_edit
     assert edited.json()["sink_schema"] == expected_edit
     assert edited.json()["snapshot_config"]["target_database"] == expected_edit
-
-
-@pytest.mark.asyncio
-async def test_snapshot_pipeline_logging_quality_can_be_renamed(
-    client: AsyncClient, admin_user: User, db_session: AsyncSession
-):
-    """`quality_connection_id` is a UUID; saving the config must not 500."""
-    from app.core.security import encrypt_password
-
-    token = await _admin_token(client)
-    headers = {"Authorization": f"Bearer {token}"}
-    body = await _create_direct(client, headers)
-    ct, iv = encrypt_password("quality-secret")
-    quality = Connection(
-        name="Quality log Oracle",
-        slug="quality_log_oracle",
-        db_type="oracle",
-        host="10.0.0.61",
-        port=1521,
-        database_name="DB61",
-        username="c##datadmin",
-        encrypted_password=ct,
-        password_iv=iv,
-        ssl_enabled=False,
-        conn_timeout=10,
-        max_pool_size=5,
-        roles=["source"],
-        created_by=admin_user.id,
-        last_test_status="untested",
-    )
-    db_session.add(quality)
-    await db_session.commit()
-
-    config = {**body["snapshot_config"], "quality_connection_id": str(quality.id)}
-    with_quality = await client.put(
-        f"/api/v1/pipelines/{body['id']}", headers=headers,
-        json={"snapshot_config": config},
-    )
-    assert with_quality.status_code == 200, with_quality.text
-    renamed = await client.put(
-        f"/api/v1/pipelines/{body['id']}", headers=headers,
-        json={"name": "HRM_DAILY_SNAPSHOT_SSH"},
-    )
-    assert renamed.status_code == 200, renamed.text
-    assert renamed.json()["name"] == "HRM_DAILY_SNAPSHOT_SSH"
-    assert renamed.json()["snapshot_config"]["quality_connection_id"] == str(quality.id)
 
 
 @pytest.mark.asyncio
@@ -399,7 +353,6 @@ async def test_snapshot_observation_upsert_and_summary(
     assert summary.status_code == 200, summary.text
     assert summary.json()["target_database"] == settings.LAKEHOUSE_DATABASE
     assert summary.json()["source_code"] == "HRM"
-    assert summary.json()["execution_owner"] == "dataplatform_worker_97"
     assert summary.json()["by_state"]["legacy_success"] == 1
 
 
@@ -473,7 +426,7 @@ async def test_direct_snapshot_run_is_queued(
         return True
 
     monkeypatch.setattr(
-        "app.services.hrm_notifications.hrm_telegram_ready", telegram_ready
+        "app.services.snapshot_notifications.snapshot_telegram_ready", telegram_ready
     )
     response = await client.post(
         f"/api/v1/pipelines/{pipeline['id']}/snapshots/run",
@@ -482,7 +435,7 @@ async def test_direct_snapshot_run_is_queued(
     )
     assert response.status_code == 202, response.text
     assert response.json()["queued"] is True
-    assert calls[0][0][0] == "run_hrm_snapshot"
+    assert calls[0][0][0] == "run_snapshot_sync"
     assert calls[0][0][1] == pipeline["id"]
     assert calls[0][0][2]
 
@@ -584,7 +537,7 @@ async def test_connection_edit_invalidates_previous_successful_test(
     edited = await client.put(
         f"/api/v1/connections/{connection_id}",
         headers=headers,
-        json={"username": "hrm_operator_changed"},
+        json={"username": "snapshot_operator_changed"},
     )
     assert edited.status_code == 200, edited.text
     assert edited.json()["secret_configured"] is True

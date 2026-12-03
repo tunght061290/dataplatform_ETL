@@ -13,7 +13,6 @@ from slowapi.errors import RateLimitExceeded
 from app.api.v1 import admin_access_history as admin_access_history_router
 from app.api.v1 import admin_tables as admin_tables_router
 from app.api.v1 import auth as auth_router
-from app.api.v1 import batch_planner_state as batch_planner_state_router
 from app.api.v1 import catalog as catalog_router
 from app.api.v1 import catalog_lookup as catalog_lookup_router
 from app.api.v1 import connections as connections_router
@@ -27,8 +26,6 @@ from app.api.v1 import users as users_router
 from app.modules.audit.api import router as audit_router
 from app.modules.monitoring.api import router as monitoring_router
 from app.modules.notifications.api import router as notifications_router
-from app.modules.organization.api import router as organizations_router
-from app.modules.organization.api import users_sub_router as organizations_users_router
 from app.modules.pipeline.readiness_api import router as readiness_router
 from app.modules.role_access.api import router as role_access_router
 from app.modules.search.api import router as search_router
@@ -251,8 +248,6 @@ app.include_router(query_router.router, prefix="/api/v1")
 app.include_router(monitoring_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
-app.include_router(organizations_router, prefix="/api/v1")
-app.include_router(organizations_users_router, prefix="/api/v1")
 app.include_router(role_access_router, prefix="/api/v1")
 app.include_router(settings_router, prefix="/api/v1")
 app.include_router(settings_public_router, prefix="/api/v1")
@@ -266,7 +261,6 @@ app.include_router(query_profile_router.router, prefix="/api/v1")
 app.include_router(query_history_admin_router.router, prefix="/api/v1")
 # Access history (admin)
 app.include_router(admin_access_history_router.router, prefix="/api/v1")
-app.include_router(batch_planner_state_router.router, prefix="/api/v1")
 # PAT — Personal Access Tokens
 app.include_router(pat_router.router, prefix="/api/v1")
 

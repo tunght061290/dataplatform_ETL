@@ -132,11 +132,6 @@ export interface StarRocksHealth {
   compute_nodes?: StarRocksNode[];
 }
 
-export interface OpenMetadataHealth {
-  status: 'up' | 'down';
-  version: string | null;
-}
-
 export interface DagsterDaemon {
   type: string;
   healthy: boolean;
@@ -331,7 +326,6 @@ export interface SystemHealth {
   redis_detail: RedisDetail | null;
   minio_buckets: MinioBucket[] | null;
   starrocks: StarRocksHealth | null;
-  openmetadata: OpenMetadataHealth | null;
   dagster: DagsterHealth | null;
   host: HostHealth | null;
   cdc: CdcHealth | null;

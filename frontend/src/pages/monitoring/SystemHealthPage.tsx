@@ -148,7 +148,6 @@ export default function SystemHealthPage() {
       {/* ── Compute / query engine ── */}
       <ServiceStatusCard
         starrocks={metrics?.starrocks}
-        openmetadata={metrics?.openmetadata}
         dagster={metrics?.dagster}
         loading={showSkeleton}
       />

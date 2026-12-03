@@ -1,45 +1,41 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
 import api from '@/lib/api';
 import { extractApiError } from '@/lib/apiError';
-import { formatAppDateTime } from '@/lib/formatters';
+import { formatRelative } from '@/lib/formatters';
+import { usePipelineWatermarkCurrent } from '@/hooks/usePipelines';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import type { Pipeline } from '@/types/pipeline';
-import BackfillCampaigns from '../backfill/BackfillCampaigns';
+import { ActiveCampaigns, CampaignHistory } from '../backfill/BackfillCampaigns';
 import BackfillGaps from '../backfill/BackfillGaps';
 import BackfillPlanDialog from '../backfill/BackfillPlanDialog';
-import BackfillRangeForm from '../backfill/BackfillRangeForm';
+import BackfillRangeDialog, { incrementalTables } from '../backfill/BackfillRangeDialog';
+import { isSliced } from '../backfill/format';
 import type { Draft, Operations } from '../backfill/types';
 
-// [2026-10-01] "Nạp lại dữ liệu": the one place to reload data of a batch
-// pipeline. It replaces both the per-table "Chạy lại theo watermark" card on
-// Tổng quan and the campaign-only "Nạp bù" tab, which did the same thing
-// through the same trigger. Across 8 pipelines / 34 incremental tables on the
-// Lake no campaign was ever started here: the 225 history reloads of
-// 27-29/09 ran from an external script, because campaigns had no quiet window
-// and no queue per source, and nothing told which slices were missing. The
-// tab also said incremental loads only take values above the last run's —
-// true of none of those tables, which each load their own T-N slice.
-//
-// Order follows the job: find what is missing, reload it (or a range picked
-// by hand), follow the campaigns.
+// "Nạp lại dữ liệu", top to bottom in the order an operator needs it:
+// is the data whole (status line) → anything to rescue now (recovery) →
+// what is reloading right now → which days/months are missing (and any
+// other range) → past reloads, folded away. Every reload goes through one
+// review dialog; nothing here asks for a campaign name.
 
 export default function OperationsTab({ pipeline }: { pipeline: Pipeline }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [rangeOpen, setRangeOpen] = useState<{ preselect: string[] } | null>(null);
   const query = useQuery<Operations>({
     queryKey: ['pipelines', pipeline.id, 'operations'],
     queryFn: async () => (await api.get(`/pipelines/${pipeline.id}/operations`)).data,
     refetchInterval: 10000,
   });
+  const cursorTables = useMemo(() => incrementalTables(pipeline), [pipeline]);
+  const current = usePipelineWatermarkCurrent(pipeline.id, cursorTables.length > 0);
+  const recovery = (current.data ?? []).filter((row) => row.recovery_required);
+
   if (query.isLoading)
-    return (
-      <p role="status" className="p-6">
-        {t('common.loading')}
-      </p>
-    );
+    return <p role="status" className="p-6">{t('common.loading')}</p>;
   if (query.isError || !query.data)
     return (
       <div role="alert" className="space-y-3 rounded-lg border p-6">
@@ -48,48 +44,87 @@ export default function OperationsTab({ pipeline }: { pipeline: Pipeline }) {
       </div>
     );
   const { health, campaigns, backfill_defaults: defaults } = query.data;
+
+  // A target dropped while its checkpoint survived: a normal run would carry
+  // on past the checkpoint and never reload the history. One click prepares
+  // the range the server suggests; a sliced table is picked by hand instead.
+  const startRecovery = () => {
+    const byName = new Map(cursorTables.map((tb) => [tb.sink_table, tb]));
+    const prepared = recovery.flatMap((row) => {
+      const table = byName.get(row.sink_table);
+      return table && !isSliced(table) && row.suggested_backfill_from
+        ? [{
+            table_id: table.id,
+            backfill_from: row.suggested_backfill_from,
+            backfill_to: row.suggested_backfill_to ?? row.suggested_backfill_from,
+            partition_by: 'range' as const,
+          }]
+        : [];
+    });
+    if (prepared.length === recovery.length && prepared.length > 0) {
+      setDraft({ name: t('batchOps.recovery.name'), tables: prepared });
+    } else {
+      setRangeOpen({
+        preselect: recovery.flatMap((row) => byName.get(row.sink_table)?.id ?? []),
+      });
+    }
+  };
+
+  const healthy = health.state === 'ready';
   return (
     <div className="space-y-4">
-      {/* Context, not a control: whether the target is serving good data is
-          what an operator weighs before reloading part of it. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/30 px-4 py-2.5 text-sm">
-        <span
-          className={
-            health.state === 'ready' ? 'font-medium text-success' : 'font-medium text-warning'
-          }
-        >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-muted/30 px-4 py-2.5 text-sm">
+        <span className={`flex items-center gap-1.5 font-medium ${healthy ? 'text-success' : 'text-warning'}`}>
+          {healthy ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
           {t(`batchOps.healthState.${health.state}`)}
         </span>
         <span className="text-muted-foreground">
-          {t('batchOps.verifiedInline', {
-            done: health.verified_tables,
-            total: health.total_tables,
-          })}
+          {t('batchOps.verifiedInline', { done: health.verified_tables, total: health.total_tables })}
         </span>
         {health.oldest_success_at && (
-          <span className="text-muted-foreground">
-            {t('batchOps.oldestInline', { at: formatAppDateTime(health.oldest_success_at) })}
+          <span className="flex items-center gap-1 text-muted-foreground">
+            <Clock className="h-3.5 w-3.5" />
+            {t('batchOps.oldestInline', { at: formatRelative(health.oldest_success_at) })}
           </span>
         )}
       </div>
 
-      <Card>
-        <CardContent className="space-y-4 pt-6">
-          <div className="max-w-3xl space-y-1 text-sm text-muted-foreground">
-            <p>{t('batchOps.backfillWhy')}</p>
-            <p className="text-xs">{t('batchOps.backfillHelp')}</p>
+      {recovery.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-destructive">{t('batchOps.recovery.title', { count: recovery.length })}</p>
+            <p className="truncate font-mono text-xs text-muted-foreground" title={recovery.map((r) => r.sink_table).join(', ')}>
+              {recovery.map((r) => r.sink_table).join(', ')}
+            </p>
           </div>
-          <BackfillGaps pipeline={pipeline} onPlan={setDraft} />
-          <BackfillRangeForm pipeline={pipeline} onPlan={setDraft} />
-          <BackfillCampaigns pipelineId={pipeline.id} campaigns={campaigns} />
-        </CardContent>
-      </Card>
-      <BackfillPlanDialog
+          <Button size="sm" variant="destructive" onClick={startRecovery}>
+            {t('batchOps.recovery.action')}
+          </Button>
+        </div>
+      )}
+
+      <ActiveCampaigns pipelineId={pipeline.id} campaigns={campaigns} />
+
+      <BackfillGaps
         pipeline={pipeline}
-        draft={draft}
-        defaults={defaults}
-        onClose={() => setDraft(null)}
+        onPlan={setDraft}
+        onRange={() => setRangeOpen({ preselect: [] })}
       />
+
+      <CampaignHistory pipelineId={pipeline.id} campaigns={campaigns} />
+
+      <BackfillRangeDialog
+        pipeline={pipeline}
+        open={rangeOpen !== null}
+        preselect={rangeOpen?.preselect}
+        onClose={() => setRangeOpen(null)}
+        onPlan={(d) => {
+          setRangeOpen(null);
+          setDraft(d);
+        }}
+      />
+      <BackfillPlanDialog pipeline={pipeline} draft={draft} defaults={defaults} onClose={() => setDraft(null)} />
     </div>
   );
 }

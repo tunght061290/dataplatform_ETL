@@ -129,7 +129,7 @@ const ANY = '__any__';
 
 /**
  * How a pipeline actually starts — Airflow calls this the timetable type,
- * Databricks the trigger type. Snapshot SSH runs off its own worker schedule
+ * Databricks the trigger type. thư mục snapshot runs off its own worker schedule
  * rather than `schedule_type`, so it reads as a kind of its own.
  */
 type TriggerKind = 'cron' | 'event' | 'manual' | 'snapshot';
@@ -138,7 +138,7 @@ const TRIGGER_FALLBACK: Record<TriggerKind, string> = {
   cron: 'Đặt lịch',
   event: 'Theo chuỗi',
   manual: 'Thủ công',
-  snapshot: 'Snapshot SSH',
+  snapshot: 'Thư mục snapshot',
 };
 
 const TRIGGER_RAIL: Record<TriggerKind, string> = {
@@ -515,7 +515,7 @@ export default function IngestionList() {
   const deleteMu = useDeletePipeline();
 
   const onTrigger = async (p: Pipeline) => {
-    // Snapshot SSH goes through the same confirmation as a batch run (it
+    // thư mục snapshot goes through the same confirmation as a batch run (it
     // started on a single click before).
     if (p.snapshot_config) {
       setConfirmRun(p);
@@ -536,9 +536,9 @@ export default function IngestionList() {
     if (p.snapshot_config) {
       try {
         const result = await runSnapshotMu.mutateAsync({ pipelineId: p.id });
-        toast.success('Đã xếp lịch đồng bộ Snapshot SSH', { description: result.message });
+        toast.success('Đã xếp lịch đồng bộ thư mục snapshot', { description: result.message });
       } catch (error: unknown) {
-        toastApiError(error, 'Không thể bắt đầu đồng bộ Snapshot SSH');
+        toastApiError(error, 'Không thể bắt đầu đồng bộ thư mục snapshot');
       }
       return;
     }
@@ -792,7 +792,7 @@ export default function IngestionList() {
                 <DropdownMenuItem onClick={() => onEditClick(p)}>
                   <Pencil className="mr-2 h-4 w-4" />
                   {p.snapshot_config
-                    ? 'Xem đồng bộ Snapshot SSH'
+                    ? 'Xem đồng bộ thư mục snapshot'
                     : t('common.edit')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -1034,7 +1034,7 @@ export default function IngestionList() {
               </Link>
             </Button>
           )}
-          {/* Snapshot SSH sources do not go through the table wizard; the
+          {/* thư mục snapshot sources do not go through the table wizard; the
               dedicated dialog was reachable only for editing an existing one,
               so a new snapshot connection had no way to get a pipeline. */}
           {hasSnapshotSource && (

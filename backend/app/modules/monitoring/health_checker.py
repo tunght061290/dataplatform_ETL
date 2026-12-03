@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.modules.monitoring.runtime_health import (
     MEMORY_WARN_RATIO,
     ComponentRuntime,
+    observing_long_enough,
     publish_heartbeat,
     read_heartbeats,
 )
@@ -33,6 +34,12 @@ FAIL_PREFIX = "health:fail:"
 ALERT_PREFIX = "health:alerted:"
 ALERT_COOLDOWN = 3600
 OOM_SEEN_PREFIX = "health:oomkill:"
+# arq computes a cron's next run from the previous *scheduled* run, so after a
+# clock step or a suspended host it replays every missed minute back to back.
+# Three of those replays in a few seconds met the 3-consecutive-failures rule
+# that is meant to span ~3 minutes. One check per window, the rest skipped.
+RUN_GUARD_KEY = "health:check:guard"
+RUN_GUARD_SEC = 30
 
 # This cron runs inside the arq worker, so the worker cannot judge its own
 # liveness — a dead worker runs no checks. The Dagster daemon's
@@ -199,17 +206,28 @@ async def health_check_cron(ctx: dict) -> None:
 
     r: aioredis.Redis | None = None
     try:
+        r = aioredis.from_url(str(settings.REDIS_URL), decode_responses=True)
+        try:
+            first = await r.set(RUN_GUARD_KEY, "1", nx=True, ex=RUN_GUARD_SEC)
+        except Exception:  # noqa: BLE001 — Redis down is itself checked below
+            first = True
+        if not first:
+            log.debug("health_checker.catch_up_skipped")
+            return
+
         t0 = time.perf_counter()
         metrics = await collect_health_metrics()
         collection_ms = int((time.perf_counter() - t0) * 1000)
 
         await write_snapshot(metrics, collection_ms, source="cron")
 
-        r = aioredis.from_url(str(settings.REDIS_URL), decode_responses=True)
         heartbeats = await read_heartbeats(r)
 
         current = evaluate_services(metrics)
-        current.update(evaluate_runtime(heartbeats))
+        # Process liveness only once this checker has itself been running
+        # long enough for every process to have published since it woke.
+        if await observing_long_enough(r, "health_check"):
+            current.update(evaluate_runtime(heartbeats))
 
         # An OOM kill is an event, not a state: report each one at once.
         for component, killed in await _detect_oom_kills(r, heartbeats):

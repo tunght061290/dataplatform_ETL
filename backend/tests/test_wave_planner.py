@@ -204,7 +204,7 @@ def _tables(n: int) -> list[PipelineTable]:
 def test_twelve_tables_on_a_five_session_source_render_as_waves() -> None:
     """This exact configuration used to be impossible to run at all."""
     hocons = generate_seatunnel_waves(
-        _pipe(), _conn(20, 5), _tables(12), use_iceberg=False,
+        _pipe(), _conn(20, 5), _tables(12),
     )
 
     assert len(hocons) > 1
@@ -218,7 +218,7 @@ def test_twelve_tables_on_a_five_session_source_render_as_waves() -> None:
 
 def test_all_twelve_tables_are_still_loaded_exactly_once() -> None:
     hocons = generate_seatunnel_waves(
-        _pipe(), _conn(20, 5), _tables(12), use_iceberg=False,
+        _pipe(), _conn(20, 5), _tables(12),
     )
 
     sinks = [
@@ -236,9 +236,9 @@ def test_a_pipeline_that_fits_renders_a_single_unchanged_job() -> None:
     )
 
     conn, pipe, tables = _conn(20, None), _pipe(), _tables(3)
-    waves = generate_seatunnel_waves(pipe, conn, tables, use_iceberg=False)
+    waves = generate_seatunnel_waves(pipe, conn, tables)
     single = generate_seatunnel_hocon_for_tables(
-        pipe, conn, tables, use_iceberg=False
+        pipe, conn, tables
     )
 
     assert len(waves) == 1
@@ -269,24 +269,10 @@ def _guarded_line_for(needle: str) -> str:
     return lines[index]
 
 
-def test_truncate_only_runs_on_the_first_wave() -> None:
-    """The wave test lost 21.5M rows when wave 2 truncated them away."""
-    assert "is_first_wave" in _guarded_line_for(
-        "if (truncate_targets or legacy_full_load)"
-    )
-
-
-def test_range_staging_is_created_only_on_the_first_wave() -> None:
-    """Recreating the staging table in wave 2 would drop what wave 1 staged."""
-    assert "is_first_wave" in _guarded_line_for("range_mapping = await _range_replace.prepare(")
-
-
 @pytest.mark.parametrize(
     "needle",
     [
         "await db.mark_running(cfg.pipeline_run_id)",
-        "added = await prepare_singlestore_targets(",
-        "capacity = await check_singlestore_pretruncate_health()",
     ],
 )
 def test_run_level_setup_only_happens_once(needle: str) -> None:
@@ -302,34 +288,6 @@ def _enclosing_if(needle: str) -> str:
         if lines[candidate].lstrip().startswith("if "):
             return lines[candidate]
     raise AssertionError(f"no enclosing `if` found for {needle!r}")
-
-
-def test_an_intermediate_wave_does_not_release_the_runs_targets() -> None:
-    """A wave handing off is not a crash, and must not be cleaned up as one.
-
-    The release in `finally` exists for a worker that dies mid-load. A
-    successful non-last wave reaches it too, on the way to letting the next
-    wave run, and used to stamp every target the run still owned as failed —
-    clearing ownership, so the final promote (which matches on ownership)
-    skipped them. Observed on TTS_CU_FULLLOAD_ALL: the run reported success
-    while four serving tables silently kept the previous day's load.
-    """
-    guard = _enclosing_if("Full-load worker exited before target reached READY")
-
-    assert "handing_off_to_next_wave" in guard
-
-
-def test_the_handoff_flag_is_set_where_the_wave_hands_off() -> None:
-    """The guard above is only worth anything if the flag is actually set."""
-    lines = _source_lines()
-    flag = next(
-        i for i, line in enumerate(lines)
-        if line.strip() == "handing_off_to_next_wave = True"
-    )
-    following = "\n".join(lines[flag:flag + 30])
-
-    assert "is_last_wave" in "\n".join(lines[max(0, flag - 6):flag])
-    assert "wave_table_metrics" in following
 
 
 def test_a_run_that_never_promotes_marks_those_tables_unfinished() -> None:
@@ -360,23 +318,6 @@ def test_a_run_that_never_promotes_marks_those_tables_unfinished() -> None:
             f"branch at line {start + 1} marks the run terminal without "
             "demoting candidates it never promoted"
         )
-
-
-def test_every_table_gets_a_job_id_so_run_totals_cover_all_waves() -> None:
-    """A wave test loaded 40,039,222 rows and the run reported 1,957.
-
-    `terminal_metrics_from_table_runs` only trusts the per-table sums when
-    every row carries a job id. Tables finished by an earlier wave are skipped
-    by the finalizer, so without a backfill they keep a NULL id and the run
-    total silently falls back to the last wave's own counters.
-    """
-    from pathlib import Path
-
-    import orchestration.assets._singlestore_run_metrics as mod
-
-    source = Path(mod.__file__).read_text()
-    assert "SET seatunnel_job_id=$1" in source
-    assert "WHERE run_id=$2::uuid AND seatunnel_job_id IS NULL" in source
 
 
 def test_deleting_a_chain_head_explains_itself() -> None:
@@ -453,7 +394,7 @@ def test_a_split_pipeline_reads_one_table_per_wave_in_declared_order() -> None:
     """Packing put three TTS tables in one wave; one refused reader or one
     refused publish took all three down, and all read as "running"."""
     hocons = generate_seatunnel_waves(
-        _pipe(), _conn(20, 5), _tables(12), use_iceberg=False,
+        _pipe(), _conn(20, 5), _tables(12),
     )
 
     assert len(hocons) == 12

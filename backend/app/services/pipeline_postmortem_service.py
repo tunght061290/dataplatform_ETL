@@ -48,9 +48,8 @@ instead of ~4s.
 
 Gating
 ------
-Caller checks `settings.BATCH_PARTIAL_SUCCESS_ENABLED` AND
-`settings.USE_ICEBERG_SINK` before invoking. When either is off, the
-legacy per-table marking path is used and `partial_success` never appears
+Caller checks `settings.BATCH_PARTIAL_SUCCESS_ENABLED` before invoking.
+When it is off, the legacy per-table marking path is used and `partial_success` never appears
 as a run status (backward compat).
 """
 from __future__ import annotations

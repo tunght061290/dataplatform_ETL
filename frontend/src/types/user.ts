@@ -9,10 +9,6 @@ export interface User {
   is_active: boolean;
   note: string | null;
   auth_source?: string;
-  /** ABAC: organisational unit (scope for personas). */
-  org_id?: string | null;
-  /** ABAC: clearance level 1–5 (personas may require a minimum). */
-  clearance_level?: number;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;

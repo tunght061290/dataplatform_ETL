@@ -98,8 +98,7 @@ def _render(table: PipelineTable, values: list[str], *, parallelism: int = 8) ->
     hocon = generate_seatunnel_hocon_for_tables(
         _pipe(parallelism),
         _oracle_conn(),
-        [table],
-        use_iceberg=False, columns_by_table=_cols(False),
+        [table], columns_by_table=_cols(False),
         partition_values_by_table={("QLSC", "V_CEM_BRCD_NET"): values},
     )
     return json.loads(hocon)
@@ -214,7 +213,6 @@ def test_iceberg_full_load_discrete_domain_fans_out_with_append_writers() -> Non
         _pipe(),
         _oracle_conn(),
         [table],
-        use_iceberg=True,
         columns_by_table=_cols(False),
         partition_values_by_table={
             ("QLSC", "V_CEM_BRCD_NET"): ["1", "2", "3"]
@@ -234,7 +232,7 @@ def test_iceberg_full_load_discrete_domain_fans_out_with_append_writers() -> Non
 def test_iceberg_single_discrete_reader_keeps_drop_data() -> None:
     table = _table(reader_parallelism=1)
     cfg = json.loads(generate_seatunnel_hocon_for_tables(
-        _pipe(), _oracle_conn(), [table], use_iceberg=True,
+        _pipe(), _oracle_conn(), [table],
         columns_by_table=_cols(False),
         partition_values_by_table={("QLSC", "V_CEM_BRCD_NET"): ["1"]},
     ))
@@ -258,7 +256,7 @@ def test_equality_union_keeps_rows_duplicates_nulls_and_reader_budget() -> None:
         {"name": "TYPE", "data_type": "INTEGER", "nullable": False},
     ]}
     cfg = json.loads(generate_seatunnel_hocon_for_tables(
-        _pipe(), conn, [table], use_iceberg=False, columns_by_table=cols,
+        _pipe(), conn, [table], columns_by_table=cols,
         partition_values_by_table={("QLSC", "V_CEM_BRCD_NET"): ["1", "01", "1.0", "2", "3", "4"]},
     ))
     assert len(cfg["source"]) == len(cfg["sink"]) == 3
@@ -280,7 +278,7 @@ def test_equality_union_keeps_incremental_filter_on_every_branch() -> None:
     conn.extra = {"batch_discrete_query_mode": "equality_union"}
     table = _table(sync_mode="incremental", watermark_column="ID", where_filter="TYPE = 1")
     cfg = json.loads(generate_seatunnel_hocon_for_tables(
-        _pipe(1), conn, [table], use_iceberg=False,
+        _pipe(1), conn, [table],
         partition_values_by_table={("QLSC", "V_CEM_BRCD_NET"): ["1", "2", "3"]},
     ))
     branches = cfg["source"][0]["query"].split(" UNION ALL ")
@@ -297,7 +295,7 @@ def test_combined_pipeline_isolates_heavy_view_without_extra_readers() -> None:
              for i in range(2)]
     heavy = _table(reader_parallelism=8, ordinal=2)
     waves = [json.loads(w) for w in generate_seatunnel_waves(
-        _pipe(1), conn, [*light, heavy], use_iceberg=False,
+        _pipe(1), conn, [*light, heavy],
         columns_by_table=_cols(True),
         partition_values_by_table={("QLSC", "V_CEM_BRCD_NET"): [str(v) for v in range(1, 68)]},
     )]
@@ -343,7 +341,6 @@ def test_fan_out_readers_count_against_the_source_session_budget() -> None:
             _pipe(8),
             _oracle_conn(max_pool_size=4),
             [_table()],
-            use_iceberg=False,
             partition_values_by_table={
                 ("QLSC", "V_CEM_BRCD_NET"): [str(v) for v in range(1, 72)]
             },
@@ -353,7 +350,6 @@ def test_fan_out_readers_count_against_the_source_session_budget() -> None:
 def test_table_without_a_domain_keeps_the_legacy_single_reader() -> None:
     cfg = generate_seatunnel_hocon_for_tables(
         _pipe(8), _oracle_conn(), [_table(partition_column=None)],
-        use_iceberg=False,
     )
     config = json.loads(cfg)
     assert len(config["source"]) == 1
@@ -432,8 +428,7 @@ def _cols(nullable: bool) -> dict:
 def _render_with_cols(values: list[str], cols: dict, parallelism: int) -> dict:
     return json.loads(
         generate_seatunnel_hocon_for_tables(
-            _pipe(parallelism), _oracle_conn(), [_table()],
-            use_iceberg=False, columns_by_table=cols,
+            _pipe(parallelism), _oracle_conn(), [_table()], columns_by_table=cols,
             partition_values_by_table={("QLSC", "V_CEM_BRCD_NET"): values},
         )
     )
@@ -485,13 +480,12 @@ def _range_cols(nullable: bool) -> dict:
 
 
 def _render_range(cols: dict, readers: int) -> dict:
-    table = _table(partition_column="ID", reader_parallelism=readers)
+    table = _table(partition_column="ID", reader_parallelism=readers, sync_mode="incremental")
     conn = _oracle_conn()
     conn.extra = {"batch_allow_bound_discovery": True}
     return json.loads(
         generate_seatunnel_hocon_for_tables(
-            _pipe(readers), conn, [table],
-            use_iceberg=False, columns_by_table=cols,
+            _pipe(readers), conn, [table], columns_by_table=cols,
         )
     )
 

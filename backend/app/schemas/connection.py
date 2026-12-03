@@ -129,17 +129,66 @@ class RestApiExtra(BaseModel):
 
 
 class SnapshotFolderExtra(BaseModel):
-    """Nguồn snapshot timestamp-folder qua Windows OpenSSH.
+    """Nguồn snapshot theo thư mục thời điểm, đọc qua SFTP (Linux hoặc Windows
+    OpenSSH).
 
-    Contract file (tên metadata, UTF-8, delimiter ``|`` và folder timestamp)
-    là quy ước của integration, không phải tuỳ chọn vận hành. Fingerprint là
-    bắt buộc để không gửi mật khẩu tới nhầm SSH server.
+    Các trường dưới mô tả cách nguồn ghi file; mặc định là quy ước của nguồn
+    đầu tiên (export information_schema.columns, ``|``, UTF-8, ``\\N``, thư mục
+    ``YYYYMMDD_HHMMSS``). Fingerprint là bắt buộc để không gửi mật khẩu tới
+    nhầm máy.
     """
 
     kind: Literal["snapshot_folder"] = "snapshot_folder"
-    remote_base_path: str = Field(
-        default=r"F:\FTP\HRM", min_length=1, max_length=1024
-    )
+    remote_base_path: str = Field(..., min_length=1, max_length=1024)
+    # Empty = no metadata file: tables are the .csv files, columns the header.
+    metadata_file: str = Field(default="information_schema_columns.csv", max_length=255)
+    delimiter: str = Field(default="|", min_length=1, max_length=2)
+    encoding: str = Field(default="utf-8-sig", min_length=2, max_length=32)
+    null_marker: str = Field(default=r"\N", max_length=16)
+    folder_format: str = Field(default="%Y%m%d_%H%M%S", min_length=4, max_length=64)
+
+    @field_validator("metadata_file")
+    @classmethod
+    def _metadata_name(cls, value: str) -> str:
+        value = value.strip()
+        if any(sep in value for sep in ("/", "\\")) or value in {".", ".."}:
+            raise ValueError("Tên file metadata không được chứa đường dẫn")
+        return value
+
+    @field_validator("delimiter")
+    @classmethod
+    def _delimiter(cls, value: str) -> str:
+        value = "\t" if value in ("\\t", "\t") else value
+        if len(value) != 1 or value in {'"', "\n", "\r"}:
+            raise ValueError("Ký tự phân cách phải là một ký tự (vd | , ; hoặc \\t)")
+        return value
+
+    @field_validator("encoding")
+    @classmethod
+    def _encoding(cls, value: str) -> str:
+        import codecs
+
+        try:
+            codecs.lookup(value.strip())
+        except LookupError as exc:
+            raise ValueError(f"Encoding không hỗ trợ: {value}") from exc
+        return value.strip()
+
+    @field_validator("folder_format")
+    @classmethod
+    def _folder_format(cls, value: str) -> str:
+        from datetime import datetime
+
+        missing = [part for part in ("%Y", "%m", "%d", "%H", "%M") if part not in value]
+        if missing:
+            raise ValueError(
+                "Định dạng tên thư mục phải có năm, tháng, ngày, giờ, phút "
+                f"(thiếu {' '.join(missing)}), vd %Y%m%d_%H%M%S"
+            )
+        sample = datetime(2026, 1, 2, 3, 4, 5)
+        if datetime.strptime(sample.strftime(value), value).replace(second=sample.second) != sample:
+            raise ValueError("Định dạng tên thư mục không đọc ngược được")
+        return value
     ssh_fingerprint: str = Field(
         ...,
         min_length=15,
@@ -177,13 +226,6 @@ class CrawlFilter(BaseModel):
     # maybe_auto_crawl() trả None ngay; trigger_refresh() thủ công vẫn chạy bình
     # thường (crawl tay off-peak). Phải set tường minh — default False.
     auto_crawl_disabled: bool = False
-    # Đồng bộ metadata (schema/table/column) từ connection này vào OpenMetadata
-    # sau mỗi lần crawl thành công → asset xuất hiện trong Catalog với chip
-    # "Nguồn hệ thống". Cần cả FEATURE_SOURCE_OM_SYNC=true toàn cục. Đặt tường
-    # minh trên từng connection để không vô ý push metadata của source nặng
-    # (BSS/CCBS 10k+ bảng) vào OM. Read-only mirror: mô tả/owner sửa ở OM
-    # sẽ được giữ, crawl kế không đè.
-    sync_to_om: bool = False
     # [2026-10-13] Oracle: crawl VIEW objects too (labelled VIEW in the
     # picker, batch only — CDC cannot capture a view). Opt-in per connection:
     # a source can hold thousands of views (BSS 9,083; db60 14,466 INVALID).

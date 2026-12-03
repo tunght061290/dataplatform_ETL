@@ -4,7 +4,6 @@ Tách khỏi `seatunnel.py` để giữ file <300 dòng (CLAUDE.md rule). Module
 KHÔNG có dagster dependency — chỉ là raw asyncpg utilities cho asset.
 """
 import asyncio
-import contextlib
 import json
 import logging
 import time
@@ -27,13 +26,6 @@ def asyncpg_dsn() -> str:
     return settings.DATABASE_URL.replace(
         "postgresql+asyncpg://", "postgresql://", 1
     )
-
-
-# [SS fork 2026-08-07] Removed `datalake_dsn()` helper — trước dùng
-# settings.DATALAKE_USER/PASSWORD (root/root_password, legacy PG datalake của
-# stack SR). Sink SS truy cập qua aiomysql + LAKEHOUSE_URL creds; hàm helper
-# đã xoá vì mọi call site đã migrate (truncate_full_load_targets,
-# _query_max_watermark_singlestore).
 
 
 async def mark_running(run_id: str) -> None:
@@ -1013,107 +1005,6 @@ def _safe_ident(name: str) -> str:
     return name
 
 
-async def begin_full_load_maintenance(run_id: str, targets: list[str]) -> list[str]:
-    """Atomically claim physical targets before the destructive boundary.
-
-    Rows are locked in deterministic order so overlapping pipelines cannot
-    both pass preflight and TRUNCATE the same SingleStore table.  All targets
-    are claimed or none are.
-    """
-    safe_targets = sorted({_safe_ident(name) for name in targets})
-    if not safe_targets or settings.USE_ICEBERG_SINK:
-        return []
-    conn = await asyncpg.connect(asyncpg_dsn())
-    try:
-        async with conn.transaction():
-            await conn.executemany(
-                """
-                INSERT INTO batch_table_refresh_states(target_table, state)
-                VALUES($1, 'ready')
-                ON CONFLICT (target_table) DO NOTHING
-                """,
-                [(name,) for name in safe_targets],
-            )
-            rows = await conn.fetch(
-                """
-                SELECT target_table, active_run_id
-                FROM batch_table_refresh_states
-                WHERE target_table = ANY($1::text[])
-                ORDER BY target_table
-                FOR UPDATE
-                """,
-                safe_targets,
-            )
-            busy = [
-                row["target_table"]
-                for row in rows
-                if row["active_run_id"] is not None
-                and str(row["active_run_id"]) != run_id
-            ]
-            if busy:
-                raise RuntimeError(
-                    "Bảng đích đang được full-load bởi run khác: "
-                    + ", ".join(busy)
-                )
-            await conn.execute(
-                """
-                UPDATE batch_table_refresh_states
-                SET state='maintenance', active_run_id=$1::uuid,
-                    state_changed_at=NOW(), maintenance_started_at=NOW(),
-                    truncate_started_at=NULL, truncated_at=NULL,
-                    error_message=NULL
-                WHERE target_table = ANY($2::text[])
-                """,
-                run_id,
-                safe_targets,
-            )
-        return safe_targets
-    finally:
-        await conn.close()
-
-
-async def mark_full_load_refresh_state(
-    run_id: str,
-    state: str,
-    *,
-    targets: Optional[list[str]] = None,
-    error_message: Optional[str] = None,
-) -> int:
-    """Move targets owned by ``run_id`` through the refresh state machine."""
-    if state not in {"maintenance", "loading", "verifying", "failed"}:
-        raise ValueError(f"Invalid batch refresh state: {state}")
-    safe_targets = (
-        sorted({_safe_ident(name) for name in targets}) if targets is not None else None
-    )
-    if safe_targets == [] or settings.USE_ICEBERG_SINK:
-        return 0
-    clauses = ["active_run_id=$1::uuid"]
-    args: list[Any] = [run_id, state, error_message]
-    if safe_targets is not None:
-        clauses.append("target_table = ANY($4::text[])")
-        args.append(safe_targets)
-    conn = await asyncpg.connect(asyncpg_dsn())
-    try:
-        result = await conn.execute(
-            f"""
-            UPDATE batch_table_refresh_states
-            SET state=$2::varchar, state_changed_at=NOW(), error_message=$3::text,
-                truncate_started_at=CASE
-                    WHEN $2::varchar='maintenance' THEN NOW()
-                    ELSE truncate_started_at END,
-                truncated_at=CASE
-                    WHEN $2::varchar='loading' THEN NOW() ELSE truncated_at END,
-                active_run_id=CASE WHEN $2::varchar='failed'
-                    THEN NULL ELSE active_run_id END
-            WHERE {' AND '.join(clauses)}
-            """,
-            *args,
-        )
-        return int(result.rsplit(" ", 1)[-1])
-    finally:
-        await conn.close()
-
-
 async def ensure_sink_namespace(pipeline_id: str) -> None:
     """Đảm bảo Iceberg namespace (`sink_database`) tồn tại TRƯỚC khi SeaTunnel
     sink createTable.
@@ -1125,8 +1016,6 @@ async def ensure_sink_namespace(pipeline_id: str) -> None:
     bootstrap `init-starrocks.sh` nên fragile. Self-heal cho parity với CDC.
     Idempotent — `ensure_namespace` swallow AlreadyExists. (audit 2026-05-31)
     """
-    if not settings.USE_ICEBERG_SINK:
-        return
     conn = await asyncpg.connect(asyncpg_dsn())
     try:
         ns = await conn.fetchval(
@@ -1141,419 +1030,6 @@ async def ensure_sink_namespace(pipeline_id: str) -> None:
     from app.integrations.iceberg_client import ensure_namespace
 
     await asyncio.to_thread(ensure_namespace, ns)
-
-
-async def truncate_full_load_targets(
-    pipeline_id: str,
-    *,
-    targets: Optional[list[str]] = None,
-) -> list[str]:
-    """[Fix duplicate-key 2026-05-14] TRUNCATE sink tables trước khi SeaTunnel
-    submit cho `sync_mode='full_load'`.
-
-    Nguyên nhân gốc: SeaTunnel JDBC sink với `generate_sink_sql=true` chỉ
-    generate INSERT, không có TRUNCATE step → run thứ 2 collision PK.
-
-    Hành vi:
-    - `targets` được truyền từ API → chỉ TRUNCATE đúng bảng full-load thuộc
-      subset của run. `[]` nghĩa là incremental/backfill, tuyệt đối không
-      fallback về mode cấp pipeline.
-    - `targets=None` → compatibility cho run config cũ: resolve per-table mode
-      từ metadata, không lấy pipeline mode rồi truncate toàn bộ như trước.
-    - Pipeline không có pipeline_tables (lazy/pattern chưa expand) → skip.
-    - USE_ICEBERG_SINK=true → skip (Iceberg sink dùng SeaTunnel `data_save_mode`
-      để overwrite; không có PG sink table để TRUNCATE — stress-test 2026-05-20).
-
-    Returns: list tên bảng vật lý đã truncate (cho logging).
-    """
-    # [stress-test 2026-05-20 / fullload-iceberg fix 2026-05-26] Iceberg sink
-    # bypass TRUNCATE: sink data nằm trong MinIO/Iceberg, không có PG sink.
-    # SeaTunnel Iceberg connector handle overwrite qua `data_save_mode=DROP_DATA`
-    # trong HOCON (template `seatunnel_iceberg_sink.hocon.j2` render
-    # conditional theo `sync_mode` — full_load=DROP_DATA, incremental=APPEND_DATA).
-    # Trước 2026-05-26 template hardcode APPEND_DATA → bypass này gây cộng dồn
-    # rows mỗi run (bug 28x explosion).
-    if settings.USE_ICEBERG_SINK:
-        return []
-
-    if targets is not None:
-        # [] is a meaningful contract: this run contains no full-load table.
-        if not targets:
-            return []
-        sink_tables = [_safe_ident(name) for name in targets]
-    else:
-        meta = await asyncpg.connect(asyncpg_dsn())
-        try:
-            pipe = await meta.fetchrow(
-                """
-                SELECT sync_mode, sink_table
-                FROM pipelines WHERE id=$1::uuid
-                """,
-                pipeline_id,
-            )
-            if not pipe:
-                return []
-            rows = await meta.fetch(
-                """
-                SELECT sink_table, sync_mode, sink_version
-                FROM pipeline_tables
-                WHERE pipeline_id=$1::uuid
-                ORDER BY ordinal
-                """,
-                pipeline_id,
-            )
-            if rows:
-                sink_tables = []
-                for row in rows:
-                    effective_mode = row["sync_mode"] or pipe["sync_mode"]
-                    if effective_mode != "full_load":
-                        continue
-                    base = _safe_ident(row["sink_table"])
-                    version = row["sink_version"] or 1
-                    sink_tables.append(
-                        base if version <= 1 else f"{base}_v{version}"
-                    )
-            elif pipe["sync_mode"] == "full_load" and pipe["sink_table"]:
-                sink_tables = [_safe_ident(pipe["sink_table"])]
-            else:
-                sink_tables = []
-            if not sink_tables:
-                return []
-        finally:
-            await meta.close()
-
-    # Full-load contract: retain the validated target schema and remove rows
-    # with TRUNCATE.  Schema evolution belongs to the non-destructive preflight
-    # above this function; DROP+recreate here would erase keys/distribution,
-    # grants and other SingleStore table options.
-    #
-    # Sink = SingleStore (MySQL wire), aiomysql qua LAKEHOUSE_URL creds
-    # (BỎ settings.DATALAKE_* cũ = root/root_password sai). Namespace flat:
-    # bảng vật lý sống bare trong LAKEHOUSE_DATABASE, không schema layer.
-    import aiomysql
-
-    from app.core.starrocks_dsn import parse_starrocks_dsn
-
-    cfg = parse_starrocks_dsn(settings.STARROCKS_URL)
-    from app.core.lakehouse_dsn import managed_lakehouse_database
-
-    lakehouse_db = managed_lakehouse_database()
-    if not lakehouse_db:
-        raise RuntimeError(
-            "LAKEHOUSE_DATABASE chưa cấu hình — không thể TRUNCATE sink SS"
-        )
-    connect_kwargs = cfg.aiomysql_kwargs(
-        connect_timeout=30, include_db=False
-    )
-    connect_kwargs["db"] = lakehouse_db
-    conn = await aiomysql.connect(**connect_kwargs)
-    try:
-        cur = await conn.cursor()
-        try:
-            # Pre-filter: only TRUNCATE existing tables. On the first run the
-            # JDBC sink creates the table, so there is nothing to truncate.
-            in_placeholders = ", ".join(["%s"] * len(sink_tables))
-            await cur.execute(
-                f"SELECT TABLE_NAME FROM information_schema.tables "
-                f"WHERE TABLE_SCHEMA=%s AND TABLE_NAME IN ({in_placeholders})",
-                (lakehouse_db, *sink_tables),
-            )
-            existing = {row[0] for row in await cur.fetchall()}
-            targets = [t for t in sink_tables if t in existing]
-            if not targets:
-                return []
-        finally:
-            await cur.close()
-    finally:
-        conn.close()
-
-    async def _table_is_empty(table: str, timeout: float) -> bool:
-        """Resolve the ambiguous result of a client-side DDL timeout.
-
-        SingleStore DDL is distributed.  Closing a client after its local
-        timeout does not prove that the already-started TRUNCATE failed.  An
-        exact ``LIMIT 1`` probe is cheap and distinguishes the only state we
-        require (empty) without a full COUNT scan.
-        """
-        verify_conn = await aiomysql.connect(**connect_kwargs)
-        try:
-            verify_cur = await verify_conn.cursor()
-            try:
-                await asyncio.wait_for(
-                    verify_cur.execute(f"SELECT 1 FROM `{table}` LIMIT 1"),
-                    timeout=timeout,
-                )
-                return await verify_cur.fetchone() is None
-            finally:
-                await verify_cur.close()
-        finally:
-            verify_conn.close()
-
-    async def _blocked_query_detail(table: str) -> str:
-        """Best-effort lock evidence for the operator-facing error message."""
-        diag_conn = None
-        try:
-            diag_conn = await aiomysql.connect(**connect_kwargs)
-            diag_cur = await diag_conn.cursor()
-            try:
-                await asyncio.wait_for(
-                    diag_cur.execute(
-                        "SELECT BLOCKING_TYPE, BLOCKING_QUERY_TEXT "
-                        "FROM information_schema.MV_BLOCKED_QUERIES "
-                        "WHERE UPPER(QUERY_TEXT) LIKE %s LIMIT 1",
-                        (f"%{table.upper()}%",),
-                    ),
-                    timeout=2.0,
-                )
-                row = await diag_cur.fetchone()
-                if row:
-                    blocker = " ".join(str(value or "") for value in row)
-                    return blocker[:300]
-            finally:
-                await diag_cur.close()
-        except Exception as exc:  # noqa: BLE001 - diagnostics must not mask DDL
-            logger.warning(
-                "singlestore_truncate_lock_diagnostic_unavailable table=%s error=%s",
-                table,
-                exc,
-            )
-        finally:
-            if diag_conn is not None:
-                diag_conn.close()
-        # MV_BLOCKED_QUERIES needs the cluster-wide PROCESS privilege, which the
-        # lakehouse owner does not grant to this application user. Naming the
-        # session that holds the lock is therefore permanently out of reach —
-        # state that as a fact rather than as an action the operator cannot
-        # take. The DDL liveness probe below still separates the two causes
-        # that actually change what the operator does.
-        return "không xem được phiên đang giữ khoá (thiếu quyền PROCESS)"
-
-    async def _ddl_is_globally_stuck(probe_timeout: float) -> Optional[bool]:
-        """Can *any* DDL run on this database right now?
-
-        Deliberately not a pre-flight gate: a scratch table cannot predict a
-        lock on a specific target, and probing every healthy run would add a
-        distributed DDL round-trip for nothing.  Run only after the real
-        TRUNCATE has already failed, to attribute the failure correctly.
-
-        A blocked target and a database whose DDL queue is stuck produce the
-        same operator-facing symptom but need completely different responses,
-        and the message used to name only the table — sending the operator to
-        investigate a table that was never the problem.
-
-        Returns True when even a trivial DDL cannot complete, False when one
-        can, and None when the probe itself could not be evaluated.
-        """
-        probe = "_dp_ddl_liveness_probe"
-        probe_conn = None
-        try:
-            probe_conn = await aiomysql.connect(**connect_kwargs)
-            probe_cur = await probe_conn.cursor()
-            try:
-                await asyncio.wait_for(
-                    probe_cur.execute(
-                        f"CREATE TABLE IF NOT EXISTS `{probe}` (id INT)"
-                    ),
-                    timeout=probe_timeout,
-                )
-            except asyncio.TimeoutError:
-                return True
-            # Best-effort cleanup; a leftover empty probe table is harmless and
-            # `IF NOT EXISTS` makes the next probe reuse it.
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(
-                    probe_cur.execute(f"DROP TABLE IF EXISTS `{probe}`"),
-                    timeout=probe_timeout,
-                )
-            await probe_cur.close()
-            return False
-        except Exception as exc:  # noqa: BLE001 - diagnostics must not mask DDL
-            logger.warning(
-                "singlestore_ddl_liveness_probe_failed error=%s", exc
-            )
-            return None
-        finally:
-            if probe_conn is not None:
-                probe_conn.close()
-
-    async def _execute_truncate(table: str) -> None:
-        ddl_conn = await aiomysql.connect(**connect_kwargs)
-        try:
-            ddl_cur = await ddl_conn.cursor()
-            try:
-                await ddl_cur.execute(f"TRUNCATE TABLE `{table}`")
-            finally:
-                await ddl_cur.close()
-        finally:
-            ddl_conn.close()
-
-    # TRUNCATE takes a table DDL lock and may wait for existing DML. Running
-    # multiple distributed DDL statements concurrently made the client result
-    # ambiguous in production: both targets became empty but one coroutine
-    # timed out, so the run was incorrectly failed. Serialize this tiny control
-    # plane phase; data loading itself remains parallel inside SeaTunnel.
-    truncated: list[str] = []
-    timeout = max(
-        1.0, float(settings.BATCH_SINGLESTORE_TRUNCATE_TIMEOUT_SEC)
-    )
-    attempts = max(1, int(settings.BATCH_SINGLESTORE_TRUNCATE_ATTEMPTS))
-    for table in targets:
-        started = time.monotonic()
-        # Do not enqueue an unnecessary distributed DDL against an already
-        # empty recovery target. Besides saving startup time, this prevents a
-        # timed-out TRUNCATE from executing late after the reload has begun.
-        # LIMIT 1 is exact for emptiness and does not scan/count the table.
-        if await _table_is_empty(
-            table, timeout=min(5.0, max(1.0, timeout / 4.0))
-        ):
-            logger.info(
-                "singlestore_truncate_skipped_already_empty table=%s "
-                "elapsed_s=%.3f",
-                table,
-                time.monotonic() - started,
-            )
-            truncated.append(table)
-            continue
-        # The lakehouse is a shared cluster: another team's long analytical
-        # query holds a read lock that a distributed TRUNCATE has to queue
-        # behind.  One attempt then failed the whole run — including sibling
-        # tables that were free — for a blocker that typically clears in
-        # seconds.  Retry a bounded number of times before failing closed.
-        for attempt in range(1, attempts + 1):
-            task = asyncio.create_task(_execute_truncate(table))
-            done, _ = await asyncio.wait({task}, timeout=timeout)
-            if task in done:
-                # Propagate the real server-side error, if any.
-                await task
-                logger.info(
-                    "singlestore_truncate_completed table=%s attempt=%d "
-                    "elapsed_s=%.3f",
-                    table,
-                    attempt,
-                    time.monotonic() - started,
-                )
-                break
-
-            blocker = await _blocked_query_detail(table)
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-
-            # A distributed TRUNCATE can finish on the server just as the
-            # client deadline expires. Accept only an exact, independently
-            # verified empty table; otherwise fail closed and never submit the
-            # sink job against an unknown target state.
-            try:
-                empty = await _table_is_empty(
-                    table, timeout=min(5.0, max(1.0, timeout / 4.0))
-                )
-            except Exception:  # noqa: BLE001 - converted to deterministic error
-                empty = False
-            if empty:
-                logger.warning(
-                    "singlestore_truncate_client_timeout_but_empty table=%s "
-                    "attempt=%d elapsed_s=%.3f blocker=%s",
-                    table,
-                    attempt,
-                    time.monotonic() - started,
-                    blocker,
-                )
-                break
-            if attempt >= attempts:
-                stuck = await _ddl_is_globally_stuck(
-                    min(20.0, max(5.0, timeout / 3.0))
-                )
-                if stuck:
-                    raise RuntimeError(
-                        f"DDL trên database SingleStore `{lakehouse_db}` đang kẹt "
-                        "toàn cục: ngay cả CREATE TABLE trên bảng nháp cũng "
-                        f"không xong. Bảng `{table}` KHÔNG phải nguyên nhân — "
-                        "đọc dữ liệu vẫn bình thường. Cần DBA SingleStore xử "
-                        "lý hàng đợi DDL của database này; đã dừng trước khi "
-                        "nạp dữ liệu"
-                    )
-                raise RuntimeError(
-                    f"TRUNCATE `{table}` không xong sau {attempt} lần thử "
-                    f"(mỗi lần {timeout:g} giây) trong khi DDL của database "
-                    f"`{lakehouse_db}` vẫn chạy được, nên bảng này đang bị khoá "
-                    f"riêng; blocker={blocker}; đã dừng trước khi nạp dữ liệu"
-                )
-            logger.warning(
-                "singlestore_truncate_blocked_retrying table=%s attempt=%d/%d "
-                "elapsed_s=%.3f blocker=%s",
-                table,
-                attempt,
-                attempts,
-                time.monotonic() - started,
-                blocker,
-            )
-            await asyncio.sleep(min(15.0, 2.0 * attempt))
-        truncated.append(table)
-
-    return truncated
-
-
-async def failed_full_load_targets(
-    run_id: str,
-    *,
-    candidates: Optional[list[str]] = None,
-) -> list[str]:
-    """Return serving full-load targets that did not finish successfully.
-
-    SeaTunnel JDBC metrics can classify tables independently after a failed or
-    canceled multi-table job.  Cleanup must retain completed targets and empty
-    only failed/canceled ones; truncating every table would destroy legitimate
-    partial-success output. Guarded schema candidates (``sink_version > 1``)
-    are intentionally excluded: they are isolated from the serving name and
-    must remain available as validation evidence and for an idempotent retry.
-    """
-    candidate_map: Optional[dict[str, str]] = None
-    if candidates is not None:
-        candidate_map = {
-            _safe_ident(name).casefold(): _safe_ident(name)
-            for name in candidates
-        }
-        if not candidate_map:
-            return []
-
-    conn = await asyncpg.connect(asyncpg_dsn())
-    try:
-        rows = await conn.fetch(
-            """
-            SELECT ptr.sink_table,
-                   COALESCE(pt.sink_version, 1) AS sink_version
-            FROM pipeline_table_runs ptr
-            JOIN pipeline_runs pr ON pr.id=ptr.run_id
-            JOIN pipelines p ON p.id=pr.pipeline_id
-            LEFT JOIN pipeline_tables pt ON pt.id=ptr.pipeline_table_id
-            WHERE ptr.run_id=$1::uuid
-              AND COALESCE(pt.sync_mode, p.sync_mode)='full_load'
-              AND COALESCE(pt.sink_version, 1)=1
-              AND ptr.status <> 'success'
-            ORDER BY ptr.ordinal
-            """,
-            run_id,
-        )
-    finally:
-        await conn.close()
-
-    result: list[str] = []
-    seen: set[str] = set()
-    for row in rows:
-        base = _safe_ident(str(row["sink_table"]))
-        version = int(row["sink_version"] or 1)
-        physical = base if version <= 1 else f"{base}_v{version}"
-        physical = _safe_ident(physical)
-        if candidate_map is not None:
-            matched = candidate_map.get(physical.casefold())
-            if matched is None:
-                continue
-            physical = matched
-        key = physical.casefold()
-        if key not in seen:
-            seen.add(key)
-            result.append(physical)
-    return result
 
 
 async def finalize_table_runs(
@@ -1571,18 +1047,14 @@ async def finalize_table_runs(
 ) -> str:
     """[Proposal 002] Decide per-table outcomes + return aggregate run status.
 
-    Branches on `settings.BATCH_PARTIAL_SUCCESS_ENABLED` ∧ `USE_ICEBERG_SINK`:
+    Branches on `settings.BATCH_PARTIAL_SUCCESS_ENABLED`:
 
-    - **Flag ON + Iceberg sink**: invoke `PipelinePostmortemService` to probe
+    - **Flag ON**: invoke `PipelinePostmortemService` to probe
       Iceberg per sink table. Returns its aggregate (`success` /
       `partial_success` / `failed` / `canceled`). Per-table rows are updated
       with real per-table outcomes + rows_written from snapshot summary.
 
-    - **SingleStore sink**: consume SeaTunnel's exact ``TableSink*`` maps,
-      verify interrupted full-load counts in SingleStore, and classify each
-      table independently. No aggregate equal-split is used.
-
-    - **Iceberg flag OFF / post-mortem raises**: fall back to the legacy
+    - **Flag OFF / post-mortem raises**: fall back to the legacy
       marker for backwards compatibility with deployments that have no
       per-table catalog signal.
 
@@ -1603,21 +1075,6 @@ async def finalize_table_runs(
         Final aggregate status (str). May differ from `raw_terminal_status`
         only when post-mortem found mixed outcomes → `partial_success`.
     """
-    if not settings.USE_ICEBERG_SINK:
-        from orchestration.assets._singlestore_run_metrics import (
-            finalize_singlestore_table_runs,
-        )
-
-        return await finalize_singlestore_table_runs(
-            run_id,
-            seatunnel_job_id=seatunnel_job_id,
-            raw_terminal_status=raw_terminal_status,
-            error_message=error_message,
-            table_metrics=table_metrics or {},
-            started_ts=started_ts,
-            scope_metrics=scope_metrics,
-        )
-
     if raw_terminal_status == "success":
         from orchestration.assets._batch_transport_evidence import persist_terminal_evidence
         await persist_terminal_evidence(
@@ -1663,9 +1120,7 @@ async def finalize_table_runs(
         finally:
             await conn.close()
 
-    use_postmortem = (
-        settings.BATCH_PARTIAL_SUCCESS_ENABLED and settings.USE_ICEBERG_SINK
-    )
+    use_postmortem = settings.BATCH_PARTIAL_SUCCESS_ENABLED
     if use_postmortem:
         try:
             # Import inside the branch — keeps Dagster code-server cold-start
@@ -1850,9 +1305,7 @@ async def refresh_committed_table_runs(
     issue is swallowed so the SeaTunnel control loop remains the source of
     truth for terminal run lifecycle.
     """
-    if not (
-        settings.BATCH_PARTIAL_SUCCESS_ENABLED and settings.USE_ICEBERG_SINK
-    ):
+    if not settings.BATCH_PARTIAL_SUCCESS_ENABLED:
         return 0
     try:
         from app.services.pipeline_postmortem_service import (
@@ -2158,8 +1611,7 @@ def _stringify_max_val(v: Any) -> str:
     For TIMESTAMP/DATE → isoformat (matches the format SeaTunnel feeds back
     via `${LAST_WATERMARK__<sink>}` substitution). For INT/STRING → str.
 
-    An Oracle NUMBER with no declared scale lands in SingleStore as DECIMAL,
-    so MAX(KYCUOC) came back as Decimal('202607.0000000000') and the cursor
+    An Oracle NUMBER with no declared scale lands as DECIMAL, so MAX(KYCUOC) came back as Decimal('202607.0000000000') and the cursor
     was stored and shown as "202607.0000000000" (24/09, ZZ_TEST incremental
     run). A whole number is stored as one; a fraction keeps only its digits.
     """
@@ -2205,42 +1657,6 @@ async def _query_max_watermark_iceberg(
         sr.close()
 
 
-async def _query_max_watermark_singlestore(
-    sink_table: str, wm_col: str
-) -> Optional[Any]:
-    """[SS fork 2026-08-07] MAX(watermark_column) query trên SingleStore.
-
-    Namespace flat: sink_table bare, KHÔNG qualify schema/database (bảng
-    sống trong LAKEHOUSE_DATABASE mặc định của connection). Dùng aiomysql
-    với LAKEHOUSE_URL creds (KHÔNG dùng settings.DATALAKE_* cũ = sai user
-    root/root_password + wrong scheme).
-    """
-    import aiomysql
-
-    from app.core.starrocks_dsn import parse_starrocks_dsn
-
-    cfg = parse_starrocks_dsn(settings.STARROCKS_URL)
-    from app.core.lakehouse_dsn import managed_lakehouse_database
-
-    lakehouse_db = managed_lakehouse_database()
-    if not lakehouse_db:
-        raise RuntimeError(
-            "LAKEHOUSE_DATABASE chưa cấu hình — không thể query watermark"
-        )
-    connect_kwargs = cfg.aiomysql_kwargs(connect_timeout=15, include_db=False)
-    connect_kwargs["db"] = lakehouse_db
-    conn = await aiomysql.connect(**connect_kwargs)
-    try:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                f"SELECT MAX(`{wm_col}`) FROM `{sink_table}`"
-            )
-            row = await cur.fetchone()
-            return row[0] if row else None
-    finally:
-        conn.close()
-
-
 class WatermarkNotCommittedError(RuntimeError):
     """Data landed but the cursor that bounds the next run was not committed.
 
@@ -2254,9 +1670,8 @@ class WatermarkNotCommittedError(RuntimeError):
 async def _read_max_watermark(
     sink_database: str, sink_schema: str, sink_table: str, wm_col: str
 ) -> tuple[Optional[str], Optional[str]]:
-    """Dispatch MAX(wm) query based on sink type. Returns (value_str, error_str).
+    """MAX(wm) of a lake table through StarRocks. Returns (value_str, error_str).
 
-    Iceberg path goes through StarRocks; PG legacy path through asyncpg.
     Error path captures exception message (truncated) for debugging via
     `last_sync_state.tables[<sink>].watermark_error` — never raises so
     one failing watermark probe can't fail the whole post-run hook.
@@ -2266,18 +1681,9 @@ async def _read_max_watermark(
     if not _valid_ident(sink_schema) or not _valid_ident(sink_table):
         return None, f"invalid sink ident: {sink_schema}.{sink_table}"
     try:
-        if settings.USE_ICEBERG_SINK:
-            max_val = await _query_max_watermark_iceberg(
-                sink_schema, sink_table, wm_col
-            )
-        else:
-            # [SS fork 2026-08-07] sink_database/sink_schema là legacy metadata
-            # (giữ vì API contract chưa đổi), thực tế bảng nằm bare trong
-            # LAKEHOUSE_DATABASE. Bỏ 2 param, dùng bare sink_table.
-            del sink_database  # unused on SS
-            max_val = await _query_max_watermark_singlestore(
-                sink_table, wm_col
-            )
+        max_val = await _query_max_watermark_iceberg(
+            sink_schema, sink_table, wm_col
+        )
     except Exception as e:  # noqa: BLE001
         return None, str(e)[:200]
     if max_val is None:

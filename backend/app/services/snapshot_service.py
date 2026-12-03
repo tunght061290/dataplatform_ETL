@@ -1,4 +1,4 @@
-"""Registry and queue facade for direct HRM snapshot synchronization."""
+"""Registry and queue facade for direct snapshot-folder synchronization."""
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -42,11 +42,7 @@ class SnapshotService:
             config = SnapshotPipelineConfig.model_validate(cfg)
         except ValueError as exc:
             raise ValidationException(f"Cấu hình Snapshot SSH không hợp lệ: {exc}") from exc
-        if (
-            config.operating_mode != "direct"
-            or config.execution_owner != "dataplatform_worker_97"
-            or config.loader != "direct_ssh"
-        ):
+        if config.operating_mode != "direct" or config.loader != "direct_ssh":
             raise ValidationException("Snapshot SSH chưa ở chế độ direct")
         if (
             pipe.sink_database != config.target_database
@@ -89,9 +85,9 @@ class SnapshotService:
                 "Connection Snapshot SSH chưa Test thành công sau lần lưu gần nhất. "
                 "Hãy mở Connection và bấm Lưu và kiểm tra trước khi đồng bộ."
             )
-        from app.services.hrm_notifications import hrm_telegram_ready
+        from app.services.snapshot_notifications import snapshot_telegram_ready
         notify = bool((pipe.snapshot_config or {}).get("notify_telegram", True))
-        if notify and not await hrm_telegram_ready(self.snapshot_repo.session):
+        if notify and not await snapshot_telegram_ready(self.snapshot_repo.session):
             raise ValidationException(
                 "Telegram vận hành chưa sẵn sàng. Admin hãy cấu hình Bot token + "
                 "Chat ID trong Cài đặt hệ thống, lưu và gửi thử thành công."
@@ -128,7 +124,7 @@ class SnapshotService:
         requested = snapshot_key or (f"window {window}" if window else "folder mới nhất")
         if selected_tables:
             requested = f"{len(selected_tables)} file của snapshot {snapshot_key}"
-        job_id = job_id or f"hrm:{pipeline_id}:{uuid4()}"
+        job_id = job_id or f"snapshot:{pipeline_id}:{uuid4()}"
         run = PipelineRun(
             pipeline_id=pipeline_id,
             run_number=run_number,
@@ -156,9 +152,9 @@ class SnapshotService:
         await self.snapshot_repo.session.commit()
 
         async def fail_enqueue(message: str) -> None:
-            from app.services.hrm_notifications import send_hrm_telegram
+            from app.services.snapshot_notifications import send_snapshot_telegram
 
-            delivery = await send_hrm_telegram(
+            delivery = await send_snapshot_telegram(
                 self.snapshot_repo.session,
                 succeeded=False,
                 pipeline_name=pipe.name,
@@ -187,7 +183,7 @@ class SnapshotService:
                 from app.queue.pool import get_pool
                 pool = get_pool()
             job = await pool.enqueue_job(
-                "run_hrm_snapshot",
+                "run_snapshot_sync",
                 str(pipeline_id),
                 str(run.id),
                 snapshot_key,
@@ -198,11 +194,11 @@ class SnapshotService:
                 _job_id=job_id,
             )
         except Exception as exc:
-            message = f"Không thể xếp job HRM vào hàng đợi: {type(exc).__name__}"
+            message = f"Không thể xếp job snapshot vào hàng đợi: {type(exc).__name__}"
             await fail_enqueue(message)
             raise ValidationException(message) from exc
         if job is None:
-            message = "Không thể xếp job HRM vào hàng đợi"
+            message = "Không thể xếp job snapshot vào hàng đợi"
             await fail_enqueue(message)
             raise ValidationException(message)
         return (
@@ -212,26 +208,33 @@ class SnapshotService:
         )
 
     @staticmethod
-    def _validate_source_path(source_path: str, snapshot_key: str, root: str) -> None:
-        def norm(value: str) -> str:
-            return value.replace("/", "\\").rstrip("\\").casefold()
+    def _validate_source_path(
+        source_path: str, snapshot_key: str, root: str, folder_format: str,
+    ) -> None:
+        from app.services.snapshot_remote import folder_key, sftp_path
 
-        normalized = norm(source_path)
-        expected_root = norm(root)
-        if not normalized.startswith(expected_root + "\\"):
+        normalized = sftp_path(source_path).casefold()
+        expected_root = sftp_path(root).casefold()
+        if not normalized.startswith(expected_root.rstrip("/") + "/"):
             raise ValidationException(
                 "source_path phải nằm dưới remote_base_path đã cấu hình"
             )
-        if normalized.rsplit("\\", 1)[-1] != snapshot_key.casefold():
-            raise ValidationException("source_path phải kết thúc bằng snapshot_key")
+        folder = sftp_path(source_path).rsplit("/", 1)[-1]
+        if folder_key(folder, folder_format) != snapshot_key:
+            raise ValidationException("Thư mục của source_path không khớp snapshot_key")
 
     async def upsert_observation(
         self, pipeline_id: UUID, payload: SnapshotObservationCreate
     ) -> tuple[SnapshotInstance, list[SnapshotFile]]:
         pipe, conn = await self._get_snapshot_pipeline(pipeline_id)
         config = SnapshotPipelineConfig.model_validate(pipe.snapshot_config)
-        root = (conn.extra or {}).get("remote_base_path", r"F:\FTP\HRM")
-        self._validate_source_path(payload.source_path, payload.snapshot_key, root)
+        from app.services.snapshot_contract import file_contract
+
+        extra = conn.extra or {}
+        self._validate_source_path(
+            payload.source_path, payload.snapshot_key,
+            str(extra.get("remote_base_path") or ""), file_contract(extra).folder_format,
+        )
         if payload.state == "gold_success":
             if payload.details.get("target_database") != config.target_database:
                 raise ValidationException(
@@ -417,14 +420,13 @@ class SnapshotService:
             files = await self.snapshot_repo.list_files(snapshot.id)
 
         logger.info(
-            "hrm_snapshot_observation_upserted",
+            "snapshot_observation_upserted",
             pipeline_id=str(pipeline_id),
             snapshot_key=payload.snapshot_key,
             state=payload.state,
             files=len(files),
             target_database=config.target_database,
             source_code=config.source_code,
-            execution_owner="dataplatform_worker_97",
         )
         return snapshot, files
 

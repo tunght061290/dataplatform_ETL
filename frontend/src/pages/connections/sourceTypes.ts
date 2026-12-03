@@ -199,7 +199,7 @@ export const SOURCE_TYPES: SourceTypeSpec[] = [
   {
     dbType: 'snapshot_folder',
     label: 'Snapshot qua SSH',
-    tagline: 'Thư mục snapshot theo thời điểm, kiểu HRM',
+    tagline: 'Thư mục snapshot theo thời điểm, đọc qua SFTP',
     group: 'file_api',
     kind: 'snapshot',
     icon: FolderSync,
@@ -221,7 +221,7 @@ export const SOURCE_TYPES: SourceTypeSpec[] = [
 
 export const CREATABLE_DB_TYPES: DbType[] = SOURCE_TYPES.map((s) => s.dbType);
 
-/** Nguồn dùng được trong wizard pipeline batch. Snapshot SSH có luồng tạo
+/** Nguồn dùng được trong wizard pipeline batch. thư mục snapshot có luồng tạo
  * riêng (nút "Pipeline snapshot"); loại cũ không có crawler/codegen. */
 export const WIZARD_SOURCE_TYPES: DbType[] = ['oracle', 'postgresql', 'mysql', 'sqlserver', 'file', 'rest_api'];
 

@@ -45,10 +45,6 @@ export interface CrawlFilter {
   // nightly 20:00 + manual có consent. Auto-set sau crawl đầu, admin có thể
   // override qua PUT /crawl-filter.
   auto_crawl_disabled?: boolean;
-  // [2026-07-30] Push metadata sang OpenMetadata mỗi lần crawl thành công →
-  // bảng nguồn xuất hiện trong Catalog. Default false (opt-in per source);
-  // cần FEATURE_SOURCE_OM_SYNC=true toàn cục.
-  sync_to_om?: boolean;
   // [2026-10-13] Oracle: crawl VIEW objects too. Opt-in per connection.
   include_views?: boolean;
 }

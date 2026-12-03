@@ -41,7 +41,6 @@ from app.schemas.pipeline import (
     ExpandPatternResponse,
     GlobalRunItem,
     GlobalRunListResponse,
-    MappingPreviewRow,
     PipelineCreate,
     PipelineListResponse,
     PipelineMetricsResponse,
@@ -61,8 +60,6 @@ from app.schemas.pipeline import (
     PipelineTriggerTablesRequest,
     PipelineUpdate,
     SchedulePreviewRequest,
-    PreviewMappingRequest,
-    PreviewMappingResponse,
     ReconciliationLogItem,
     ReconciliationLogListResponse,
     ReconRuleCreate,
@@ -87,7 +84,6 @@ from app.services.incremental_detector import IncrementalDetector
 from app.services.oracle_index_health import ensure_index_health
 from app.services.batch_drift_service import BatchDriftReview, BatchDriftService
 from app.modules.audit.service import AuditService
-from app.services.mapping_rules import preview_mapping as apply_preview_mapping
 from app.services.pipeline_metrics_service import PipelineMetricsService
 from app.services.pipeline_run_service import PipelineRunService
 from app.services.pipeline_service import PipelineService
@@ -299,9 +295,6 @@ async def check_sink_collisions(
     dùng cùng namespace vật lý với create/update. Xung đột quyền sở hữu
     chặn lưu cấu hình; không có tùy chọn ghi đè bảng của pipeline khác.
     """
-    if settings.DATALAKE_DIALECT.lower() == "singlestore":
-        from app.core.lakehouse_dsn import managed_lakehouse_database
-        sink_schema = managed_lakehouse_database()
     name_list = [n.strip() for n in names.split(",") if n.strip()]
     # Dedup để query không phình to ở case pipeline có 100 bảng cùng tên repeated.
     name_list = list(dict.fromkeys(name_list))
@@ -464,10 +457,9 @@ async def preview_source_set(
 class SourceSetMembersRequest(BaseModel):
     add: list[str] = []
     remove: list[str] = []
-    # Never load these and stop warning about them (a schema that copies
-    # others, CCS_KHD 22/10/2026).
+    # Never load these and stop warning about them (a member that copies
+    # others).
     exclude: list[str] = []
-    expected_empty: list[str] | None = None
 
 
 @router.post("/{pipeline_id}/tables/{table_id}/source-set/members")
@@ -478,7 +470,7 @@ async def update_source_set_members(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_roles("admin", "de")),
 ):
-    """"Đưa vào" or "Bỏ qua" a schema the source added, without the wizard."""
+    """"Đưa vào" or "Bỏ qua" a member the source added, without the wizard."""
     from app.services.source_set.config import edit_members
 
     table = await PipelineTableRepository(db).get_by_id(table_id)
@@ -487,7 +479,6 @@ async def update_source_set_members(
     try:
         table.source_set = edit_members(
             table.source_set, add=body.add, remove=body.remove, exclude=body.exclude,
-            expected_empty=body.expected_empty,
         )
     except ValueError as exc:
         raise ValidationException(str(exc)) from exc
@@ -515,27 +506,6 @@ async def unblock_source_set(
     table.source_set_state = state
     await db.commit()
     return {"id": str(table.id), "cleared": bool(blocked)}
-
-
-# [D-038 Phase 3.7b] Preview mapping rules — KHÔNG cần pipeline tồn tại
-# (gọi từ wizard Step 4 trước khi save). Đặt TRƯỚC `/{pipeline_id}` để
-# FastAPI không cố parse "preview-mapping" thành UUID.
-@router.post("/preview-mapping", response_model=PreviewMappingResponse)
-async def preview_mapping_rules(
-    body: PreviewMappingRequest,
-    _: User = Depends(require_roles("admin", "de")),
-):
-    """Apply rules lên `source_tables[]` → trả max 5 cặp {source, sink}.
-
-    Pure function — không hit DB, không hit source. Service tự skip rule
-    malformed hoặc regex không hợp lệ (để live preview không vỡ khi user
-    đang gõ dở)."""
-    rules_dicts = [r.model_dump() for r in body.rules]
-    rows = apply_preview_mapping(body.source_tables, rules_dicts, max_rows=5)
-    return PreviewMappingResponse(
-        previews=[MappingPreviewRow(**r) for r in rows],
-        sink_schema=body.sink_schema,
-    )
 
 
 # [2026-06-23] Preview dynamic watermark expression (Jinja {{ run_date... }})
@@ -810,7 +780,7 @@ async def get_snapshot_summary(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_roles("admin", "de")),
 ):
-    from app.services.hrm_notifications import hrm_telegram_ready
+    from app.services.snapshot_notifications import snapshot_telegram_ready
     from app.schemas.snapshot import SnapshotLatestRunResponse
 
     (
@@ -850,7 +820,7 @@ async def get_snapshot_summary(
         ),
         connection_status=conn.last_test_status,
         # A pipeline that does not notify has nothing to wait for.
-        telegram_ready=(not config.notify_telegram) or await hrm_telegram_ready(db),
+        telegram_ready=(not config.notify_telegram) or await snapshot_telegram_ready(db),
         latest_run=(
             SnapshotLatestRunResponse(
                 id=latest_run.id,

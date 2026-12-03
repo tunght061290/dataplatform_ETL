@@ -91,7 +91,7 @@ export default function Step1Tables({
               <TooltipContent side="left" className="max-w-xs">
                 {plainCount > 0
                   ? 'Pipeline gộp bảng không chứa bảng thường — bỏ chọn các bảng đang chọn trước.'
-                  : 'Ví dụ 64 bảng tỉnh CCS_*.DANHBA_DDS_<tháng> nạp vào một bảng tổng hợp.'}
+                  : 'Ví dụ orders_202601, orders_202602… hoặc sales_hn, sales_hcm… nạp vào một bảng.'}
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -172,7 +172,7 @@ function SourceSetList({
               </div>
               <div className="flex flex-wrap gap-1.5 text-muted-foreground">
                 <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                  {cfg.kind === 'periodic' ? `Theo tháng · cột ${cfg.period_column ?? 'MO_KEY'}` : 'Hiện trạng · thay cả bảng'}
+                  {cfg.kind === 'periodic' ? `Theo kỳ · cột ${cfg.period_column}` : 'Hiện trạng · thay cả bảng'}
                 </Badge>
                 {row.memberCount != null && (
                   <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{row.memberCount} bảng nguồn</Badge>

@@ -1,10 +1,10 @@
 """Lake: a snapshot the run table records as published, whose run died before the platform stored its figures."""
 import pytest
 
-from app.services.hrm_remote import RemoteFileState
-from app.services.hrm_snapshot_contract import METADATA_FILE, PreparedSnapshot, SnapshotTargetConfig
-from app.services.hrm_snapshot_metadata import parse_metadata
-from app.services.hrm_snapshot_loader import recover_published_snapshot
+from app.services.snapshot_remote import RemoteFileState
+from app.services.snapshot_contract import METADATA_FILE, PreparedSnapshot, SnapshotTargetConfig
+from app.services.snapshot_metadata import parse_metadata
+from app.services.snapshot_loader import recover_published_snapshot
 
 HEADER = "|".join([
     "table_schema", "table_name", "ordinal_position", "column_name", "data_type", "udt_name",

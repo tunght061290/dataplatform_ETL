@@ -1,14 +1,15 @@
 """One column list for the target, and one SELECT per member that fills it.
 
-Province copies of a table do not share a structure: DANHBA_DDS_092026 has
-eight (HCM 67 columns, AGG 65, most 74; 76 names in all, 19/10/2026). The
-union is taken by column **name**. Every member SELECT emits every column of
-the canonical list, in the same order and with the same type, so the members
-UNION ALL in one reader and every CSV file of the load has one header:
+Copies of a table do not share a structure (one production set had eight
+structures among 64 members: 65 to 74 columns, 76 names in all). The union
+is taken by column **name**, without regard to case. Every member SELECT
+emits every column of the canonical list, in the same order and with the
+same type, so the members UNION ALL in one reader and every reader of the
+load has one schema:
 
 - a column the member lacks, or one the target keeps NULL by rule, is
   ``CAST(NULL AS <type>)``;
-- the member code and the month are constants (``'HNI' AS MA_TINH``);
+- the member code and the period are constants (``'HNI' AS MA_TINH``);
 - numbers are cast to the target's DECIMAL(P,S) — exactly when the member's
   declared type fits, otherwise through the platform's checked cast (a value
   that does not fit stops the read with the column named, never rounds);
@@ -19,6 +20,9 @@ The target table is the contract when it exists. A column a member has and
 the target lacks is added to it by the platform's schema policy (preflight
 ``ADD COLUMN``); a type that changes family (text where a number was) stops
 the load before anything is written.
+
+Types are decided in one vocabulary (Oracle's names, see ``dialects``) and
+spelled in the source's own dialect when the SELECT is written.
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from app.services.source_set import dialects as dl
 from app.services.source_set.config import SourceSetConfig
 
 _NUMERIC_BASES = {"NUMBER", "FLOAT", "BINARY_FLOAT", "BINARY_DOUBLE", "INTEGER", "DECIMAL"}
@@ -55,6 +60,8 @@ def _family(base: str) -> str:
         return "temporal"
     if base in _BINARY:
         return "binary"
+    if base == "BOOLEAN":
+        return "boolean"
     return "other:" + base
 
 
@@ -68,6 +75,8 @@ def _target_family(data_type: str) -> str:
         return "temporal"
     if dt in _SS_BINARY:
         return "binary"
+    if dt == "boolean":
+        return "boolean"
     return "other:" + dt
 
 
@@ -86,7 +95,7 @@ class TargetColumn:
 class CanonicalColumn:
     name: str
     role: str  # source | member | period | null
-    oracle_type: str  # the type every member's expression is cast/typed as
+    sql_type: str  # the type every member's expression is cast/typed as (contract vocabulary)
     snapshot: dict[str, Any]  # crawl-cache shaped column for preflight
     decimal: Optional[tuple[int, int]] = None  # target DECIMAL(P,S) for numbers
     checked: bool = False  # some member needs the checked cast
@@ -146,6 +155,8 @@ def _oracle_type_for(member_cols: list[dict[str, Any]]) -> str:
             return "BLOB"
         n = max(int(c.get("data_length") or 1) for c in member_cols)
         return f"RAW({min(2000, n)})"
+    if family == "boolean":
+        return "BOOLEAN"
     raise ContractBlocked(f"kiểu {', '.join(sorted(bases))} chưa hỗ trợ khi gộp bảng")
 
 
@@ -191,11 +202,24 @@ def build_contract(
     cfg: SourceSetConfig,
     members: dict[str, list[dict[str, Any]]],
     target: Optional[list[TargetColumn]],
+    dialect: Optional[dl.Dialect] = None,
 ) -> Contract:
     """``members``: member key (``OWNER.TABLE``) → its dictionary columns."""
     if not members:
         raise ContractBlocked("không có thành viên nào để dựng danh sách cột")
-    derived = {n for n in (cfg.member_column, cfg.period_column) if n}
+    d = dialect or dl.for_db("oracle")
+    # Names are compared in upper case and written as the target spells them,
+    # else as the first member does (Oracle: upper case, as always).
+    member_key = cfg.member_column.upper() if cfg.member_column else None
+    period_key = cfg.period_column.upper() if cfg.period_column else None
+    derived = {n for n in (member_key, period_key) if n}
+    null_keys = {n.upper() for n in cfg.null_columns}
+    spelling: dict[str, str] = {}
+    for t in target or []:
+        spelling.setdefault(t.name.upper(), t.name)
+    for raw in (cfg.member_column, cfg.period_column):
+        if raw:
+            spelling.setdefault(raw.upper(), d.ident(raw))
     by_name: dict[str, dict[str, dict[str, Any]]] = {}
     first_seen: dict[str, tuple[int, int]] = {}
     for m_index, (key, cols) in enumerate(members.items()):
@@ -203,17 +227,21 @@ def build_contract(
             name = str(col["name"]).upper()
             if name in derived:
                 raise ContractBlocked(
-                    f"thành viên {key} đã có cột {name} — trùng tên cột gắn thêm, đổi tên cột đích"
+                    f"thành viên {key} đã có cột {spelling[name]} — trùng tên cột gắn thêm, đổi tên cột đích"
                 )
             by_name.setdefault(name, {})[key] = col
             first_seen.setdefault(name, (int(col.get("column_id") or 0), m_index))
+            spelling.setdefault(name, d.ident(str(col["name"])))
+    for raw in cfg.null_columns:
+        spelling.setdefault(raw.upper(), d.ident(raw))
+    say = spelling.__getitem__
 
     blocked: list[str] = []
     warnings: list[str] = []
     target_by_name = {t.name.upper(): t for t in (target or [])}
-    # Columns some members keep as numbers or dates and others as text (CCBS
-    # THUEBAO_LDS.KHUYENMAI_ID: NUMBER(10,0) in some provinces, VARCHAR2(100)
-    # in others, text in the target): read as text, which loses nothing.
+    # Columns some members keep as numbers or dates and others as text (one
+    # production column was NUMBER(10,0) in some members, VARCHAR2(100) in
+    # others, text in the target): read as text, which loses nothing.
     as_text: dict[str, str] = {}
     null_members: dict[str, list[str]] = {}
     for name, per_member in by_name.items():
@@ -224,36 +252,36 @@ def build_contract(
         tgt = target_by_name.get(name)
         if tgt is None or _target_family(tgt.data_type) == "text":
             as_text[name] = "lob" if "lob" in families else "text"
-            warnings.append(f"cột {name} khác kiểu giữa các thành viên ({kinds}): đọc dạng chữ")
+            warnings.append(f"cột {say(name)} khác kiểu giữa các thành viên ({kinds}): đọc dạng chữ")
             continue
         want = _target_family(tgt.data_type)
         odd = sorted(k for k, c in per_member.items() if _family(str(c["base_type"])) != want)
         if len(odd) == len(per_member):
-            blocked.append(f"{name}: nguồn {kinds} nhưng đích {tgt.column_type}")
+            blocked.append(f"{say(name)}: nguồn {kinds} nhưng đích {tgt.column_type}")
             continue
         # The target's type is what most members have; the others cannot be
-        # read into it. Fine while they are empty (CCS_DCG, 19/10/2026).
+        # read into it. Fine while they are empty.
         null_members[name] = odd
         warnings.append(
-            f"cột {name}: {', '.join(odd[:5])} khai kiểu khác đích {tgt.column_type} — chỉ nạp khi các bảng này rỗng"
+            f"cột {say(name)}: {', '.join(odd[:5])} khai kiểu khác đích {tgt.column_type} — chỉ nạp khi các bảng này rỗng"
         )
 
-    for name in derived:
+    for name in sorted(derived):
         if target is not None and name not in target_by_name:
-            warnings.append(f"cột {name} chưa có ở đích, sẽ được thêm")
-    for name in cfg.null_columns:
+            warnings.append(f"cột {say(name)} chưa có ở đích, sẽ được thêm")
+    for name in sorted(null_keys):
         if name not in by_name and name not in target_by_name:
-            blocked.append(f"{name}: cột ép NULL không có ở nguồn lẫn đích")
+            blocked.append(f"{say(name)}: cột ép NULL không có ở nguồn lẫn đích")
 
     # Order: the target's own; columns the target lacks follow in the order
     # the members first show them. Without a target: added columns first.
     if target is not None:
         order = [t.name.upper() for t in target]
         extra = sorted((n for n in by_name if n not in target_by_name), key=lambda n: first_seen[n])
-        order += [n for n in (cfg.member_column, cfg.period_column) if n and n not in target_by_name]
+        order += [n for n in (member_key, period_key) if n and n not in target_by_name]
         order += extra
     else:
-        order = [n for n in (cfg.member_column, cfg.period_column) if n]
+        order = [n for n in (member_key, period_key) if n]
         order += sorted(by_name, key=lambda n: first_seen[n])
 
     columns: list[CanonicalColumn] = []
@@ -263,22 +291,23 @@ def build_contract(
     all_keys = list(members)
     for name in order:
         tgt = target_by_name.get(name)
-        if name == cfg.member_column or name == cfg.period_column:
-            role = "member" if name == cfg.member_column else "period"
+        spelled = say(name)
+        if name in derived:
+            role = "member" if name == member_key else "period"
             dec = None
             if tgt is not None and _target_family(tgt.data_type) == "number":
                 dec = _target_decimal(tgt) or (19, 0)
                 otype = f"NUMBER({dec[0]},{dec[1]})"
-                profile[name] = {"p": dec[0], "s": dec[1], "origin": "sink"}
+                profile[spelled] = {"p": dec[0], "s": dec[1], "origin": "sink"}
             elif tgt is not None and _target_family(tgt.data_type) != "text":
-                blocked.append(f"{name}: cột gắn thêm phải là chữ hoặc số ở đích, đang là {tgt.column_type}")
+                blocked.append(f"{spelled}: cột gắn thêm phải là chữ hoặc số ở đích, đang là {tgt.column_type}")
                 continue
             else:
-                default = 6 if role == "period" else 30
+                default = len(cfg.period_format or cfg.period_token or "YYYYMM") if role == "period" else 30
                 otype = f"VARCHAR2({_text_length(tgt) if tgt is not None and tgt.char_length else default})"
             columns.append(CanonicalColumn(
-                name=name, role=role, oracle_type=otype, decimal=dec, in_target=tgt is not None,
-                snapshot={"name": name, "data_type": otype, "nullable": False},
+                name=spelled, role=role, sql_type=otype, decimal=dec, in_target=tgt is not None,
+                snapshot={"name": spelled, "data_type": d.display(otype), "nullable": False},
             ))
             continue
         per_member = by_name.get(name, {})
@@ -286,9 +315,9 @@ def build_contract(
             if tgt is None:
                 continue
             if not tgt.nullable:
-                blocked.append(f"{name}: cột đích NOT NULL nhưng không thành viên nào có")
+                blocked.append(f"{spelled}: cột đích NOT NULL nhưng không thành viên nào có")
                 continue
-            target_only.append(name)
+            target_only.append(spelled)
         odd = null_members.get(name, [])
         if odd:
             per_member = {k: c for k, c in per_member.items() if k not in odd}
@@ -297,11 +326,11 @@ def build_contract(
             tfam = _target_family(tgt.data_type)
             ok = (
                 fam <= {tfam}
-                or (tfam == "text" and fam <= {"text", "lob", "number", "temporal"})
+                or (tfam == "text" and fam <= {"text", "lob", "number", "temporal", "boolean"})
                 or (fam <= {"text", "lob"} and tfam == "text")
             )
             if not ok:
-                blocked.append(f"{name}: nguồn {', '.join(sorted(fam))} nhưng đích {tgt.column_type}")
+                blocked.append(f"{spelled}: nguồn {', '.join(sorted(fam))} nhưng đích {tgt.column_type}")
                 continue
         try:
             if name in as_text:
@@ -315,8 +344,13 @@ def build_contract(
             else:
                 otype = _oracle_type_from_target(tgt)
         except ContractBlocked as exc:
-            blocked.append(f"{name}: {exc}")
+            blocked.append(f"{spelled}: {exc}")
             continue
+        if (d.name != "oracle" and tgt is not None and per_member and _target_family(tgt.data_type) == "text"
+                and not otype.startswith(("VARCHAR2", "NVARCHAR2", "CLOB", "NCLOB"))):
+            # A number, date or flag the target keeps as text: every reader
+            # must emit the target's type.
+            otype = "VARCHAR2(40)"
         dec: Optional[tuple[int, int]] = None
         checked = False
         if name not in as_text and per_member and _family(str(next(iter(per_member.values()))["base_type"])) == "number" and (
@@ -330,30 +364,38 @@ def build_contract(
             elif otype == "NUMBER":
                 dec = (STANDARD_PRECISION, STANDARD_SCALE)
             if dec:
-                checked = any(not _fits(c, *dec) for c in per_member.values())
+                wide = [k for k, c in per_member.items() if not _fits(c, *dec)]
+                checked = bool(wide)
+                if checked and not d.checked_cast:
+                    blocked.append(
+                        f"{spelled}: {', '.join(wide[:3])} khai kiểu rộng hơn DECIMAL({dec[0]},{dec[1]}); "
+                        f"{d.label} không báo lỗi khi giá trị tràn — nới kiểu cột đích hoặc bỏ các bảng này"
+                    )
+                    continue
                 otype = f"NUMBER({dec[0]},{dec[1]})"
-                profile[name] = {
+                profile[spelled] = {
                     "p": dec[0], "s": dec[1],
                     "origin": "sink" if tgt is not None else "standard",
                 }
         elif not per_member and tgt is not None and _target_decimal(tgt):
             dec = _target_decimal(tgt)
             otype = f"NUMBER({dec[0]},{dec[1]})"
-            profile[name] = {"p": dec[0], "s": dec[1], "origin": "sink"}
+            profile[spelled] = {"p": dec[0], "s": dec[1], "origin": "sink"}
         missing = [k for k in all_keys if k not in per_member and k not in odd]
         if per_member and missing and tgt is not None and not tgt.nullable:
-            blocked.append(f"{name}: cột đích NOT NULL nhưng {len(missing)} thành viên không có")
+            blocked.append(f"{spelled}: cột đích NOT NULL nhưng {len(missing)} thành viên không có")
             continue
-        role = "null" if name in cfg.null_columns or not per_member else "source"
+        role = "null" if name in null_keys or not per_member else "source"
         if tgt is None:
-            added.append(name)
+            added.append(spelled)
         sample_col = next(iter(per_member.values()), None)
+        shown = otype if dec or sample_col is None or name in as_text else _widest_type_string(per_member)
         columns.append(CanonicalColumn(
-            name=name, role=role, oracle_type=otype, decimal=dec, checked=checked,
+            name=spelled, role=role, sql_type=otype, decimal=dec, checked=checked,
             in_target=tgt is not None, missing_in=missing if per_member else [], null_members=list(odd),
             snapshot={
-                "name": name,
-                "data_type": otype if dec or sample_col is None or name in as_text else _widest_type_string(per_member),
+                "name": spelled,
+                "data_type": shown if d.name == "oracle" else d.display(otype),
                 "nullable": True,
             },
         ))
@@ -411,14 +453,36 @@ def member_select(
     period: Optional[str],
     member_columns: list[dict[str, Any]],
     table_ordinal: int,
+    dialect: Optional[dl.Dialect] = None,
 ) -> str:
     """The SELECT of one member, emitting the canonical columns in order."""
-    from app.core.config import settings
-    from app.services.codegen.numeric_profile import assert_code, oracle_number_cast, rounding_accepted
-    from app.services.codegen.seatunnel_generator import (
-        _oracle_singlestore_temporal_expr,
-        _oracle_text_serialization_expr,
+    d = dialect or dl.for_db("oracle")
+    if d.name == "oracle":
+        return oracle_member_select(
+            cfg, contract, owner=owner, table=table, code=code, period=period,
+            member_columns=member_columns, table_ordinal=table_ordinal,
+        )
+    return _cast_member_select(
+        d, cfg, contract, owner=owner, table=table, code=code, period=period,
+        member_columns=member_columns,
     )
+
+
+def oracle_member_select(
+    cfg: SourceSetConfig,
+    contract: Contract,
+    *,
+    owner: str,
+    table: str,
+    code: str,
+    period: Optional[str],
+    member_columns: list[dict[str, Any]],
+    table_ordinal: int,
+) -> str:
+    """An Oracle member: checked casts carry the codes the numeric guard
+    decodes; dates keep the platform's projection."""
+    from app.services.codegen.numeric_profile import assert_code, oracle_number_cast, rounding_accepted
+    from app.services.codegen.seatunnel_generator import _oracle_text_serialization_expr
 
     have = {str(c["name"]).upper(): c for c in member_columns}
     parts: list[str] = []
@@ -426,16 +490,16 @@ def member_select(
         alias = f'"{col.name}"'
         if col.role == "member":
             _t, literal, _d = _constant_type(_target_like(col), code)
-            parts.append(f"CAST({literal} AS {col.oracle_type}) AS {alias}")
+            parts.append(f"CAST({literal} AS {col.sql_type}) AS {alias}")
             continue
         if col.role == "period":
             value = cfg.period_value(period) if period else ""
             _t, literal, _d = _constant_type(_target_like(col), value)
-            parts.append(f"CAST({literal} AS {col.oracle_type}) AS {alias}")
+            parts.append(f"CAST({literal} AS {col.sql_type}) AS {alias}")
             continue
-        member = have.get(col.name)
+        member = have.get(col.name.upper())
         if col.role == "null" or member is None or f"{owner}.{table}" in col.null_members:
-            parts.append(f"CAST(NULL AS {col.oracle_type}) AS {alias}")
+            parts.append(f"CAST(NULL AS {col.sql_type}) AS {alias}")
             continue
         base = str(member["base_type"]).upper()
         if col.decimal and _family(base) == "number":
@@ -454,36 +518,77 @@ def member_select(
         if text_expr:
             parts.append(text_expr.rsplit(" AS ", 1)[0] + f" AS {alias}")
             continue
-        # Years below 1000 become NULL only where SingleStore DATETIME cannot
-        # hold them; an Iceberg target keeps them, as its other loads do.
-        temporal = None if (
-            settings.USE_ICEBERG_SINK or col.oracle_type.startswith(("VARCHAR2", "NVARCHAR2", "CLOB", "NCLOB"))
-        ) else _oracle_singlestore_temporal_expr(str(member["name"]), str(member["data_type"]))
-        if temporal:
-            parts.append(temporal.rsplit(" AS ", 1)[0] + f" AS {alias}")
-            continue
         q = f'src."{member["name"]}"'
-        textual = col.oracle_type.startswith(("VARCHAR2", "NVARCHAR2")) or col.oracle_type in ("CLOB", "NCLOB")
+        textual = col.sql_type.startswith(("VARCHAR2", "NVARCHAR2")) or col.sql_type in ("CLOB", "NCLOB")
         if textual and _family(base) == "number":
             parts.append(f"TO_CHAR({q}) AS {alias}")
             continue
         if textual and _family(base) == "temporal":
             parts.append(f"TO_CHAR({q}, 'YYYY-MM-DD HH24:MI:SS') AS {alias}")
             continue
-        if col.oracle_type in ("CLOB", "NCLOB") and _family(base) == "text":
-            q = f"TO_{'N' if col.oracle_type == 'NCLOB' else ''}CLOB({q})"
-        elif col.oracle_type.startswith("NVARCHAR2") and base in ("VARCHAR2", "CHAR"):
+        if col.sql_type in ("CLOB", "NCLOB") and _family(base) == "text":
+            q = f"TO_{'N' if col.sql_type == 'NCLOB' else ''}CLOB({q})"
+        elif col.sql_type.startswith("NVARCHAR2") and base in ("VARCHAR2", "CHAR"):
             q = f"TO_NCHAR({q})"
         parts.append(f"{q} AS {alias}")
     link = f"@{cfg.db_link}" if cfg.db_link else ""
     return f'SELECT {", ".join(parts)} FROM "{owner}"."{table}"{link} src'
 
 
+def _cast_member_select(
+    d: dl.Dialect,
+    cfg: SourceSetConfig,
+    contract: Contract,
+    *,
+    owner: str,
+    table: str,
+    code: str,
+    period: Optional[str],
+    member_columns: list[dict[str, Any]],
+) -> str:
+    """A PostgreSQL / MySQL / SQL Server member: every column cast to the
+    contract's type, so every reader emits exactly the same schema."""
+    from app.services.codegen.numeric_profile import rounding_accepted
+
+    have = {str(c["name"]).upper(): c for c in member_columns}
+    key = f"{owner}.{table}"
+    parts: list[str] = []
+    for col in contract.columns:
+        alias = d.quote(col.name)
+        if col.role in ("member", "period"):
+            value = code if col.role == "member" else (cfg.period_value(period) if period else "")
+            _constant_type(_target_like(col), value)  # refuses a value the column cannot hold
+            parts.append(f"{d.cast(value if col.decimal else d.literal(value), col.sql_type)} AS {alias}")
+            continue
+        member = have.get(col.name.upper())
+        if col.role == "null" or member is None or key in col.null_members:
+            parts.append(f"{d.cast('NULL', col.sql_type)} AS {alias}")
+            continue
+        q = "src." + d.quote(str(member["name"]))
+        family = _family(str(member["base_type"]))
+        textual = col.sql_type.startswith(("VARCHAR2", "NVARCHAR2")) or col.sql_type in ("CLOB", "NCLOB")
+        if col.decimal and family == "number":
+            p, s = col.decimal
+            if _fits(member, p, s):
+                expr = d.cast(q, f"NUMBER({p},{s})")
+            else:
+                expr = d.checked_number(
+                    q, p, s, f"{dl.OVERFLOW_MARKER} {key}.{col.name} DECIMAL({p},{s})",
+                    check_scale=not rounding_accepted({"p": p, "s": s}),
+                )
+        elif textual and family in ("number", "temporal", "boolean"):
+            expr = d.cast(d.to_text(q, family), col.sql_type)
+        else:
+            expr = d.cast(q, col.sql_type)
+        parts.append(f"{expr} AS {alias}")
+    return f"SELECT {', '.join(parts)} FROM {d.table_ref(owner, table)} src"
+
+
 def _target_like(col: CanonicalColumn) -> Optional[TargetColumn]:
     if col.decimal:
         return TargetColumn(col.name, "decimal", f"decimal({col.decimal[0]},{col.decimal[1]})",
                             precision=col.decimal[0], scale=col.decimal[1])
-    m = re.search(r"\((\d+)", col.oracle_type)
+    m = re.search(r"\((\d+)", col.sql_type)
     n = int(m.group(1)) if m else 4000
     return TargetColumn(col.name, "varchar", f"varchar({n})", char_length=n)
 

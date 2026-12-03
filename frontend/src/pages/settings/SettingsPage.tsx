@@ -63,10 +63,6 @@ function useSettingsGroups(): NavGroup[] {
     {
       heading: t('settings.groups.system'),
       items: [
-        // 2026-05-21 Settings nav audit: AI was a separate top-level item
-        // duplicating the `llm` config tab inside System Settings. Pulled it
-        // inside System Settings (see SystemSettingsPage `llm` tab → renders
-        // AiSettingsTab) and dropped the standalone entry.
         { key: 'system', label: t('settings.nav.system'), adminOnly: true },
         // Source catalog crawl schedule (the wizard reads tables and columns
         // from that cache).

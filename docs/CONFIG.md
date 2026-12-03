@@ -129,5 +129,4 @@ Các biến dưới đây có sẵn trong `.env.example`, chỉ đổi khi biế
 | `AUTH_COOKIE_SAMESITE` | `lax` | Thuộc tính SameSite của cookie đăng nhập |
 | `DEBUG`, `LOG_LEVEL`, `LOG_FORMAT` | `false`, `INFO`, `json` | Ghi log |
 | `DATALAKE_DIALECT` | `starrocks` | Máy truy vấn lake. Giữ `starrocks` — cấu hình duy nhất đã được kiểm thử |
-| `USE_ICEBERG_SINK` | `true` | Ghi vào bảng Iceberg. Giữ `true` — thành công một phần, công bố an toàn và đối soát đều dựa trên Iceberg |
 | `ALLOW_INTERNAL_DB_TEST` | `false` | `true` bỏ kiểm tra dải mạng khi test kết nối — chỉ dùng khi phát triển |

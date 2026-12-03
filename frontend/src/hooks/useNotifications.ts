@@ -93,6 +93,17 @@ export function useSubscription() {
   });
 }
 
+/** Whether the platform has a server for email / Telegram at all. A channel
+ *  without one never delivers, whatever the user subscribes to. */
+export function useNotificationChannels() {
+  return useQuery({
+    queryKey: [...QK, 'channels'],
+    queryFn: async () =>
+      (await api.get<{ email: boolean; telegram: boolean }>('/notifications/channels')).data,
+    staleTime: 60_000,
+  });
+}
+
 export function useUpdateSubscription() {
   const qc = useQueryClient();
   return useMutation({

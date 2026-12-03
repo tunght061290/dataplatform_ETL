@@ -227,32 +227,6 @@ def _row(ordinal, sink, prior):
     }
 
 
-@pytest.mark.asyncio
-async def test_a_successful_job_leaves_the_skipped_table_failed(monkeypatch):
-    from orchestration.assets import _singlestore_run_metrics as m
-
-    conn = _FakeConn([_row(0, "V_A", "running"), _row(1, "V_B", "failed")])
-    monkeypatch.setattr(m.asyncpg, "connect", AsyncMock(return_value=conn))
-
-    status = await m.finalize_singlestore_table_runs(
-        "61ed5a2e-f24f-4a48-b050-1339b9b48856", seatunnel_job_id="7",
-        raw_terminal_status="success", error_message=None,
-        table_metrics={"v_a_v2": {"rows_read": 5, "rows_written": 5}}, started_ts=0.0,
-    )
-
-    updated = [
-        args[-1] for sql, args in conn.executed
-        if sql.startswith("UPDATE pipeline_table_runs SET status=")
-    ]
-    assert updated == [100]  # V_B, closed at trigger, is not touched
-    counters = next(
-        args for sql, args in conn.executed
-        if sql.startswith("UPDATE pipeline_runs SET tables_succeeded")
-    )
-    assert counters[:2] == (1, 1)
-    assert status == "partial_success"
-
-
 # ── a retry of the skipped table is judged on the real reason ─────────────
 
 def _contract_pipe():

@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, String, func
 from sqlalchemy.dialects.postgresql import ARRAY, INET, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,27 +48,6 @@ class User(Base):
         String(16), nullable=False, default="local", server_default="local"
     )
     ldap_dn: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
-
-    # ABAC Wave 1 — Proposal 001 v2 (migration 069)
-    org_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("organizations.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    manager_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    department: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    clearance_level: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default="1"
-    )
-    employee_type: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="FTE", server_default="FTE"
-    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

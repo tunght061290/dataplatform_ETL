@@ -271,13 +271,13 @@ export function SnapshotFields({ extra, setExtra, errors }: ExtraFieldProps) {
   return (
     <div className="space-y-4">
       <Field label="Thư mục gốc chứa snapshot" required htmlFor="extra-base" error={errors.remote_base_path}
-        hint="Thư mục chứa các folder snapshot theo thời điểm (vd F:\FTP\HRM\20261128_2300).">
+        hint="Thư mục chứa các thư mục snapshot theo thời điểm, đọc qua SFTP (Linux hoặc Windows OpenSSH).">
         <Input
           id="extra-base"
           className="font-mono"
           value={str(extra.remote_base_path)}
           onChange={(e) => setExtra({ remote_base_path: e.target.value })}
-          placeholder={'F:\\FTP\\HRM'}
+          placeholder="/data/exports hoặc D:\\exports"
           aria-invalid={!!errors.remote_base_path}
         />
       </Field>
@@ -302,6 +302,75 @@ export function SnapshotFields({ extra, setExtra, errors }: ExtraFieldProps) {
           aria-invalid={!!errors.ssh_fingerprint}
         />
       </Field>
+      <SnapshotFileContract extra={extra} setExtra={setExtra} errors={errors} />
     </div>
+  );
+}
+
+const DELIMITERS = [
+  { value: '|', label: '| (gạch đứng)' },
+  { value: ';', label: '; (chấm phẩy)' },
+  { value: ',', label: ', (phẩy)' },
+  { value: '\t', label: 'Tab' },
+];
+const ENCODINGS = ['utf-8-sig', 'utf-8', 'cp1258', 'latin-1'];
+const DEFAULT_METADATA_FILE = 'information_schema_columns.csv';
+
+/** How the source writes its folders. Defaults are the first source's
+ *  convention, so most connections never open this. */
+function SnapshotFileContract({ extra, setExtra, errors }: ExtraFieldProps) {
+  const metadataFile = extra.metadata_file === undefined ? DEFAULT_METADATA_FILE : str(extra.metadata_file);
+  const hasMetadata = metadataFile !== '';
+  const delimiter = extra.delimiter === undefined ? '|' : str(extra.delimiter);
+  const encoding = extra.encoding === undefined ? 'utf-8-sig' : str(extra.encoding);
+  const folderFormat = extra.folder_format === undefined ? '%Y%m%d_%H%M%S' : str(extra.folder_format);
+  const select = 'h-9 w-full rounded-md border bg-background px-2 text-sm';
+  return (
+    <details className="rounded-md border px-3 py-2">
+      <summary className="cursor-pointer select-none text-sm font-medium">Quy ước file (nâng cao)</summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="col-span-full flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={hasMetadata}
+            onChange={(e) => setExtra({ metadata_file: e.target.checked ? DEFAULT_METADATA_FILE : '' })}
+          />
+          Mỗi thư mục có file mô tả cột (metadata)
+        </label>
+        {hasMetadata ? (
+          <Field label="Tên file metadata" htmlFor="extra-meta" error={errors.metadata_file}
+            hint="Export của information_schema.columns.">
+            <Input id="extra-meta" className="font-mono" value={metadataFile}
+              onChange={(e) => setExtra({ metadata_file: e.target.value })} />
+          </Field>
+        ) : (
+          <p className="col-span-full text-xs text-muted-foreground">
+            Mỗi file .csv là một bảng; cột lấy từ dòng tiêu đề, kiểu văn bản.
+          </p>
+        )}
+        <Field label="Ký tự phân cách" htmlFor="extra-delim" error={errors.delimiter}>
+          <select id="extra-delim" className={select} value={delimiter}
+            onChange={(e) => setExtra({ delimiter: e.target.value })}>
+            {DELIMITERS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Bảng mã" htmlFor="extra-enc" error={errors.encoding}>
+          <select id="extra-enc" className={select} value={encoding}
+            onChange={(e) => setExtra({ encoding: e.target.value })}>
+            {ENCODINGS.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </Field>
+        <Field label="Giá trị NULL" htmlFor="extra-null" error={errors.null_marker}>
+          <Input id="extra-null" className="font-mono"
+            value={extra.null_marker === undefined ? '\\N' : str(extra.null_marker)}
+            onChange={(e) => setExtra({ null_marker: e.target.value })} />
+        </Field>
+        <Field label="Định dạng tên thư mục" htmlFor="extra-folder" error={errors.folder_format}
+          hint="Mã strftime, vd %Y%m%d_%H%M%S → 20261201_080000.">
+          <Input id="extra-folder" className="font-mono" value={folderFormat}
+            onChange={(e) => setExtra({ folder_format: e.target.value })} />
+        </Field>
+      </div>
+    </details>
   );
 }

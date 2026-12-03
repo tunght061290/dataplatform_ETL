@@ -37,34 +37,6 @@ def _stub_db(monkeypatch, st, open_status="running"):
 
 
 @pytest.mark.asyncio
-async def test_the_incident_path_marks_the_run_failed(monkeypatch):
-    """The exact failure of the morning: the open-intent lookup raises."""
-    from orchestration.assets import _schema_rebuild as sr
-    from orchestration.assets import seatunnel as st
-
-    class Client:
-        async def __aenter__(self): return self
-        async def __aexit__(self, *a): pass
-        async def list_running_jobs(self, **k): return []
-
-    monkeypatch.setattr(st, "SeaTunnelClient", Client)
-    monkeypatch.setattr(st.settings, "USE_ICEBERG_SINK", False)
-    _stub_db(monkeypatch, st)
-    missing = RuntimeError('relation "batch_publish_intents" does not exist')
-    monkeypatch.setattr(sr, "heal_publish_intents", AsyncMock(side_effect=missing))
-    monkeypatch.setattr(sr, "open_publish_intents_for_pipeline", AsyncMock(side_effect=missing))
-
-    with pytest.raises(RuntimeError, match="batch_publish_intents"):
-        await st._run_all_waves(_ctx(), _cfg(st))
-
-    st.db.mark_terminal.assert_awaited_once()
-    kwargs = st.db.mark_terminal.await_args.kwargs
-    assert kwargs["status"] == "failed"
-    assert "batch_publish_intents" in kwargs["error_message"]
-    assert st.db.mark_table_runs_terminal.await_args.kwargs["status"] == "failed"
-
-
-@pytest.mark.asyncio
 async def test_a_run_already_finalized_is_left_alone(monkeypatch):
     """Expected failures finalize the run themselves, with better detail."""
     from orchestration.assets import seatunnel as st

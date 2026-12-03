@@ -212,7 +212,7 @@ class PipelineTableRunRepository:
         Pipeline-level latest status is insufficient: the newest run may be a
         successful retry of a different subset. Incremental cleanup must look
         at the latest attempt of the exact table or it can leave an older
-        partially auto-committed tail in SingleStore.
+        partially loaded range in the target.
         """
         if not table_ids:
             return {}

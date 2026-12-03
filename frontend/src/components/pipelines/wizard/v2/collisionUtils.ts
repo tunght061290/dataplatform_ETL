@@ -32,7 +32,7 @@ export function computeSinkTable(
   sinkOverrides: Record<string, string>,
   prefixSlug = '',
 ): string {
-  // A source set names its own target (BILLING_CCS_ALL_DANHBA_DDS_TONGHOP).
+  // A source set names its own target (ORDERS_ALL).
   if (row.sourceSet && row.sinkTable) return row.sinkTable;
   const key = rowKey(row);
   const override = sinkOverrides[key]?.trim();

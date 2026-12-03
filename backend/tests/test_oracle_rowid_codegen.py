@@ -78,7 +78,6 @@ def _plan(table, slices=None, *, reader_limit=2):
 def _render(table, plan, *, pipe=None, conn=None, columns=None, **kw):
     return gen.generate_seatunnel_hocon_for_tables(
         pipe or _pipe(parallelism=8), conn or _conn(), [table],
-        use_iceberg=kw.pop("use_iceberg", True),
         columns_by_table=columns if columns is not None else _columns([table]),
         partition_values_by_table={(table.source_schema or "", table.source_table): plan},
         **kw,
@@ -200,7 +199,7 @@ def test_no_physical_plan_keeps_existing_sql_unchanged():
     [table] = _tables(1)
     pipe = _pipe()
     conn = _conn()
-    kwargs = dict(use_iceberg=False, columns_by_table=_columns([table]))
+    kwargs = dict(columns_by_table=_columns([table]))
     assert gen.generate_seatunnel_hocon_for_tables(pipe, conn, [table], **kwargs) == gen.generate_seatunnel_hocon_for_tables(
         pipe, conn, [table], partition_values_by_table={}, **kwargs,
     )

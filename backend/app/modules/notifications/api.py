@@ -34,7 +34,9 @@ from app.core.security import JWTError, decode_token
 from app.middleware.rate_limit import limiter
 from app.models.user import User
 
+from .dispatchers.channel_config import channels_ready
 from .schemas import (
+    ChannelStatusOut,
     InboxResponse,
     MatrixBulkUpdate,
     MatrixRowOut,
@@ -203,6 +205,17 @@ async def get_subscription(
 ):
     svc = NotificationService(db)
     return await svc.get_subscription(user.id)
+
+
+@router.get("/channels", response_model=ChannelStatusOut)
+async def get_channel_status(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Whether the platform can send email / Telegram at all, so the settings
+    page can say which channels will actually reach the user."""
+    ready = await channels_ready(db)
+    return ChannelStatusOut(email=ready["email"], telegram=ready["telegram"])
 
 
 @router.patch("/subscription", response_model=SubscriptionOut)

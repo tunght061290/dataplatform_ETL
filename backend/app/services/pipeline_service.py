@@ -142,54 +142,15 @@ def derive_sink_table_convention(
     return "_".join(p.strip() for p in parts if p).upper()
 
 
-def _apply_sink_convention(
-    tables: list[PipelineTableCreate], sink_prefix: str
-) -> list[PipelineTableCreate]:
-    """Normalize each sink name, deriving one only when none was supplied.
-
-    ``<PREFIX>_<SCHEMA>_<TABLE>`` is the default, not a cage. Replacing every
-    supplied name meant an operator who renamed a target watched the save
-    succeed and the old name come straight back, with nothing said — the wizard
-    already resolves an override ahead of the convention, and the answer was
-    discarded here.
-
-    Upper-casing still holds the line the override was protecting: SingleStore
-    never receives a mixed-case target. The name itself is the operator's.
-    """
-    guard = f"{(sink_prefix or '').strip().upper()}_"
-    out: list[PipelineTableCreate] = []
-    for t in tables:
-        supplied = (t.sink_table or "").strip().upper()
-        # The prefix is the part that must not be negotiable: SingleStore has a
-        # flat namespace, so it is what keeps two sources with the same table
-        # name off the same target. Everything after it is the operator's.
-        keep = bool(supplied) and len(guard) > 1 and supplied.startswith(guard)
-        if getattr(t, "source_set", None) and supplied:
-            # A set's target is named by the business list it replaces
-            # (BILLING_CCS_ALL_DANHBA_DDS_TONGHOP reads CCBS), never derived
-            # from one source table.
-            keep = True
-        out.append(
-            t.model_copy(
-                update={
-                    "sink_table": supplied if keep else derive_sink_table_convention(
-                        sink_prefix, t.source_schema, t.source_table or ""
-                    )
-                }
-            )
-        )
-    return out
-
-
 def _apply_lake_sink_convention(
     tables: list[PipelineTableCreate],
     sink_prefix: str,
     existing: "dict[tuple[str, str], str] | None" = None,
 ) -> list[PipelineTableCreate]:
-    """Iceberg/StarRocks naming: the SingleStore convention, minus its cage.
+    """Iceberg/StarRocks naming of each target table.
 
-    New targets get the same `<PREFIX>_<SCHEMA>_<TABLE>` UPPERCASE default as
-    the SingleStore deployment (2026-09-26 — the Lake used to lowercase, so
+    New targets get the `<PREFIX>_<SCHEMA>_<TABLE>` UPPERCASE default
+    (2026-09-26 — the Lake used to lowercase, so
     the Oracle name typed as-is did not resolve on a case-sensitive StarRocks
     catalog). A name the operator typed is kept, upper-cased; the Iceberg
     namespace already separates it, so the prefix is not forced.
@@ -357,8 +318,15 @@ def _check_source_set_tables(source_conn, tables) -> bool:
             "Pipeline có bảng gộp nhiều nguồn chỉ được chứa bảng gộp; hãy tách "
             "bảng thường sang pipeline khác."
         )
-    if getattr(source_conn, "db_type", None) != "oracle":
-        raise ValidationException("Bảng gộp nhiều nguồn hiện chỉ hỗ trợ nguồn Oracle.")
+    from app.services.source_set import dialects
+    from app.services.source_set.config import parse_config
+
+    try:
+        dialect = dialects.for_db(getattr(source_conn, "db_type", None))
+    except ValueError as exc:
+        raise ValidationException(str(exc)) from exc
+    if not dialect.db_link and any(parse_config(t.source_set).db_link for t in sets):
+        raise ValidationException(f"Db link chỉ dùng với nguồn Oracle, không dùng với {dialect.label}.")
     return True
 
 
@@ -550,7 +518,6 @@ class PipelineService:
         pipeline.
         """
         await self._assert_snapshot_namespace_available(config)
-        await self._assert_snapshot_quality_connection(config)
         pipe = Pipeline(
             name=payload.name,
             description=payload.description,
@@ -587,8 +554,7 @@ class PipelineService:
             raw_database=config.raw_database or config.target_database,
             raw_table_name_mode=config.raw_table_name_mode,
             source_code=config.source_code,
-            execution_owner="dataplatform_worker_97",
-            loader="direct_ssh",
+            loader="sftp",
         )
         return created
 
@@ -641,26 +607,6 @@ class PipelineService:
                     "hoặc mã nguồn khác để "
                     "không ghi đè bảng."
                 )
-
-    async def _assert_snapshot_quality_connection(
-        self, config: SnapshotPipelineConfig
-    ) -> None:
-        """Quality audit is optional, but a selected sink must be usable Oracle."""
-        if config.quality_connection_id is None:
-            return
-        connection = await self.conn_repo.get_by_id(config.quality_connection_id)
-        if connection is None:
-            raise NotFoundException(
-                f"quality_connection {config.quality_connection_id} không tồn tại"
-            )
-        if connection.db_type != "oracle":
-            raise ValidationException(
-                "Nhật ký đối soát Snapshot SSH yêu cầu connection loại Oracle"
-            )
-        if not connection.encrypted_password or not connection.password_iv:
-            raise ValidationException(
-                "Connection Oracle ghi đối soát chưa có mật khẩu"
-            )
 
     async def _update_snapshot_direct(
         self, pipe: Pipeline, payload: PipelineUpdate
@@ -743,10 +689,7 @@ class PipelineService:
             pipe.source_connection_id = payload.source_connection_id
 
         await self._assert_snapshot_namespace_available(config, exclude_id=pipe.id)
-        await self._assert_snapshot_quality_connection(config)
-        # JSON mode: `quality_connection_id` is a UUID, which the JSONB column
-        # cannot take as is — every edit of a pipeline that logs quality
-        # failed with a 500 (rename of HRM, 22/10/2026).
+        # JSON mode keeps the stored config JSON-safe (UUIDs, datetimes).
         pipe.snapshot_config = config.model_dump(mode="json")
 
         # Re-assert routing invariants on every update, including rows altered
@@ -784,15 +727,6 @@ class PipelineService:
                 "Hãy tăng Kích thước nhóm kết nối sau khi DBA nâng giới hạn "
                 "session, hoặc giảm số reader."
             )
-
-        # Native SingleStore has exactly one operator-managed physical target.
-        # Client/persisted compatibility fields cannot override .env routing.
-        if settings.DATALAKE_DIALECT.lower() == "singlestore":
-            from app.core.lakehouse_dsn import managed_lakehouse_database
-
-            managed_db = managed_lakehouse_database()
-            updates = {"sink_database": managed_db, "sink_schema": managed_db}
-            payload = payload.model_copy(update=updates)
 
         if payload.snapshot_config is not None:
             if source_conn.db_type != "snapshot_folder":
@@ -838,17 +772,11 @@ class PipelineService:
         # Resolve tables list (multi hoặc legacy single)
         tables_data = _resolve_tables_from_payload(payload)
 
-        # SingleStore has a flat target namespace and therefore needs a source
-        # prefix. Iceberg/StarRocks keeps the Lake namespace and the explicit
-        # sink name chosen by the operator, but names it UPPERCASE the same way.
-        if settings.DATALAKE_DIALECT.lower() == "singlestore":
-            tables_data = _apply_sink_convention(
-                tables_data, effective_sink_table_prefix(source_conn)
-            )
-        else:
-            tables_data = _apply_lake_sink_convention(
-                tables_data, effective_sink_table_prefix(source_conn)
-            )
+        # The Lake keeps its namespace and the explicit sink name chosen by the
+        # operator, named UPPERCASE with the source prefix.
+        tables_data = _apply_lake_sink_convention(
+            tables_data, effective_sink_table_prefix(source_conn)
+        )
 
         # [D-056] Per-table sync_mode validation: mọi row sync_mode='incremental'
         # (explicit hoặc fall back về pipeline-level) phải có watermark_column.
@@ -1252,22 +1180,6 @@ class PipelineService:
             raise ConflictException("Pipeline đã được người khác cập nhật. Hãy tải phiên bản mới và kiểm tra thay đổi trước khi lưu lại.")
         original_source_connection_id = pipe.source_connection_id
 
-        # SingleStore exposes one operator-managed physical namespace.  Treat
-        # wire fields as compatibility-only on update as well as create, so an
-        # older client cannot persist a per-pipeline override after the global
-        # target changes.
-        if settings.DATALAKE_DIALECT.lower() == "singlestore":
-            from app.core.lakehouse_dsn import managed_lakehouse_database
-
-            managed_db = managed_lakehouse_database()
-            normalized_updates = {}
-            if pipe.snapshot_config is not None or payload.sink_database is not None:
-                normalized_updates["sink_database"] = managed_db
-            if pipe.snapshot_config is not None or payload.sink_schema is not None:
-                normalized_updates["sink_schema"] = managed_db
-            if normalized_updates:
-                payload = payload.model_copy(update=normalized_updates)
-
         if pipe.snapshot_config is not None:
             return await self._update_snapshot_direct(pipe, payload)
         if payload.snapshot_config is not None:
@@ -1518,20 +1430,15 @@ class PipelineService:
                 pipe.source_connection_id
             )
             if _conn_for_slug is not None:
-                if settings.DATALAKE_DIALECT.lower() == "singlestore":
-                    new_data = _apply_sink_convention(
-                        new_data, effective_sink_table_prefix(_conn_for_slug)
-                    )
-                else:
-                    stored = {
-                        (row.source_schema or "", row.source_table or ""): row.sink_table
-                        for row in await self.tables_repo.list_by_pipeline(pipe.id)
-                    }
-                    new_data = _apply_lake_sink_convention(
-                        new_data,
-                        effective_sink_table_prefix(_conn_for_slug),
-                        existing=stored,
-                    )
+                stored = {
+                    (row.source_schema or "", row.source_table or ""): row.sink_table
+                    for row in await self.tables_repo.list_by_pipeline(pipe.id)
+                }
+                new_data = _apply_lake_sink_convention(
+                    new_data,
+                    effective_sink_table_prefix(_conn_for_slug),
+                    existing=stored,
+                )
             # [C6 2026-05-18] Cross-pipeline sink collision hard-block trên
             # update path — exclude_pipeline_id=pipe.id để self-overlap không
             # tính (vd user chỉ đổi sync_mode, sink giữ nguyên).

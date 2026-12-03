@@ -61,7 +61,7 @@ async def test_successful_lake_finalize_captures_counters_before_postmortem(monk
     async def judge(*a,**kw):
         events.append("judge")
         return SimpleNamespace(aggregate_status="success")
-    monkeypatch.setattr(settings,"USE_ICEBERG_SINK",True)
+    pass
     monkeypatch.setattr(settings,"BATCH_PARTIAL_SUCCESS_ENABLED",True)
     monkeypatch.setattr(ev,"persist_terminal_evidence",save)
     monkeypatch.setattr(PipelinePostmortemService,"evaluate_run",judge)

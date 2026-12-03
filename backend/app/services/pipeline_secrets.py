@@ -59,13 +59,9 @@ def resolve_source_password(
 
 
 def resolve_sink_password() -> str:
-    """The ``${SINK_PASSWORD}`` value: the lake's own DSN password."""
-    if settings.USE_ICEBERG_SINK:
-        return ""
-    from app.core.starrocks_dsn import parse_starrocks_dsn
-
-    dsn = settings.LAKEHOUSE_URL or settings.STARROCKS_URL
-    return (parse_starrocks_dsn(dsn).password or "") if dsn else ""
+    """The ``${SINK_PASSWORD}`` value: none — the Iceberg sink authenticates
+    through the REST catalog settings, not a JDBC password."""
+    return ""
 
 
 def _escape_hocon_string(value: str) -> str:

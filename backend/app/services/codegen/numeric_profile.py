@@ -269,52 +269,8 @@ def _probe_columns_sync(
 async def fetch_sink_decimal_types(
     namespace: str, table: str,
 ) -> Optional[dict[str, tuple[int, int]]]:
-    """Return decimal columns from the active physical sink.
-
-    SingleStore uses ``information_schema.columns``. Iceberg deployments keep
-    the historical REST catalog lookup. This prevents the SS fork from making
-    a stale DNS call to the removed Iceberg service on every profile refresh.
-    """
-    if not settings.USE_ICEBERG_SINK:
-        import aiomysql
-
-        from app.core.starrocks_dsn import parse_starrocks_dsn
-
-        cfg = parse_starrocks_dsn(settings.STARROCKS_URL)
-        from app.core.lakehouse_dsn import managed_lakehouse_database
-
-        database = managed_lakehouse_database()
-        if not database:
-            return None
-        conn = None
-        try:
-            conn = await aiomysql.connect(
-                **cfg.aiomysql_kwargs(connect_timeout=10, include_db=True)
-            )
-            cur = await conn.cursor()
-            try:
-                await cur.execute(
-                    "SELECT COLUMN_NAME, NUMERIC_PRECISION, NUMERIC_SCALE "
-                    "FROM information_schema.columns "
-                    "WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s "
-                    "AND DATA_TYPE IN ('decimal', 'numeric')",
-                    (database, table),
-                )
-                rows = await cur.fetchall()
-                return {
-                    str(name): (int(precision), int(scale))
-                    for name, precision, scale in rows
-                    if precision is not None and scale is not None
-                }
-            finally:
-                await cur.close()
-        except Exception as e:  # noqa: BLE001 — profile falls back to source
-            logger.warning("sink_schema_fetch_failed", table=table, error=str(e))
-            return None
-        finally:
-            if conn is not None:
-                conn.close()
-
+    """Decimal columns of the existing Iceberg target, read from the REST
+    catalog."""
     url = (
         f"{settings.ICEBERG_REST_URI.rstrip('/')}/v1/namespaces/"
         f"{namespace}/tables/{table}"

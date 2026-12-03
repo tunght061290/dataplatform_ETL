@@ -12,10 +12,10 @@ import { useAuthStore } from '@/stores/authStore';
 import type { Pipeline, PipelineTable, SourceSetPreview } from '@/types/pipeline';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
-// [OpenSpec 011] What each source-set target holds: its months (or last
-// snapshot), whether a process outside the platform still writes it, and the
-// schemas the source added since it was saved ("Đưa vào" takes one in from the
-// next run). One row per target so a pipeline of 13 sets stays readable.
+// [OpenSpec 011] What each source-set target holds: its periods (or last
+// snapshot) and the members the source added since it was saved ("Đưa vào"
+// takes one in from the next run). One row per target so a pipeline of many
+// sets stays readable.
 
 const STATUS: Record<string, { label: string; variant: 'default' | 'secondary' | 'outline' }> = {
   provisional: { label: 'Tạm', variant: 'outline' },
@@ -24,11 +24,13 @@ const STATUS: Record<string, { label: string; variant: 'default' | 'secondary' |
 };
 
 const fmt = (n: number | null | undefined) => (n ?? 0).toLocaleString('vi-VN');
-const periodLabel = (p: string) => (p.length === 6 ? `${p.slice(4)}/${p.slice(0, 4)}` : p);
-const keyLabel = (k: string) => (k === '*' ? 'cả bảng' : k.replace('|', ' · '));
+// 2026 · 10/2026 · 03/10/2026
+const periodLabel = (p: string) =>
+  p.length === 8 ? `${p.slice(6)}/${p.slice(4, 6)}/${p.slice(0, 4)}` : p.length === 6 ? `${p.slice(4)}/${p.slice(0, 4)}` : p;
+const EVERY: Record<string, string> = { run: 'mỗi lần chạy', day: 'mỗi ngày', month: 'mỗi tháng' };
 
-function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
-  pipe: Pipeline; tb: PipelineTable; canEdit: boolean; isAdmin: boolean; showWatch: boolean;
+function Row({ pipe, tb, canEdit, isAdmin }: {
+  pipe: Pipeline; tb: PipelineTable; canEdit: boolean; isAdmin: boolean;
 }) {
   const qc = useQueryClient();
   const cfg = tb.source_set!;
@@ -36,9 +38,6 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
   const [check, setCheck] = useState<SourceSetPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const periods = Object.entries(state.periods ?? {}).sort(([a], [b]) => b.localeCompare(a)).slice(0, 3);
-  const loaded = periods.length > 0 || !!state.snapshot;
-  const watch = state.watch;
-  const compare = loaded ? watch?.trial_compare : undefined;
   const refresh = () => qc.invalidateQueries({ queryKey: ['pipelines', pipe.id] });
 
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -82,8 +81,8 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
     refresh();
   });
 
-  // Unblocking reloads the scope and "Bỏ qua" permanently drops a source
-  // schema — both ask first now (they ran on one click).
+  // Unblocking reloads the scope and "Bỏ qua" permanently drops a member —
+  // both ask first.
   const [pendingAction, setPendingAction] = useState<null | { kind: 'unblock' } | { kind: 'exclude'; code: string }>(null);
 
   const notes: React.ReactNode[] = [];
@@ -102,21 +101,12 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
       </div>,
     );
   }
-  if (compare && compare.keys > 0) {
-    const diff = Object.entries(compare.different);
-    notes.push(
-      <div key="compare" className="text-muted-foreground">
-        So với {cfg.trial_of}: {compare.equal}/{compare.keys} nhóm trùng số dòng
-        {diff.length > 0 && ` · lệch ${diff.slice(0, 4).map(([k, [a, b]]) => `${keyLabel(k)}: ${fmt(a)} → ${fmt(b)}`).join('; ')}`}
-      </div>,
-    );
-  }
   if (check && (check.new.length || check.missing.length || check.blocked)) {
     notes.push(
       <div key="check" className="flex flex-wrap items-center gap-1.5">
         {check.blocked && <span className="text-destructive">{check.blocked}</span>}
         {check.missing.length > 0 && <span>Nguồn chưa có bảng của: {check.missing.join(', ')}.</span>}
-        {check.new.length > 0 && <span>Schema mới chưa nạp:</span>}
+        {check.new.length > 0 && <span>Thành viên mới chưa nạp:</span>}
         {check.new.map((code) => (
           <span key={code} className="inline-flex items-center gap-1">
             <Button type="button" size="sm" variant="outline" className="h-6 px-2 font-mono text-[11px]" disabled={!!busy} onClick={() => setMember(code, 'add')}>
@@ -141,7 +131,7 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
           ? `Bỏ qua ${pendingAction.code} khỏi ${tb.sink_table}?`
           : `Mở khóa ${tb.sink_table}?`}
         description={pendingAction?.kind === 'exclude'
-          ? 'Schema này sẽ không được nạp và không còn cảnh báo. Muốn nạp lại phải đưa nó vào danh sách bằng tay.'
+          ? 'Thành viên này sẽ không được nạp và không còn cảnh báo. Muốn nạp lại phải đưa nó vào danh sách bằng tay.'
           : 'Lượt chạy kế tiếp sẽ nạp lại phạm vi của bảng này. Chỉ mở khóa khi đã kiểm tra bảng đích.'}
         confirmLabel={pendingAction?.kind === 'exclude' ? 'Bỏ qua' : 'Mở khóa'}
         onConfirm={async () => {
@@ -159,10 +149,9 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
           </div>
         </td>
         <td className="py-2 pr-3">
-          <div className="flex flex-wrap gap-1">
-            <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">{cfg.kind === 'periodic' ? 'Theo tháng' : 'Hiện trạng'}</Badge>
-            {cfg.trial_of && <Badge variant="outline" className="px-1.5 py-0 text-[10px]">chạy thử</Badge>}
-          </div>
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+            {cfg.kind === 'periodic' ? 'Theo kỳ' : `Hiện trạng · ${EVERY[cfg.snapshot_every ?? 'run']}`}
+          </Badge>
         </td>
         <td className="py-2 pr-3">
           {cfg.kind === 'periodic' ? (
@@ -187,21 +176,6 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
             <span className="text-muted-foreground">Chưa chụp lần nào</span>
           )}
         </td>
-        {showWatch && <td className="py-2 pr-3">
-          {watch?.at ? (
-            watch.external_write ? (
-              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400" title={`Kiểm lúc ${formatAppDateTime(watch.at)}`}>
-                <AlertTriangle className="h-3.5 w-3.5" /> Còn ghi ({formatAppDateTime(watch.at)})
-              </span>
-            ) : (
-              <span className="text-muted-foreground" title={`Kiểm lúc ${formatAppDateTime(watch.at)}`}>
-                Không{watch.last_external_write_at ? ` · lần cuối ${formatAppDateTime(watch.last_external_write_at)}` : ''}
-              </span>
-            )
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
-        </td>}
         <td className="py-2 text-right">
           {canEdit && (
             <Tooltip>
@@ -210,14 +184,14 @@ function Row({ pipe, tb, canEdit, isAdmin, showWatch }: {
                   {busy === 'check' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="left">Kiểm tra nguồn: schema mới / bảng còn thiếu</TooltipContent>
+              <TooltipContent side="left">Kiểm tra nguồn: thành viên mới / bảng còn thiếu</TooltipContent>
             </Tooltip>
           )}
         </td>
       </tr>
       {notes.length > 0 && (
         <tr>
-          <td colSpan={showWatch ? 5 : 4} className="space-y-1 pb-2 pl-2">{notes}</td>
+          <td colSpan={4} className="space-y-1 pb-2 pl-2">{notes}</td>
         </tr>
       )}
     </Fragment>
@@ -230,9 +204,6 @@ export default function SourceSetStatus({ pipe }: { pipe: Pipeline }) {
   const isAdmin = roles.includes('admin');
   const canEdit = isAdmin || roles.includes('de');
   const sets = (pipe.tables ?? []).filter((tb) => tb.source_set);
-  // Only where a process outside the platform is watched (the SingleStore
-  // targets the old ETL wrote); the lake's tables have no such writer.
-  const showWatch = sets.some((tb) => tb.source_set_state?.watch);
   if (sets.length === 0) return null;
   return (
     <section className="space-y-2">
@@ -245,13 +216,12 @@ export default function SourceSetStatus({ pipe }: { pipe: Pipeline }) {
                 <th className="py-2 pr-3 font-medium">Bảng đích · nguồn</th>
                 <th className="py-2 pr-3 font-medium">Cách nạp</th>
                 <th className="py-2 pr-3 font-medium">Đã nạp</th>
-                {showWatch && <th className="py-2 pr-3 font-medium">Ghi ngoài nền tảng</th>}
                 <th className="py-2" />
               </tr>
             </thead>
             <tbody>
               {sets.map((tb) => (
-                <Row key={tb.id} pipe={pipe} tb={tb} canEdit={canEdit} isAdmin={isAdmin} showWatch={showWatch} />
+                <Row key={tb.id} pipe={pipe} tb={tb} canEdit={canEdit} isAdmin={isAdmin} />
               ))}
             </tbody>
           </table>

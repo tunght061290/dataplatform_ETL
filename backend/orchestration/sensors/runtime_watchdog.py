@@ -36,6 +36,7 @@ from dagster import (
 from app.core.config import settings
 from app.modules.monitoring.runtime_health import (
     MEMORY_WARN_RATIO,
+    observing_long_enough,
     publish_heartbeat,
     read_heartbeats,
 )
@@ -51,6 +52,11 @@ _SELF_COMPONENT = "dagster_daemon"
 # whole point; the API is included because the worker cron can miss it during
 # its own restart window.
 _WATCHED = ("worker", "api")
+
+# One page per incident, then quiet until the process is back (it used to
+# page every minute for as long as a process stayed down).
+_ALERTED_PREFIX = "dp:runtime:alerted:"
+_ALERT_COOLDOWN_SEC = 3600
 
 
 async def _scan_once() -> dict[str, Any]:
@@ -68,6 +74,10 @@ async def _scan_once() -> dict[str, Any]:
     try:
         await publish_heartbeat(client, _SELF_COMPONENT)
         beats = await read_heartbeats(client)
+        # After a suspended host or a clock step every heartbeat reads stale
+        # until the processes publish again; no verdict before that.
+        steady = await observing_long_enough(client, "runtime_watchdog")
+        await _evaluate(client, beats, steady, summary, alerts)
     except Exception as exc:  # noqa: BLE001
         summary["errors"] += 1
         logger.error("runtime_watchdog_read_failed", error=str(exc))
@@ -75,6 +85,27 @@ async def _scan_once() -> dict[str, Any]:
     finally:
         await client.aclose()
 
+    for event in alerts:
+        try:
+            await emit_event_standalone(event)
+        except Exception as exc:  # noqa: BLE001
+            summary["errors"] += 1
+            logger.error(
+                "runtime_watchdog_emit_failed",
+                component=event.resource_id,
+                error=str(exc),
+            )
+    return summary
+
+
+async def _first_alert(client, key: str) -> bool:
+    """True the first time an incident is seen; marks it alerted."""
+    return bool(
+        await client.set(f"{_ALERTED_PREFIX}{key}", "1", nx=True, ex=_ALERT_COOLDOWN_SEC)
+    )
+
+
+async def _evaluate(client, beats, steady: bool, summary, alerts) -> None:
     by_component = {beat.component: beat for beat in beats}
     for component in _WATCHED:
         beat = by_component.get(component)
@@ -85,7 +116,12 @@ async def _scan_once() -> dict[str, Any]:
         summary["checked"] += 1
 
         if beat.stale:
+            if not steady:
+                summary["warming_up"] = True
+                continue
             summary["stale"].append({"component": component, "age_sec": beat.age_seconds})
+            if not await _first_alert(client, f"stale:{component}"):
+                continue
             alerts.append(
                 NotificationEvent(
                     event_type="ALERT_FIRING",
@@ -113,10 +149,26 @@ async def _scan_once() -> dict[str, Any]:
             )
             continue
 
+        if await client.delete(f"{_ALERTED_PREFIX}stale:{component}"):
+            alerts.append(
+                NotificationEvent(
+                    event_type="ALERT_RESOLVED",
+                    severity="info",
+                    resource_type="system",
+                    resource_id=f"runtime:{component}",
+                    resource_name=component,
+                    title=f"🟢 Tiến trình '{component}' đã hoạt động lại",
+                    action_url="/monitoring?tab=system",
+                    event_metadata={"component": component, "source": "runtime_watchdog"},
+                )
+            )
+
         if beat.memory_ratio is not None and beat.memory_ratio >= MEMORY_WARN_RATIO:
             summary["memory_pressure"].append(
                 {"component": component, "ratio": beat.memory_ratio}
             )
+            if not await _first_alert(client, f"memory:{component}"):
+                continue
             alerts.append(
                 NotificationEvent(
                     event_type="ALERT_FIRING",
@@ -138,18 +190,6 @@ async def _scan_once() -> dict[str, Any]:
                     },
                 )
             )
-
-    for event in alerts:
-        try:
-            await emit_event_standalone(event)
-        except Exception as exc:  # noqa: BLE001
-            summary["errors"] += 1
-            logger.error(
-                "runtime_watchdog_emit_failed",
-                component=event.resource_id,
-                error=str(exc),
-            )
-    return summary
 
 
 @sensor(

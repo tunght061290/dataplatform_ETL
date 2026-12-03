@@ -77,11 +77,6 @@ class UserUpdate(BaseModel):
     roles: Optional[list[str]] = Field(None, min_length=1)
     is_active: Optional[bool] = None
     note: Optional[str] = Field(None, max_length=200)
-    # ABAC attributes (migration 069). They drive persona scope and clearance
-    # checks but could not be set anywhere. `org_id: null` clears the unit
-    # (applied only when the key is sent — see UserService.update).
-    org_id: Optional[UUID] = None
-    clearance_level: Optional[int] = Field(None, ge=1, le=5)
 
     _check_roles = field_validator("roles")(_validate_roles)
 
@@ -102,8 +97,6 @@ class UserResponse(BaseModel):
     is_active: bool
     note: Optional[str] = None
     auth_source: str = "local"
-    org_id: Optional[UUID] = None
-    clearance_level: int = 1
     last_login_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime

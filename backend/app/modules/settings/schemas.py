@@ -13,7 +13,6 @@ SectionKey = Literal[
     "smtp",
     "telegram",
     "ldap",
-    "llm",
     "security",
     "data",
     "i18n",
@@ -81,16 +80,6 @@ class TestSmtpRequest(BaseModel):
 class TestTelegramRequest(BaseModel):
     bot_token: str
     chat_id: str
-
-
-class TestLlmRequest(BaseModel):
-    # 2026-05-20: + groq + ollama. Ollama cho phép api_key trống (self-host
-    # thường không yêu cầu auth khi chạy trong cùng network khép kín).
-    provider: Literal["gemini", "groq", "ollama", "openai", "anthropic"] = "gemini"
-    api_key: str = ""
-    model: Optional[str] = None
-    base_url: Optional[str] = None
-    prompt: str = "ping"
 
 
 class TestLdapRequest(BaseModel):

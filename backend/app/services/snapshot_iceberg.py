@@ -21,8 +21,8 @@ import structlog
 
 from app.core.config import settings
 from app.integrations.iceberg_client import ensure_namespace, get_iceberg_catalog
-from app.services.hrm_snapshot_contract import HISTORY_SUFFIX, raise_if_canceled
-from app.services.hrm_snapshot_metadata import iceberg_type, to_iceberg
+from app.services.snapshot_contract import HISTORY_SUFFIX, raise_if_canceled
+from app.services.snapshot_metadata import iceberg_type, to_iceberg
 
 logger = structlog.get_logger(__name__)
 
@@ -120,12 +120,13 @@ def _arrow(table, columns: list[list[Any]]) -> pa.Table:
 
 
 class StagedTable:
-    """The three open transactions of one source table, ready to publish."""
+    """The open transactions of one source table (Raw, Current and, unless
+    the pipeline keeps no history, the History slice), ready to publish."""
 
     def __init__(self, raw_table, current_table, history_table, slice_filter) -> None:
         self.tx_raw = raw_table.transaction()
         self.tx_current = current_table.transaction()
-        self.tx_history = history_table.transaction()
+        self.tx_history = history_table.transaction() if history_table is not None else None
         self._tables = (raw_table, current_table, history_table)
         self._slice = slice_filter
         self.rows = 0
@@ -137,15 +138,20 @@ class StagedTable:
         count = len(raw_columns[0]) if raw_columns else 0
         raw = _arrow(raw_table, raw_columns)
         typed = _arrow(current_table, typed_columns)
-        history = _arrow(history_table, [[day_key] * count, [source_file] * count, *typed_columns])
+        history = (
+            _arrow(history_table, [[day_key] * count, [source_file] * count, *typed_columns])
+            if self.tx_history is not None else None
+        )
         if self.rows == 0:
             self.tx_raw.overwrite(raw)
             self.tx_current.overwrite(typed)
-            self.tx_history.overwrite(history, overwrite_filter=self._slice)
+            if self.tx_history is not None:
+                self.tx_history.overwrite(history, overwrite_filter=self._slice)
         else:
             self.tx_raw.append(raw)
             self.tx_current.append(typed)
-            self.tx_history.append(history)
+            if self.tx_history is not None:
+                self.tx_history.append(history)
         self.rows += count
 
     def finish_empty(self) -> None:
@@ -153,12 +159,14 @@ class StagedTable:
 
         self.tx_raw.delete(AlwaysTrue())
         self.tx_current.delete(AlwaysTrue())
-        self.tx_history.delete(self._slice)
+        if self.tx_history is not None:
+            self.tx_history.delete(self._slice)
 
     def publish(self) -> None:
         self.tx_raw.commit_transaction()
         self.tx_current.commit_transaction()
-        self.tx_history.commit_transaction()
+        if self.tx_history is not None:
+            self.tx_history.commit_transaction()
 
 
 def stage_csv(
@@ -166,13 +174,16 @@ def stage_csv(
     snapshot_key: str, current_name: str, source_file: str,
     on_progress: Callable[[int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    delimiter: str = "|",
+    null_marker: str = NULL_MARKER,
 ) -> StagedTable:
-    """Read one CSV into the staged transactions with SS `LOAD DATA` rules:
-    '|' separated, '"' enclosed, no escape character, ``\\N`` is NULL."""
+    """Read one CSV into the staged transactions: `delimiter`-separated,
+    '"' enclosed, no escape character, `null_marker` is NULL (the source's
+    file contract; defaults '|' and ``\\N``)."""
     header = [row["column_name"] for row in metadata]
     names = [name.upper() for name in header]
     width = len(header)
-    reader = csv.reader(stream, delimiter="|", quotechar='"', doublequote=True)
+    reader = csv.reader(stream, delimiter=delimiter, quotechar='"', doublequote=True)
     first = next(reader, None)
     if not first:
         raise RuntimeError(f"{table}.csv rỗng")
@@ -189,10 +200,10 @@ def stage_csv(
         if record == header:
             raise RuntimeError(f"{table} lặp dòng header trong phần dữ liệu")
         pk = None
-        if pk_index is not None and record[pk_index] != NULL_MARKER:
+        if pk_index is not None and record[pk_index] != null_marker:
             pk = f"ID={record[pk_index]}"
         for index, (value, meta) in enumerate(zip(record, metadata)):
-            raw_value = None if value == NULL_MARKER else value
+            raw_value = None if value == null_marker else value
             raw_cols[index].append(raw_value)
             converted, issue = to_iceberg(raw_value, meta)
             typed_cols[index].append(converted)

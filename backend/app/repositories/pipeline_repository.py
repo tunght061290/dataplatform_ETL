@@ -178,16 +178,8 @@ class PipelineRepository:
         # sẽ thấy method thay vì type. String annotation defer eval.
         if not names:
             return []
-        from app.core.config import settings
-
-        if settings.DATALAKE_DIALECT.lower() == "singlestore":
-            from app.core.lakehouse_dsn import managed_lakehouse_database
-
-            namespace = managed_lakehouse_database()
-            namespace_filter = Pipeline.sink_database == namespace
-        else:
-            namespace = sink_schema
-            namespace_filter = Pipeline.sink_schema == namespace
+        namespace = sink_schema
+        namespace_filter = Pipeline.sink_schema == namespace
         if lock:
             # Serialize ownership changes until their tables are committed.
             # A plain preflight SELECT cannot protect two concurrent creates.

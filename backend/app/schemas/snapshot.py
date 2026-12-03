@@ -6,22 +6,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.lakehouse_dsn import managed_lakehouse_database
-
-DEFAULT_SNAPSHOT_SOURCE_CODE = "HRM"
-
-
 def default_snapshot_target() -> str:
-    """SingleStore has one managed database; the Iceberg lake lands batch data,
-    snapshots included, in the ingest namespace (`raw_daily` since
-    2026-09-27, see LAKE_INGEST_NAMESPACE)."""
-    from app.core.config import settings
+    """The lake lands batch data, snapshots included, in the ingest namespace
+    (see LAKE_INGEST_NAMESPACE)."""
     from app.core.lake_namespaces import ingest_namespace
 
-    if settings.DATALAKE_DIALECT.lower() == "singlestore":
-        return managed_lakehouse_database()
     return ingest_namespace()
-SINGLESTORE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
+
+
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
 SOURCE_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,15}$")
 SNAPSHOT_KEY_RE = re.compile(r"^\d{8}_\d{6}$")
 SNAPSHOT_STATES = {
@@ -50,15 +43,15 @@ SNAPSHOT_FILE_STATES = {
 
 
 class SnapshotPipelineConfig(BaseModel):
-    """Small contract for a direct timestamp-folder SSH pipeline.
+    """A pipeline that loads timestamped snapshot folders from a source.
 
-    Table selection is intentionally absent: every public table in the
-    snapshot metadata is synchronized automatically.
+    Table selection is intentionally absent: every table of the snapshot is
+    synchronized automatically. How the source writes its folders (metadata
+    file, delimiter, encoding, folder name format) is the connection's.
     """
 
     kind: Literal["snapshot_ssh", "hrm_snapshot"] = "snapshot_ssh"
     operating_mode: Literal["direct"] = "direct"
-    execution_owner: Literal["dataplatform_worker_97"] = "dataplatform_worker_97"
     loader: Literal["direct_ssh"] = "direct_ssh"
     target_database: str = Field(
         default_factory=default_snapshot_target, min_length=1, max_length=64
@@ -73,13 +66,16 @@ class SnapshotPipelineConfig(BaseModel):
     )
     raw_table_name_mode: Literal["isolated", "legacy"] = "isolated"
     source_code: str = Field(
-        default=DEFAULT_SNAPSHOT_SOURCE_CODE, min_length=2, max_length=16
+        ...,
+        min_length=2,
+        max_length=16,
+        description="Tiền tố tên bảng đích, vd ERP → ERP_PUBLIC_<BẢNG>.",
     )
-    quality_connection_id: Optional[UUID] = Field(
-        default=None,
+    keep_history: bool = Field(
+        default=True,
         description=(
-            "Connection Oracle nhận TBL_QUALITY_CHECK/TBL_QUALITY_CHECK_LOG. "
-            "Bỏ trống nếu nguồn này không dùng kho quality bên ngoài."
+            "Giữ bảng lịch sử <BẢNG>_HIST (một lát mỗi kỳ). Tắt nếu chỉ cần "
+            "bản mới nhất."
         ),
     )
     source_schema: str = Field(
@@ -140,7 +136,7 @@ class SnapshotPipelineConfig(BaseModel):
         if value is None:
             return None
         value = value.strip()
-        if not SINGLESTORE_IDENT_RE.fullmatch(value):
+        if not IDENT_RE.fullmatch(value):
             raise ValueError(
                 "database chỉ gồm chữ, số, _, $ và phải bắt đầu bằng chữ/_"
             )
@@ -148,21 +144,6 @@ class SnapshotPipelineConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_raw_layout(self) -> "SnapshotPipelineConfig":
-        # SingleStore fork has one globally managed physical database.  Keep
-        # the fields for API/row compatibility but never allow per-pipeline
-        # values to override the environment authority.
-        from app.core.config import settings
-
-        if settings.DATALAKE_DIALECT.lower() == "singlestore":
-            database = managed_lakehouse_database()
-            self.target_database = database
-            self.raw_database = database
-            # Historical Snapshot SSH rows used a separate Raw database and
-            # `legacy` names that intentionally matched Current table names.
-            # Once one managed database owns both layers, retain the source
-            # code but project Raw to its collision-free *_RAW_PUBLIC_* names.
-            if self.raw_table_name_mode == "legacy":
-                self.raw_table_name_mode = "isolated"
         raw_database = self.raw_database or self.target_database
         if (
             self.raw_table_name_mode == "legacy"
@@ -236,7 +217,7 @@ class SnapshotFileObservation(BaseModel):
 
 class SnapshotObservationCreate(BaseModel):
     snapshot_key: str = Field(..., min_length=15, max_length=15)
-    window: Literal["1200", "2300"]
+    window: str = Field(..., pattern=r"^([01][0-9]|2[0-3])[0-5][0-9]$")
     source_path: str = Field(..., min_length=1, max_length=2048)
     state: str = Field(default="discovered", max_length=32)
     manifest_hash: Optional[str] = Field(None, max_length=128)
@@ -273,10 +254,9 @@ class SnapshotObservationCreate(BaseModel):
 
     @model_validator(mode="after")
     def _check_window_matches_key(self) -> "SnapshotObservationCreate":
-        expected_hour = "12" if self.window == "1200" else "23"
-        if self.snapshot_key[9:11] != expected_hour:
+        if self.snapshot_key[9:11] != self.window[:2] or self.snapshot_key[9:13] < self.window:
             raise ValueError(
-                "window phải khớp giờ snapshot_key (12xx→1200, 23xx→2300)"
+                "window phải khớp giờ của snapshot_key (vd 1215xx thuộc window 1200)"
             )
         if (
             self.source_row_count is not None
@@ -351,7 +331,6 @@ class SnapshotListResponse(BaseModel):
 class SnapshotSummaryResponse(BaseModel):
     pipeline_id: UUID
     operating_mode: Literal["direct"] = "direct"
-    execution_owner: Literal["dataplatform_worker_97"] = "dataplatform_worker_97"
     loader: Literal["direct_ssh"] = "direct_ssh"
     target_database: str
     raw_database: Optional[str] = None
@@ -407,7 +386,7 @@ class SnapshotRunRequest(BaseModel):
         seen: set[str] = set()
         for raw in value:
             table = raw.strip()
-            if not SINGLESTORE_IDENT_RE.fullmatch(table) or len(table) > 64:
+            if not IDENT_RE.fullmatch(table) or len(table) > 64:
                 raise ValueError(f"Tên bảng nguồn không hợp lệ: {raw!r}")
             folded = table.casefold()
             if folded not in seen:

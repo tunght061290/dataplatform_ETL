@@ -1,6 +1,6 @@
 """Standalone health metric collector — chạy ở BACKGROUND (arq cron).
 
-Collects PG, Redis, MinIO, StarRocks, OpenMetadata, Dagster, and Host metrics.
+Collects PG, Redis, MinIO, StarRocks, Dagster, and Host metrics.
 Each group isolated: failure in one never blocks others.
 
 [2026-06-09] Lightweight redesign:
@@ -71,7 +71,6 @@ async def collect_health_metrics(db: AsyncSession | None = None) -> dict:
     metrics["nodes"] = results[5] if not isinstance(results[5], BaseException) else None
     metrics["minio_capacity"] = results[6] if not isinstance(results[6], BaseException) else None
     # Not part of the batch platform; kept as keys so API clients see a stable shape.
-    metrics["openmetadata"] = None
     metrics["kafka"] = None
     metrics["cdc"] = None
     metrics["iceberg_maintenance"] = None

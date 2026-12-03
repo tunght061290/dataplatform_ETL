@@ -74,18 +74,16 @@ from app.services.codegen.source_columns import (
     fetch_row_count_by_table,
 )
 from app.services.oracle_index_health import ensure_index_health
-from app.services.singlestore_backfill import (
-    WatermarkDeleteTarget,
-    delete_watermark_range,
-    physical_sink_name,
-)
-from app.services.singlestore_target_guard import (
-    SingleStoreTargetGuardError,
-    assert_pipeline_targets_safe,
-)
 from app.utils.naming import effective_sink_table_prefix
 
 logger = structlog.get_logger()
+
+
+def physical_sink_name(table: object) -> str:
+    """The target table after schema-drift versioning (`<sink>_vN` for N > 1)."""
+    base = str(getattr(table, "sink_table", "") or "")
+    version = int(getattr(table, "sink_version", 1) or 1)
+    return base if version <= 1 else f"{base}_v{version}"
 
 _IN_FLIGHT_TRIGGER_STATUSES = {
     "pending",
@@ -209,7 +207,7 @@ _PER_TABLE_WM_QUOTED_RE = re.compile(r"'\$\{LAST_WATERMARK__([A-Za-z0-9_]+)\}'")
 # matches `<identifier> > '<placeholder>'` — column name has no spaces so the
 # `[\w.]+` capture is safe; quoting is from the codegen emit, not user input.
 # [2026-06-11 backfill] Giá trị backfill đi vào SQL WHERE nguồn do codegen
-# substitute. Giữ charset chặt; pre-delete SingleStore dùng bind parameters.
+# substitute. Giữ charset chặt.
 _BACKFILL_VALUE_RE = re.compile(r"^[\w\-:. ]{1,64}$")
 _GLOBAL_WM_CLAUSE_RE = re.compile(r"([\w.\"]+)\s*>=?\s*'\$\{LAST_WATERMARK\}'")
 _PER_TABLE_WM_CLAUSE_RE = re.compile(
@@ -341,36 +339,6 @@ def _full_load_sink_targets(pipe: Pipeline, tables: list) -> list[str]:
     if pipe.sync_mode == "full_load" and pipe.sink_table:
         return [pipe.sink_table]
     return []
-
-
-def _stage_atomic_full_load_candidates(
-    pipe: Pipeline, tables: list[PipelineTable]
-) -> list[str]:
-    """Route persistent SingleStore full-load tables through ``_vN``.
-
-    ``sink_version > 1`` is already the guarded candidate contract used by
-    schema rebuilds. Reusing it keeps codegen, preflight, metrics and
-    promotion on one physical-name rule. Lazy tables have no durable
-    ``pipeline_table`` row for promotion/recovery, so they deliberately stay
-    on the legacy path until they are materialised as explicit tables.
-    """
-    if (
-        settings.USE_ICEBERG_SINK
-        or not settings.BATCH_SINGLESTORE_ATOMIC_FULL_LOAD_ENABLED
-    ):
-        return []
-
-    staged: list[str] = []
-    for table in tables:
-        if getattr(table, "id", None) is None:
-            continue
-        if (getattr(table, "sync_mode", None) or pipe.sync_mode) != "full_load":
-            continue
-        current = int(getattr(table, "sink_version", 1) or 1)
-        if current <= 1:
-            table.sink_version = 2
-        staged.append(physical_sink_name(table))
-    return staged
 
 
 def _merge_runtime_layout_flags(
@@ -1072,49 +1040,6 @@ class PipelineRunService:
         ]
 
     # ─── Trigger ─────────────────────────────────────────────────────────
-    async def _backfill_predelete(
-        self,
-        pipe: Pipeline,
-        tables: list,
-        lo: str,
-        hi: Optional[str],
-    ) -> list[str]:
-        """Xóa dải watermark ở SingleStore trước khi ingest lại.
-
-        Sink incremental là APPEND nên không xóa sẽ duplicate. Bảng đích chưa
-        tồn tại được skip vì SeaTunnel sẽ tạo ở run đầu.
-
-        - hi cho trước (backfill khoảng): xóa `wm >= lo AND wm <= hi`.
-        - hi = None (mốc bắt đầu, open-ended): xóa `wm >= lo` — dùng cho lần
-          chạy incremental ĐẦU có mốc, để chuyển full→incremental không nhân
-          đôi (xóa từ mốc trở đi rồi nạp lại sạch).
-
-        Giá trị được bind bằng parameter MySQL, không nối literal vào SQL.
-        """
-        if not _BACKFILL_VALUE_RE.match(lo) or (
-            hi is not None and not _BACKFILL_VALUE_RE.match(hi)
-        ):
-            raise ValidationException(
-                "Giá trị watermark chỉ cho phép chữ/số và _ - : . (vd 20260610 "
-                "hoặc 2026-06-10 00:00:00)"
-            )
-
-        try:
-            targets = [
-                WatermarkDeleteTarget(
-                    table_name=physical_sink_name(t),
-                    watermark_column=str(t.watermark_column or ""),
-                )
-                for t in tables
-            ]
-            return await delete_watermark_range(targets, lo, hi)
-        except ValidationException:
-            raise
-        except Exception as e:
-            raise ValidationException(
-                f"Backfill pre-delete thất bại — chưa trigger run: {e}"
-            ) from e
-
     async def _numeric_guard(
         self,
         *,
@@ -1782,8 +1707,6 @@ class PipelineRunService:
                 "Pipeline có bảng gộp nhiều nguồn chỉ được chứa bảng gộp; hãy tách "
                 "bảng thường sang pipeline khác."
             )
-        if source_conn.db_type != "oracle":
-            raise ValidationException("Bảng gộp nhiều nguồn hiện chỉ hỗ trợ nguồn Oracle.")
         budget = wave_planner.effective_session_budget(
             source_conn,
             settings.BATCH_SOURCE_MAX_READER_BUDGET,
@@ -2125,12 +2048,6 @@ class PipelineRunService:
                     f"trong schema '{pipe.sink_schema}': {details}{more}. "
                     f"Thu hẹp pattern hoặc đổi exclude để tránh ghi đè."
                 )
-            try:
-                await assert_pipeline_targets_safe(
-                    pipe, [physical_sink_name(table) for table in expanded_tables]
-                )
-            except SingleStoreTargetGuardError as exc:
-                raise ValidationException(str(exc)) from exc
             # [2026-05-28 batch drift] Lazy mode tables là transient (id=None,
             # source_schema_snapshot=None) → drift service luôn fall vào
             # first-snapshot path và không gây side effect persistent. Bỏ qua
@@ -2150,7 +2067,7 @@ class PipelineRunService:
                 self.run_repo.session, source_conn,
                 [(t.source_schema, t.source_table) for t in expanded_tables], cols_map,
             )
-            if settings.USE_ICEBERG_SINK and source_conn.db_type == "oracle":
+            if source_conn.db_type == "oracle":
                 await apply_lake_target_hints(
                     expanded_tables, cols_map, pipe.sink_database or _ingest_ns(),
                     add_columns=read_schema_policy(pipe.mapping_rules)[0],
@@ -2208,11 +2125,6 @@ class PipelineRunService:
                     raise ValidationException(
                         "Pipeline thiếu seatunnel_job_config — chạy lại bước generate"
                     )
-                if pipe.sink_table:
-                    try:
-                        await assert_pipeline_targets_safe(pipe, [pipe.sink_table])
-                    except SingleStoreTargetGuardError as exc:
-                        raise ValidationException(str(exc)) from exc
             else:
                 explicit_tables = await self.table_repo.list_by_pipeline(pipeline_id)
                 # The tables named when the run was queued. Ordinals are
@@ -2353,14 +2265,6 @@ class PipelineRunService:
                     _phase_done("hocon_codegen", codegen_started)
                     base_hocon = base_waves[0]
                 elif src_db_type in ("file", "rest_api"):
-                    _stage_atomic_full_load_candidates(pipe, explicit_tables)
-                    try:
-                        await assert_pipeline_targets_safe(
-                            pipe,
-                            [physical_sink_name(table) for table in explicit_tables],
-                        )
-                    except SingleStoreTargetGuardError as exc:
-                        raise ValidationException(str(exc)) from exc
                     base_hocon = generate_seatunnel_hocon_dispatch(
                         pipe, source_conn, explicit_tables
                     )
@@ -2446,23 +2350,6 @@ class PipelineRunService:
                             skipped=[t.source_table for t, _ in held],
                         )
 
-                    atomic_targets = _stage_atomic_full_load_candidates(
-                        pipe, explicit_tables
-                    )
-                    if atomic_targets:
-                        logger.info(
-                            "pipeline_atomic_full_load_staged",
-                            pipeline_id=str(pipeline_id),
-                            targets=atomic_targets,
-                        )
-                    try:
-                        await assert_pipeline_targets_safe(
-                            pipe,
-                            [physical_sink_name(table) for table in explicit_tables],
-                        )
-                    except SingleStoreTargetGuardError as exc:
-                        raise ValidationException(str(exc)) from exc
-
                     metadata_started = time.perf_counter()
                     cols_map = await fetch_columns_by_table(
                         self.run_repo.session, source_conn.id,
@@ -2476,7 +2363,7 @@ class PipelineRunService:
                         [(t.source_schema, t.source_table) for t in explicit_tables],
                         cols_map,
                     )
-                    if settings.USE_ICEBERG_SINK and source_conn.db_type == "oracle":
+                    if source_conn.db_type == "oracle":
                         await apply_lake_target_hints(
                             explicit_tables, cols_map,
                             pipe.sink_database or _ingest_ns(),
@@ -2896,9 +2783,6 @@ class PipelineRunService:
                 per_table_value_kinds=per_table_value_kinds,
             )
 
-        # [SingleStore POC 2026-07] Sink giờ là SingleStore (namespace flat),
-        # không còn PG datalake — password lấy từ LAKEHOUSE_URL/STARROCKS_URL
-        # (alias, xem app/core/config.py) thay vì settings.DATALAKE_PASSWORD.
         # Credentials stay placeholders here: the Dagster op resolves them in
         # memory at submit time. `src_pwd` was decrypted above only to fail
         # the trigger early when the stored secret is unreadable.

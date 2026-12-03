@@ -1,14 +1,12 @@
 """Parse the configured lakehouse MySQL-wire DSN for direct driver calls.
 
-SingleStore and the legacy StarRocks deployment both expose a MySQL-compatible
-endpoint.  Runtime code should use the neutral ``LAKEHOUSE_URL`` name; the
+StarRocks exposes a MySQL-compatible endpoint.  Runtime code should use the neutral ``LAKEHOUSE_URL`` name; the
 legacy setting remains an input alias only so older deployments can upgrade
 without an all-at-once environment migration.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
 import re
 from typing import Any
 from urllib.parse import unquote, urlparse, urlsplit, urlunsplit
@@ -89,56 +87,6 @@ def managed_lakehouse_database() -> str:
     if not database:
         raise InvalidLakehouseDSN("LAKEHOUSE_DATABASE not configured")
     return database
-
-
-def native_lakehouse_target() -> bool:
-    """Whether the lakehouse target is one physical database, not a catalog."""
-    from app.core.config import settings
-
-    return (
-        not settings.USE_ICEBERG_SINK
-        or settings.DATALAKE_DIALECT.lower() == "singlestore"
-    )
-
-
-def managed_target_database(default: str | None = None) -> str | None:
-    """The physical database managed writes land in, or `default` on Iceberg.
-
-    A native SingleStore deployment routes every managed target into the one
-    database `LAKEHOUSE_DATABASE` names, and `managed_lakehouse_database()`
-    rightly refuses to guess when it is unset. An Iceberg deployment has no
-    such database — the target is a namespace inside the REST catalog, which
-    the pipeline already carries as `sink_database`. Asking the native helper
-    for one there raises `LAKEHOUSE_DATABASE not configured` and stops CDC
-    pipeline creation on a perfectly healthy Lake.
-    """
-    if native_lakehouse_target():
-        return managed_lakehouse_database()
-    return default
-
-
-def lakehouse_target_fingerprint() -> str:
-    """Return a short non-secret identity for stale-artifact detection.
-
-    Its job is to notice the target moving underneath a running stream, which
-    is how per-table completeness recorded before a cutover silently stopped
-    describing the database the pipeline was writing to. What *can* move
-    differs per deployment: a native target is a host and a database, while an
-    Iceberg target is a REST catalog and a warehouse, so that is what is
-    hashed there. Hashing a DSN that is not configured would make every table
-    read `target_changed` on a Lake that never moved.
-    """
-    from app.core.config import settings
-
-    if native_lakehouse_target():
-        cfg = parse_lakehouse_dsn(settings.LAKEHOUSE_URL)
-        material = f"{cfg.host.casefold()}:{cfg.port}/{managed_lakehouse_database()}"
-    else:
-        material = (
-            f"iceberg|{(settings.ICEBERG_REST_URI or '').casefold()}"
-            f"|{settings.ICEBERG_REST_WAREHOUSE or ''}"
-        )
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)

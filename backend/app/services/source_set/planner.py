@@ -4,9 +4,9 @@ Called by ``PipelineRunService.trigger`` for a pipeline whose tables are
 source sets. For each table: which months are owed, which member tables the
 source dictionary lists for them, whether they look finished (a heuristic:
 every chosen member exists, the newest is older than ``min_age_minutes``, and
-— for closed months — each member is counted now and must give exactly that
+— for closed periods — each member is counted now and must give exactly that
 many rows to the read), one column list against the target, and the reader
-SELECTs. The result also carries the staging slice the worker publishes and
+SELECTs in the source's dialect. The result also carries the staging slice the worker publishes and
 the evidence the run page shows.
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ import structlog
 from app.core.config import settings
 from app.core.exceptions import ValidationException
 from app.services.source_set import contract as ct
+from app.services.source_set import dialects as dl
 from app.services.source_set import discovery as disc
 from app.services.source_set import periods as per
 from app.services.source_set.config import SourceSetConfig, parse_config
@@ -60,6 +61,10 @@ class TablePlan:
     warnings: list[str]
     discovery_ms: int
     count_ms: int
+    # Members whose count must hold exactly even when the set is not
+    # counted: statistics said they were empty, or they were read as NULL
+    # because they had no rows.
+    exact: list[str] = field(default_factory=list)
 
     @property
     def sink(self) -> str:
@@ -81,16 +86,12 @@ class TablePlan:
             "member_column": cfg.member_column,
             "period_column": cfg.period_column,
             "expected": expected,
-            "expected_empty": sorted(set(cfg.expected_empty)),
             "compare": [cfg.period_value(d.period) for d in self.periods if d.compare],
             "periods": {cfg.period_value(d.period): d.period for d in self.periods},
+            "cycle": per.cycle_unit(cfg),
             "today": today,
             "counted": cfg.counts_rows,
-            # Members whose count must hold exactly even when the set is not
-            # counted: they were read as NULL because they had no rows.
-            "exact": sorted(
-                m.code for m in self.members if f"{m.owner}.{m.table}" in self.contract.must_be_empty
-            ),
+            "exact": sorted({m.code for m in self.members if m.key in set(self.exact)}),
         }
         if cfg.kind == "snapshot":
             return {
@@ -227,12 +228,6 @@ async def fetch_target_columns(table: str) -> Optional[list[ct.TargetColumn]]:
     return await asyncio.to_thread(_iceberg_target_columns, table)
 
 
-def _expected_codes(cfg: SourceSetConfig) -> list[str]:
-    if cfg.schema_prefix:
-        return [c for c in cfg.include if c not in cfg.exclude]
-    return [cfg.member_code(o) for o in cfg.schemas if cfg.member_code(o) not in cfg.exclude]
-
-
 def _local_now() -> datetime:
     return datetime.now(ZoneInfo(settings.APP_TIMEZONE))
 
@@ -247,8 +242,6 @@ async def plan_table(
     target_columns=fetch_target_columns,
 ) -> tuple[Optional[TablePlan], Optional[dict[str, Any]]]:
     """``(plan, None)`` to load the table now, or ``(None, skip)`` with why not."""
-    from app.services.codegen.numeric_profile import conn_params_from_connection
-
     try:
         cfg = parse_config(table.source_set)
     except ValueError as exc:
@@ -260,6 +253,11 @@ async def plan_table(
     if blocked:
         return None, {"table": sink, "reason": "blocked",
                       "message": f"Lần công bố trước chưa rõ kết quả, cần kiểm tra: {blocked.get('message', '')}"}
+    params = disc.source_params(source_conn)
+    try:
+        dialect = dl.for_db(params["db_type"])
+    except ValueError as exc:
+        raise ValidationException(str(exc)) from exc
     if automatic and not cfg.inside_window(now.hour * 60 + now.minute):
         return None, {"table": sink, "reason": "outside_window",
                       "message": f"Ngoài khung giờ {cfg.window}; lượt sau sẽ nạp."}
@@ -268,16 +266,16 @@ async def plan_table(
         due = per.due_periods(cfg, state, today, forced=not automatic)
         if not due:
             return None, {"table": sink, "reason": "nothing_due",
-                          "message": "Các kỳ đã nạp đủ trong tháng này."}
+                          "message": "Các kỳ đã nạp đủ, chưa đến lượt nạp lại."}
         periods: list[Optional[str]] = [d.period for d in due]
     else:
-        if not per.snapshot_due(state, today, forced=not automatic):
+        if not per.snapshot_due(state, today, forced=not automatic, every=cfg.snapshot_every):
+            when = "hôm nay" if cfg.snapshot_every == "day" else "tháng này"
             return None, {"table": sink, "reason": "nothing_due",
-                          "message": "Đã chụp hiện trạng trong tháng này."}
+                          "message": f"Đã chụp hiện trạng {when}."}
         due = []
         periods = [None]
 
-    params = conn_params_from_connection(source_conn)
     try:
         found = await asyncio.to_thread(disc.discover_sync, params, cfg, periods)
     except Exception as exc:  # noqa: BLE001 — reported with the source's words
@@ -285,20 +283,23 @@ async def plan_table(
             f"Không đọc được từ điển nguồn cho {sink} ({cfg.label}): {str(exc)[:300]}"
         ) from exc
 
-    expected = _expected_codes(cfg)
+    expected = cfg.expected_codes()
+    excluded = {c.casefold() for c in cfg.exclude}
     unregistered: set[str] = set()
     members: list[disc.MemberObject] = []
     missing: list[str] = []
     unreadable: list[str] = []
     for period in periods:
-        here = {m.code: m for m in found.found if m.period == period}
-        if cfg.schema_prefix:
-            unregistered |= {c for c in here if c not in cfg.include and c not in cfg.exclude}
+        here = {m.code.casefold(): m for m in found.found if m.period == period}
+        if cfg.member_in in ("schema", "table"):
+            unregistered |= {
+                m.code for m in here.values() if not cfg.taken(m.code) and m.code.casefold() not in excluded
+            }
         label = f" kỳ {cfg.period_value(period)}" if period else ""
         for code in expected:
-            member = here.get(code)
+            member = here.get(code.casefold())
             if member is None:
-                missing.append(f"{cfg.owner_of(code)}.{cfg.table_for(period)}{label}")
+                missing.append(f"{cfg.source_name(code, period)}{label}")
             elif member.status != "VALID":
                 unreadable.append(f"{member.owner}.{member.table} ({member.status})")
             else:
@@ -317,19 +318,33 @@ async def plan_table(
             return None, {"table": sink, "reason": "source_not_ready",
                           "message": f"Bảng nguồn mới tạo lúc {newest:%H:%M %d/%m}, chờ đủ {cfg.min_age_minutes} phút."}
 
-    member_columns = {f"{m.owner}.{m.table}": m.columns for m in members}
+    member_columns = {m.key: m.columns for m in members}
     try:
         target = await target_columns(sink)
-        contract = ct.build_contract(cfg, member_columns, target)
+        contract = ct.build_contract(cfg, member_columns, target, dialect)
     except ct.ContractBlocked as exc:
         raise ValidationException(f"Không gộp được {sink}: {exc}") from exc
 
     counts: dict[str, int] = {}
     count_ms = 0
-    must_be_empty = [m for m in members if f"{m.owner}.{m.table}" in contract.must_be_empty]
-    if must_be_empty and not cfg.counts_rows:
-        raw = await asyncio.to_thread(disc.count_members_sync, params, cfg, must_be_empty)
-        counts.update({f"{o}.{t}": n for (o, t), n in raw.items()})
+    warnings: list[str] = []
+    exact: list[str] = []
+    if not cfg.counts_rows:
+        # A member the statistics call empty (or a table never analysed) is
+        # counted, so an empty read is checked rather than refused; one read
+        # as NULL must really be empty.
+        exact = sorted(
+            m.key for m in members
+            if m.key in contract.must_be_empty
+            or (m.object_type == "TABLE" and (m.num_rows or 0) == 0)
+        )
+        if exact:
+            chosen = [m for m in members if m.key in set(exact)]
+            try:
+                raw = await asyncio.to_thread(disc.count_members_sync, params, cfg, chosen)
+            except Exception as exc:  # noqa: BLE001
+                raise ValidationException(f"Không đếm được dòng nguồn của {sink}: {str(exc)[:300]}") from exc
+            counts.update({f"{o}.{t}": n for (o, t), n in raw.items()})
     if cfg.counts_rows:
         started = asyncio.get_running_loop().time()
         try:
@@ -338,13 +353,11 @@ async def plan_table(
             raise ValidationException(f"Không đếm được dòng nguồn của {sink}: {str(exc)[:300]}") from exc
         counts.update({f"{o}.{t}": n for (o, t), n in raw.items()})
         count_ms = int((asyncio.get_running_loop().time() - started) * 1000)
-        empty = sorted(
-            f"{m.owner}.{m.table}" for m in members
-            if counts.get(f"{m.owner}.{m.table}") == 0 and m.code not in cfg.expected_empty
+    empty = sorted(m.key for m in members if counts.get(m.key) == 0)
+    if empty:
+        warnings.append(
+            "Bảng nguồn không có dòng nào: " + ", ".join(empty[:8]) + (" …" if len(empty) > 8 else "")
         )
-        if empty:
-            return None, {"table": sink, "reason": "source_not_ready",
-                          "message": "Bảng nguồn còn rỗng: " + ", ".join(empty[:8])}
 
     holding = sorted(
         f"{key} ({', '.join(cols)})" for key, cols in contract.must_be_empty.items() if counts.get(key, 1) != 0
@@ -357,20 +370,19 @@ async def plan_table(
     selects: dict[str, str] = {}
     weights: dict[str, int] = {}
     for m in members:
-        key = f"{m.owner}.{m.table}"
+        key = m.key
         selects[key] = ct.member_select(
             cfg, contract, owner=m.owner, table=m.table, code=m.code, period=m.period,
             member_columns=m.columns, table_ordinal=int(getattr(table, "ordinal", 0) or 0),
+            dialect=dialect,
         )
         weights[key] = counts.get(key, m.num_rows or 0) * max(1, len(contract.columns))
     readers = max(1, min(cfg.readers, session_budget, len(members)))
     groups = ct.pack_readers(weights, readers)
     reader_sql = [" UNION ALL ".join(selects[k] for k in group) for group in groups]
-    warnings = list(contract.warnings)
+    warnings = list(contract.warnings) + warnings
     if unregistered:
-        warnings.append(
-            "Có schema mới chưa đưa vào: " + ", ".join(sorted(cfg.owner_of(c) for c in unregistered))
-        )
+        warnings.append("Có thành viên mới chưa đưa vào: " + ", ".join(sorted(unregistered)))
     changing = per.still_changing(state)
     if changing:
         warnings.append("Kỳ vẫn thay đổi sau nhiều lần nạp: " + ", ".join(changing))
@@ -379,7 +391,7 @@ async def plan_table(
     return TablePlan(
         table=table, cfg=cfg, periods=due, contract=contract, members=members,
         readers=reader_sql, counts=counts, unregistered=sorted(unregistered),
-        warnings=warnings, discovery_ms=found.elapsed_ms, count_ms=count_ms,
+        warnings=warnings, discovery_ms=found.elapsed_ms, count_ms=count_ms, exact=exact,
     ), None
 
 

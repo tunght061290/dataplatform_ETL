@@ -1035,7 +1035,6 @@ async def test_finalize_flag_on_invokes_postmortem(
     monkeypatch.setattr(
         settings, "BATCH_PARTIAL_SUCCESS_ENABLED", True
     )
-    monkeypatch.setattr(settings, "USE_ICEBERG_SINK", True)
     pipe, tables = pipe_with_tables
     started = datetime.now(timezone.utc) - timedelta(minutes=1)
     started_ts = started.timestamp()
@@ -1082,7 +1081,6 @@ async def test_finalize_postmortem_failure_falls_back_to_legacy(
     monkeypatch.setattr(
         settings, "BATCH_PARTIAL_SUCCESS_ENABLED", True
     )
-    monkeypatch.setattr(settings, "USE_ICEBERG_SINK", True)
     pipe, tables = pipe_with_tables
     started = datetime.now(timezone.utc) - timedelta(minutes=1)
     started_ts = started.timestamp()

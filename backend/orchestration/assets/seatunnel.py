@@ -49,16 +49,6 @@ from orchestration.assets import _numeric_guard_budget as _guard_budget
 from orchestration.assets import _pipeline_run_db as db
 from orchestration.assets import _source_session_gate as _gate
 from orchestration.assets import _sync_flag
-from orchestration.assets._singlestore_sink import (
-    check_singlestore_atomic_publish_capacity,
-    SingleStoreSchemaPreflightError,
-    check_singlestore_pretruncate_health,
-    prepare_singlestore_targets,
-)
-from orchestration.assets._schema_rebuild import (
-    fail_pending_schema_rebuilds,
-    promote_successful_schema_rebuilds,
-)
 
 log = structlog.get_logger(__name__)
 
@@ -921,10 +911,9 @@ async def _run_numeric_guard(
             await db.mark_numeric_profile_reviewed(
                 spec["pipeline_table_id"], list(cols)
             )
-        # SingleStore full-load must retain the physical table definition.
         # The corrected profile is persisted for the next preflight; never
         # DROP a target here because that would also discard keys, grants and
-        # distribution settings outside the pipeline's ownership.
+        # settings outside the pipeline's ownership.
 
     if hard_errors:
         return hocon, "\n".join(hard_errors)
@@ -1379,66 +1368,29 @@ async def _cleanup_incomplete_full_load_targets(
     *,
     iceberg_fanout_targets: Optional[list[tuple[str, str]]] = None,
 ) -> str:
-    """Empty failed/canceled JDBC full-load targets after the job has stopped.
+    """Clear Iceberg fan-out full-load targets a failed/canceled job left
+    half written (several APPEND writers into one table).
 
     Returns an additional operator-facing error string when cleanup itself
-    fails. Successful tables in a multi-table partial run are deliberately
-    retained. Guarded ``_vN`` schema candidates are also retained because
-    they cannot affect the serving table and remain useful for inspection or
-    retry; ``failed_full_load_targets`` resolves only failed serving targets.
+    fails. Successful tables in a multi-table partial run are retained.
     """
-    if settings.USE_ICEBERG_SINK:
-        targets = iceberg_fanout_targets or []
-        if not targets:
-            return ""
-        try:
-            cleaned = await asyncio.to_thread(
-                clear_full_load_fanout_targets,
-                targets,
-                run_id=cfg.pipeline_run_id,
-            )
-            if cleaned:
-                context.log.warning(
-                    "Cleaned incomplete Iceberg fan-out target(s) after "
-                    "terminal failure/cancel: " + ", ".join(cleaned)
-                )
-            return ""
-        except Exception as exc:  # noqa: BLE001
-            message = f"Iceberg fan-out cleanup failed: {exc}"
-            context.log.error(message)
-            return message
-    configured = cfg.full_load_targets
-    legacy_full_load = configured is None and cfg.sync_mode == "full_load"
-    if configured == [] or (not configured and not legacy_full_load):
+    targets = iceberg_fanout_targets or []
+    if not targets:
         return ""
     try:
-        failed_targets = await db.failed_full_load_targets(
-            cfg.pipeline_run_id,
-            candidates=configured,
+        cleaned = await asyncio.to_thread(
+            clear_full_load_fanout_targets,
+            targets,
+            run_id=cfg.pipeline_run_id,
         )
-        # Legacy runs can pre-date pipeline_table_runs. Resolve their target
-        # through pipeline metadata only when the entire run is full-load.
-        if not failed_targets and legacy_full_load:
-            cleaned = await db.truncate_full_load_targets(
-                cfg.pipeline_id, targets=None,
-            )
-        elif failed_targets:
-            cleaned = await db.truncate_full_load_targets(
-                cfg.pipeline_id, targets=failed_targets,
-            )
-        else:
-            cleaned = []
         if cleaned:
             context.log.warning(
-                "Cleaned incomplete full-load target(s) after terminal "
-                "failure/cancel: " + ", ".join(cleaned)
+                "Cleaned incomplete Iceberg fan-out target(s) after "
+                "terminal failure/cancel: " + ", ".join(cleaned)
             )
         return ""
-    except Exception as exc:  # noqa: BLE001 — preserve the original job error
-        message = (
-            "Không dọn được dữ liệu full-load dở sau khi job dừng: "
-            f"{str(exc)[:500]}"
-        )
+    except Exception as exc:  # noqa: BLE001
+        message = f"Iceberg fan-out cleanup failed: {exc}"
         context.log.error(message)
         return message
 
@@ -1476,15 +1428,14 @@ async def _publish_finished_wave(
         for key, value in table_metrics.items()
         if key not in carried_table_metrics
     }
-    if settings.USE_ICEBERG_SINK:
-        # Scope by the tables the wave wrote, not by the counters SeaTunnel
-        # happened to attribute: a table without a counter is still this
-        # wave's, and still has to be judged and published now.
-        if not settings.BATCH_PARTIAL_SUCCESS_ENABLED or not wave_tables:
-            return
-        wave_metrics = {
-            t.casefold(): table_metrics.get(t.casefold(), {}) for t in wave_tables
-        }
+    # Scope by the tables the wave wrote, not by the counters SeaTunnel
+    # happened to attribute: a table without a counter is still this
+    # wave's, and still has to be judged and published now.
+    if not settings.BATCH_PARTIAL_SUCCESS_ENABLED or not wave_tables:
+        return
+    wave_metrics = {
+        t.casefold(): table_metrics.get(t.casefold(), {}) for t in wave_tables
+    }
     if not wave_metrics:
         return
     try:
@@ -1499,37 +1450,21 @@ async def _publish_finished_wave(
             table_metrics=table_metrics,
             scope_metrics=wave_metrics,
         )
-        if settings.USE_ICEBERG_SINK:
-            result = await wap.publish_staged(
-                cfg.pipeline_run_id, table_metrics, only_tables=list(wave_metrics),
-            )
-            if result["failures"]:
-                context.log.error(
-                    f"Đợt {wave_label}: không publish được — "
-                    + "; ".join(f"{t}: {m}" for t, m in result["failures"].items())[:1200]
-                )
-            if result["published"]:
-                context.log.info(
-                    f"Đợt {wave_label}: đã publish " + ", ".join(result["published"])
-                )
-            await db.stamp_last_success(
-                cfg.pipeline_run_id, only_sink_tables=list(wave_tables or [])
-            )
-            return
-        promotion = await promote_successful_schema_rebuilds(cfg.pipeline_run_id)
-        if promotion.failures:
+        result = await wap.publish_staged(
+            cfg.pipeline_run_id, table_metrics, only_tables=list(wave_metrics),
+        )
+        if result["failures"]:
             context.log.error(
-                f"Đợt {wave_label}: không chuyển được sang bảng phục vụ — "
-                + "; ".join(f"{t}: {m}" for t, m in promotion.failures.items())[:1200]
+                f"Đợt {wave_label}: không publish được — "
+                + "; ".join(f"{t}: {m}" for t, m in result["failures"].items())[:1200]
             )
-        if promotion.promoted:
+        if result["published"]:
             context.log.info(
-                f"Đợt {wave_label}: đã chuyển sang bảng phục vụ "
-                + ", ".join(promotion.promoted)
+                f"Đợt {wave_label}: đã publish " + ", ".join(result["published"])
             )
-            await db.stamp_last_success(
-                cfg.pipeline_run_id, only_sink_tables=list(promotion.promoted)
-            )
+        await db.stamp_last_success(
+            cfg.pipeline_run_id, only_sink_tables=list(wave_tables or [])
+        )
     except Exception as exc:  # noqa: BLE001 — the run's own finalize retries
         context.log.warning(
             f"Đợt {wave_label}: chưa chuyển được bảng ngay ({exc}); "
@@ -1559,42 +1494,26 @@ async def _mark_unpromoted_rebuilds_unfinished(
     Returns the new aggregate run status, or ``final_status`` unchanged when
     the pipeline has no guarded rebuild pending.
     """
-    if settings.USE_ICEBERG_SINK:
-        # The Iceberg equivalent: this wave's staging branches were never
-        # published, so their tables still serve the previous load.
-        try:
-            dropped = await wap.abandon_staged(
-                cfg.pipeline_run_id,
-                "Run dừng trước bước publish",
-                status="canceled" if final_status == "canceled" else "failed",
-            )
-        except Exception as exc:  # noqa: BLE001 — the healer settles them
-            context.log.error(f"Chưa bỏ được nhánh tạm (sẽ tự xử lý): {exc}")
-            return final_status
-        if not dropped:
-            return final_status
-        context.log.warning(
-            "Bảng đã nạp vào nhánh tạm nhưng chưa publish (sẽ được chạy lại): "
-            + ", ".join(sorted(dropped))
-        )
-        if final_status == "canceled":
-            return final_status
-        return await db.aggregate_table_run_status(cfg.pipeline_run_id)
+    # The Iceberg equivalent: this wave's staging branches were never
+    # published, so their tables still serve the previous load.
     try:
-        pending = await fail_pending_schema_rebuilds(
+        dropped = await wap.abandon_staged(
             cfg.pipeline_run_id,
-            "Nạp xong bảng mới nhưng run dừng trước bước chuyển bảng — "
-            "bảng đang phục vụ vẫn là dữ liệu lần nạp trước.",
+            "Run dừng trước bước publish",
+            status="canceled" if final_status == "canceled" else "failed",
         )
-    except Exception as exc:  # noqa: BLE001 — preserve the original job error
-        context.log.error(f"Không đánh dấu được bảng chưa chuyển: {exc}")
+    except Exception as exc:  # noqa: BLE001 — the healer settles them
+        context.log.error(f"Chưa bỏ được nhánh tạm (sẽ tự xử lý): {exc}")
         return final_status
-    if pending.failures:
-        context.log.warning(
-            "Bảng đã nạp nhưng chưa chuyển sang bảng phục vụ (sẽ được chạy "
-            "lại): " + ", ".join(sorted(pending.failures))
-        )
-    return pending.aggregate_status
+    if not dropped:
+        return final_status
+    context.log.warning(
+        "Bảng đã nạp vào nhánh tạm nhưng chưa publish (sẽ được chạy lại): "
+        + ", ".join(sorted(dropped))
+    )
+    if final_status == "canceled":
+        return final_status
+    return await db.aggregate_table_run_status(cfg.pipeline_run_id)
 
 
 async def _publish_iceberg_run(
@@ -1699,7 +1618,6 @@ async def _run_ingest(
     # Set when this wave returns its counters for the next wave to carry on
     # from. That exit is the one normal way out that leaves the run's targets
     # mid-load, so the release in `finally` has to sit it out.
-    handing_off_to_next_wave = False
     started_ts = time.time() if started_ts is None else started_ts
     if is_first_wave:
         await db.mark_running(cfg.pipeline_run_id)
@@ -1792,7 +1710,7 @@ async def _run_ingest(
     # On Iceberg a dead run leaves a staging branch and an open intent instead;
     # settle those now so this run can stage the same tables (the worker does
     # it every minute too, but may be down).
-    if is_first_wave and settings.USE_ICEBERG_SINK:
+    if is_first_wave:
         from orchestration.assets._iceberg_publish_heal import heal_intents
 
         try:
@@ -1820,36 +1738,6 @@ async def _run_ingest(
                 "batch_publish_intents (phase retype_*) rồi chạy lại."
             )
             context.log.error(err_msg)
-            await db.mark_terminal(
-                cfg.pipeline_run_id, status="failed", rows_read=0, rows_written=0,
-                rows_errored=0, bytes_read=0, bytes_written=0,
-                error_message=err_msg, started_ts=started_ts,
-            )
-            await db.mark_table_runs_terminal(
-                cfg.pipeline_run_id, status="failed", total_rows_read=0,
-                total_rows_written=0, started_ts=started_ts, error_message=err_msg,
-            )
-            raise RuntimeError(err_msg)
-
-    if is_first_wave and not settings.USE_ICEBERG_SINK:
-        from orchestration.assets._schema_rebuild import (
-            heal_publish_intents,
-            open_publish_intents_for_pipeline,
-        )
-
-        try:
-            healed = await heal_publish_intents(min_age_seconds=0)
-            if healed.get("intents"):
-                context.log.warning(f"Đã tự phục hồi publish dở dang: {healed}")
-        except Exception as exc:  # noqa: BLE001 — checked again just below
-            context.log.warning(f"Không tự phục hồi được publish dở dang: {exc}")
-        still_open = await open_publish_intents_for_pipeline(cfg.pipeline_id)
-        if still_open:
-            err_msg = (
-                "Bảng " + ", ".join(still_open[:5]) + " còn một lần chuyển bảng "
-                "(publish) dở dang chưa phục hồi được; không nạp lại bảng nháp để "
-                "giữ bản dữ liệu đã kiểm. Kiểm tra batch_publish_intents rồi chạy lại."
-            )
             await db.mark_terminal(
                 cfg.pipeline_run_id, status="failed", rows_read=0, rows_written=0,
                 rows_errored=0, bytes_read=0, bytes_written=0,
@@ -1909,181 +1797,15 @@ async def _run_ingest(
             f"{no_progress_timeout_sec}s để dài hơn JDBC read timeout"
         )
 
-    # [SingleStore fork 2026-08-06] JDBC generate_sink_sql only creates a
-    # missing table; it never evolves an existing one.  Reconcile additive
-    # columns before TRUNCATE so an old target cannot fail halfway through a
-    # full load and leave the table empty.  This is intentionally outside the
-    # full_load branch because incremental jobs need the same protection.
     # Everything from here on changes the target, so a run stopped during the
     # steps above (guard scan, publish healing) ends here with nothing touched.
     await _raise_if_run_stopped(cfg, "chuẩn bị bảng đích")
-    if not settings.USE_ICEBERG_SINK and is_first_wave:
-        try:
-            added = await prepare_singlestore_targets(
-                cfg.pipeline_id, cfg.pipeline_run_id
-            )
-            if added:
-                context.log.info(
-                    f"SingleStore sink preflight applied {len(added)} schema action(s): "
-                    + ", ".join(added)
-                )
-        except Exception as e:  # noqa: BLE001
-            err_msg = f"SingleStore schema preflight failed: {e}"
-            await db.mark_terminal(
-                cfg.pipeline_run_id,
-                status="failed",
-                rows_read=0,
-                rows_written=0,
-                rows_errored=0,
-                bytes_read=0,
-                bytes_written=0,
-                error_message=err_msg[:_ERR_MAX_LEN],
-                started_ts=started_ts,
-            )
-            if isinstance(e, SingleStoreSchemaPreflightError):
-                await db.mark_table_runs_preflight_failed(
-                    cfg.pipeline_run_id,
-                    table_errors=e.table_errors,
-                    started_ts=started_ts,
-                )
-            else:
-                await db.mark_table_runs_terminal(
-                    cfg.pipeline_run_id,
-                    status="failed",
-                    total_rows_read=0,
-                    total_rows_written=0,
-                    started_ts=started_ts,
-                    error_message=err_msg[:_ERR_MAX_LEN],
-                )
-            raise RuntimeError(err_msg) from e
-
-    # Every wave appends into targets the first wave emptied. Truncating again
-    # would delete what the earlier waves just loaded.
-    truncate_targets = cfg.full_load_targets
-    legacy_full_load = truncate_targets is None and cfg.sync_mode == "full_load"
-    if (
-        (truncate_targets or legacy_full_load)
-        and not settings.USE_ICEBERG_SINK
-        and is_first_wave
-    ):
-        try:
-            capacity = await check_singlestore_pretruncate_health()
-            capacity = await check_singlestore_atomic_publish_capacity(
-                cfg.atomic_publish_targets, capacity
-            )
-            context.log.info(
-                "SingleStore pre-TRUNCATE health passed: "
-                f"{capacity['leaf_count']} leaf(s), min free "
-                f"{capacity['min_available_mb'] / 1024:.1f}GB "
-                f"({capacity['min_free_percent']:.1f}%), "
-                f"database={capacity['database_health']}, "
-                f"ddl_probe={capacity['ddl_probe']}"
-            )
-        except Exception as e:  # noqa: BLE001 — destructive fail-closed gate
-            err_msg = f"SingleStore pre-TRUNCATE health failed: {e}"
-            await db.mark_terminal(
-                cfg.pipeline_run_id,
-                status="failed",
-                rows_read=0,
-                rows_written=0,
-                rows_errored=0,
-                bytes_read=0,
-                bytes_written=0,
-                error_message=err_msg[:_ERR_MAX_LEN],
-                started_ts=started_ts,
-            )
-            if truncate_targets:
-                await db.mark_table_runs_preflight_failed(
-                    cfg.pipeline_run_id,
-                    table_errors={
-                        target: err_msg[:_ERR_MAX_LEN]
-                        for target in truncate_targets
-                    },
-                    started_ts=started_ts,
-                )
-            else:
-                await db.mark_table_runs_terminal(
-                    cfg.pipeline_run_id,
-                    status="failed",
-                    total_rows_read=0,
-                    total_rows_written=0,
-                    started_ts=started_ts,
-                    error_message=err_msg[:_ERR_MAX_LEN],
-                )
-            raise RuntimeError(err_msg) from e
-
-    # JDBC APPEND is auto-commit by default. A canceled/failed incremental
-    # job may therefore have visible rows even though SeaTunnel's
-    # TableSinkCommittedCount stays zero. Remove the exact tail/window that
-    # this run is about to reload, after all non-destructive preflight passed.
-    # Destructive like TRUNCATE: it deletes the tail this run is about to
-    # reload, so a later wave must not repeat it over rows already landed.
-    # Proposal 009 (F03): a range this run reloads is NOT deleted up front any
-    # more. It is loaded into a staging table and swapped in one transaction
-    # after verification, so the serving table never has a hole in it. Only a
-    # table whose serving table does not exist yet (nothing to protect) loads
-    # directly.
-    range_mapping: dict[str, str] = {}
-    try:
-        if cfg.incremental_cleanup_plan and not settings.USE_ICEBERG_SINK:
-            from orchestration.assets import _range_replace
-
-            range_slices = _range_replace.parse_plan(cfg.incremental_cleanup_plan)
-            if is_first_wave:
-                range_mapping = await _range_replace.prepare(
-                    range_slices, cfg.pipeline_run_id
-                )
-                await db.merge_run_metadata(
-                    cfg.pipeline_run_id,
-                    {
-                        "range_replace": {
-                            "staged": range_mapping,
-                            "prepared_at": datetime.now(timezone.utc).isoformat(),
-                            "plan": cfg.incremental_cleanup_plan,
-                        }
-                    },
-                )
-                if range_mapping:
-                    context.log.info(
-                        "Nạp lại dải vào bảng tạm, bảng đang phục vụ giữ nguyên tới khi "
-                        "thay dải: " + ", ".join(
-                            f"{base} → {staging}" for base, staging in range_mapping.items()
-                        )
-                    )
-            else:
-                range_mapping = await _range_replace.existing_mapping(
-                    range_slices, cfg.pipeline_run_id
-                )
-            patched_hocon = _range_replace.redirect_sinks(patched_hocon, range_mapping)
-    except Exception as e:  # noqa: BLE001
-        err_msg = f"Không chuẩn bị được bảng tạm để nạp lại dải: {e}"
-        await db.mark_terminal(
-            cfg.pipeline_run_id,
-            status="failed",
-            rows_read=0,
-            rows_written=0,
-            rows_errored=0,
-            bytes_read=0,
-            bytes_written=0,
-            error_message=err_msg[:_ERR_MAX_LEN],
-            started_ts=started_ts,
-        )
-        await db.mark_table_runs_terminal(
-            cfg.pipeline_run_id,
-            status="failed",
-            total_rows_read=0,
-            total_rows_written=0,
-            started_ts=started_ts,
-            error_message=err_msg[:_ERR_MAX_LEN],
-        )
-        raise RuntimeError(err_msg) from e
-
     # Iceberg write-audit-publish: every table of this wave that already
     # serves data is loaded into a staging branch and published at the end of
     # the wave, after verification, by one compare-and-swap of `main`. Readers
     # never see it emptied, half loaded or short of a reloaded range, and a
     # failed load leaves it exactly as it was.
-    if settings.USE_ICEBERG_SINK and not setup_only:
+    if not setup_only:
         try:
             from orchestration.assets._range_replace import parse_plan
 
@@ -2212,74 +1934,6 @@ async def _run_ingest(
             )
             raise RuntimeError(err_msg) from e
 
-    # [Fix duplicate-key 2026-05-14] Full-load = truncate-and-reload. SeaTunnel
-    # JDBC sink (`generate_sink_sql=true`) chỉ generate INSERT — không có
-    # TRUNCATE bước trước, nên run 2 sẽ violate PK. Run TRUNCATE ở đây trước
-    # khi submit job. Truncate fail (FK / permission) → mark run failed sớm,
-    # không waste resource submit SeaTunnel.
-    # Only the first wave may do this. A later wave truncating again would
-    # delete exactly what the earlier waves just loaded — the wave test lost
-    # 21.5M rows to precisely that before this gate existed.
-    if (truncate_targets or legacy_full_load) and is_first_wave:
-        claimed_targets: list[str] = []
-        try:
-            # Destructive boundary starts only after every source/schema/
-            # numeric preflight above has passed. Claim all physical targets
-            # atomically to prevent cross-pipeline TRUNCATE races.
-            if truncate_targets:
-                claimed_targets = await db.begin_full_load_maintenance(
-                    cfg.pipeline_run_id, truncate_targets
-                )
-                await db.mark_full_load_refresh_state(
-                    cfg.pipeline_run_id,
-                    "maintenance",
-                    targets=claimed_targets,
-                )
-            truncated = await db.truncate_full_load_targets(
-                cfg.pipeline_id,
-                targets=truncate_targets,
-            )
-            if claimed_targets:
-                await db.mark_full_load_refresh_state(
-                    cfg.pipeline_run_id,
-                    "loading",
-                    targets=claimed_targets,
-                )
-            if truncated:
-                context.log.info(
-                    f"Truncated {len(truncated)} sink table(s) before full_load: "
-                    + ", ".join(truncated)
-                )
-        except Exception as e:  # noqa: BLE001
-            err_msg = f"TRUNCATE failed before full_load: {e}"
-            if claimed_targets:
-                await db.mark_full_load_refresh_state(
-                    cfg.pipeline_run_id,
-                    "failed",
-                    targets=claimed_targets,
-                    error_message=err_msg,
-                )
-            await db.mark_terminal(
-                cfg.pipeline_run_id,
-                status="failed",
-                rows_read=0,
-                rows_written=0,
-                rows_errored=0,
-                bytes_read=0,
-                bytes_written=0,
-                error_message=err_msg,
-                started_ts=started_ts,
-            )
-            await db.mark_table_runs_terminal(
-                cfg.pipeline_run_id,
-                status="failed",
-                total_rows_read=0,
-                total_rows_written=0,
-                started_ts=started_ts,
-                error_message=err_msg,
-            )
-            raise RuntimeError(err_msg) from e
-
     if setup_only:
         # The run's one-time setup is done; its table jobs stage and submit
         # each on their own (`_run_table_jobs`).
@@ -2344,9 +1998,6 @@ async def _run_ingest(
                     started_ts=started_ts,
                 )
                 raise TableJobFailed(err_msg) from e
-            await db.mark_full_load_refresh_state(
-                cfg.pipeline_run_id, "failed", error_message=err_msg
-            )
             await db.mark_terminal(
                 cfg.pipeline_run_id,
                 status="failed",
@@ -2529,9 +2180,6 @@ async def _run_ingest(
                         error_message=err,
                         keep_published=wave_index > 0,
                     )
-                    await db.mark_full_load_refresh_state(
-                        cfg.pipeline_run_id, "failed", error_message=err
-                    )
                 final_status = await _mark_unpromoted_rebuilds_unfinished(
                     context, cfg, final_status
                 )
@@ -2682,7 +2330,6 @@ async def _run_ingest(
                 last_status not in _TERMINAL
                 and table_job is None
                 and settings.BATCH_PARTIAL_SUCCESS_ENABLED
-                and settings.USE_ICEBERG_SINK
                 # One fan-out table produces several append snapshots.  The
                 # first shard is not table completion, so defer classification
                 # until the SeaTunnel job itself reaches a terminal state.
@@ -2737,7 +2384,6 @@ async def _run_ingest(
             # tables to load. Finalizing here would mark the run terminal and
             # leave the remaining waves writing into a closed run, so hand the
             # counters back and let the caller start the next one.
-            handing_off_to_next_wave = True
             context.log.info(
                 f"Đợt {wave_index + 1}/{total_waves} xong: "
                 f"written={last_metrics['rows_written']}"
@@ -2783,85 +2429,9 @@ async def _run_ingest(
                 table_metrics=last_table_metrics,
                 fail_closed_targets=_iceberg_fanout_table_names(cfg),
             )
-            promotion_error: Optional[str] = None
-            if final_status not in ("failed", "canceled") and not settings.USE_ICEBERG_SINK:
-                try:
-                    promotion = await promote_successful_schema_rebuilds(
-                        cfg.pipeline_run_id
-                    )
-                except Exception as exc:  # noqa: BLE001 — serving table stays intact
-                    promotion_error = (
-                        "Nạp candidate thành công nhưng bước đối soát/chuyển "
-                        f"bảng lỗi: {str(exc)[:700]}"
-                    )
-                    promotion = await fail_pending_schema_rebuilds(
-                        cfg.pipeline_run_id, promotion_error
-                    )
-                if promotion.failures:
-                    promotion_error = "; ".join(
-                        f"{table}: {message}"
-                        for table, message in promotion.failures.items()
-                    )[:1200]
-                    context.log.error(promotion_error)
-                if promotion.promoted:
-                    context.log.info(
-                        "Promoted guarded schema rebuild(s): "
-                        + ", ".join(promotion.promoted)
-                    )
-                final_status = promotion.aggregate_status
-            if settings.USE_ICEBERG_SINK:
-                final_status, publish_error = await _publish_iceberg_run(
-                    context, cfg, final_status, last_table_metrics
-                )
-                if publish_error:
-                    promotion_error = (
-                        f"{promotion_error}; {publish_error}"
-                        if promotion_error else publish_error
-                    )
-            if (
-                final_status not in ("failed", "canceled")
-                and cfg.incremental_cleanup_plan
-                and not settings.USE_ICEBERG_SINK
-            ):
-                from orchestration.assets import _range_replace
-
-                try:
-                    range_slices = _range_replace.parse_plan(cfg.incremental_cleanup_plan)
-                    staged = await _range_replace.existing_mapping(
-                        range_slices, cfg.pipeline_run_id
-                    )
-                    replaced = await _range_replace.publish(
-                        range_slices, staged, cfg.pipeline_run_id
-                    )
-                except Exception as exc:  # noqa: BLE001 — serving ranges untouched
-                    replaced = {"published": {}, "failures": {"*": str(exc)[:600]}}
-                    await _range_replace.fail_pending_range_replaces(
-                        cfg.pipeline_run_id, str(exc)
-                    )
-                await db.merge_run_metadata(
-                    cfg.pipeline_run_id,
-                    {"range_replace_result": {
-                        **replaced,
-                        "finished_at": datetime.now(timezone.utc).isoformat(),
-                    }},
-                )
-                if replaced["failures"]:
-                    range_error = "; ".join(
-                        f"{t}: {m}" for t, m in replaced["failures"].items()
-                    )[:1200]
-                    context.log.error(range_error)
-                    promotion_error = (
-                        f"{promotion_error}; {range_error}" if promotion_error else range_error
-                    )
-                    final_status = await db.aggregate_table_run_status(cfg.pipeline_run_id)
-                if replaced["published"]:
-                    context.log.info(
-                        "Đã thay dải trong một giao dịch: "
-                        + ", ".join(
-                            f"{t} (xoá {e['deleted']}, chèn {e['inserted']})"
-                            for t, e in replaced["published"].items()
-                        )
-                    )
+            final_status, promotion_error = await _publish_iceberg_run(
+                context, cfg, final_status, last_table_metrics
+            )
             last_metrics = await db.terminal_metrics_from_table_runs(
                 cfg.pipeline_run_id, last_metrics
             )
@@ -2978,7 +2548,6 @@ async def _run_ingest(
                 except Exception as exc:  # noqa: BLE001 — reported with the failure
                     patches, heal_note = [], f"tự sửa lỗi: {str(exc)[:300]}"
                 if patches:
-                    handing_off_to_next_wave = True  # the run still owns its targets
                     raise WaveNumericHealed(
                         f"{note} Đã nới kiểu theo chuẩn: {heal_note}", patches
                     )
@@ -3002,7 +2571,6 @@ async def _run_ingest(
             and _gate.is_session_refusal(st_error)
             and not await db.is_cancel_requested(cfg.pipeline_run_id)
         ):
-            handing_off_to_next_wave = True  # the run still owns its targets
             raise WaveRefusedBySource(err_msg)
 
         if table_job is not None:
@@ -3075,31 +2643,6 @@ async def _run_ingest(
             **last_metrics,
         }
     finally:
-        # Last-resort release for any exception path not handled above
-        # (metric finalizer crash, worker cancellation, unexpected driver
-        # error). READY/FAILED targets already cleared active_run_id, so this
-        # update is a no-op for normal terminal paths.
-        #
-        # An intermediate wave is the exception: it returns with the run still
-        # open and every target it has not reached yet still owned by the run.
-        # Releasing here would strand them — the state machine would show them
-        # failed and the final promote, which matches on ownership, would skip
-        # the tables this wave just loaded.
-        if (truncate_targets or legacy_full_load) and not handing_off_to_next_wave:
-            try:
-                await db.mark_full_load_refresh_state(
-                    cfg.pipeline_run_id,
-                    "failed",
-                    # A table job releases its own targets, never another's.
-                    targets=table_job.physical if table_job is not None else None,
-                    error_message=(
-                        "Full-load worker exited before target reached READY"
-                    ),
-                )
-            except Exception as state_exc:  # noqa: BLE001 — preserve root error
-                context.log.error(
-                    f"Failed to release full-load target state: {state_exc}"
-                )
         await client.aclose()
 
 
@@ -3301,7 +2844,6 @@ async def _load_all_waves(
                         cfg.pipeline_run_id,
                         {f"source_refusals_wave_{index + 1}": refusals},
                     )
-                    await db.truncate_full_load_targets(cfg.pipeline_id, targets=sinks)
                     # The gate before the resend waits on sources with a known
                     # quota; this pause covers the ones without.
                     for _ in range(4):
@@ -3421,15 +2963,14 @@ async def _finish_failed_table_job(
         )
     except Exception as exc:  # noqa: BLE001 — closed again at the end of the run
         context.log.error(f"Không đóng được bảng {', '.join(job.tables)}: {exc}")
-    if settings.USE_ICEBERG_SINK:
-        try:
-            await wap.abandon_staged(
-                cfg.pipeline_run_id, error[:300],
-                status="canceled" if status == "canceled" else "failed",
-                only_tables=job.tables,
-            )
-        except Exception as exc:  # noqa: BLE001 — the healer settles them
-            context.log.error(f"Chưa bỏ được nhánh tạm của {', '.join(job.tables)}: {exc}")
+    try:
+        await wap.abandon_staged(
+            cfg.pipeline_run_id, error[:300],
+            status="canceled" if status == "canceled" else "failed",
+            only_tables=job.tables,
+        )
+    except Exception as exc:  # noqa: BLE001 — the healer settles them
+        context.log.error(f"Chưa bỏ được nhánh tạm của {', '.join(job.tables)}: {exc}")
     cleanup_err = await _cleanup_incomplete_full_load_targets(
         context, cfg, iceberg_fanout_targets=iceberg_fanout_targets or [],
     )
@@ -3474,18 +3015,17 @@ async def _publish_table_job(
             table_metrics=table_metrics,
             scope_metrics=scope,
         )
-        if settings.USE_ICEBERG_SINK:
-            result = await wap.publish_staged(
-                cfg.pipeline_run_id, table_metrics, only_tables=list(scope),
+        result = await wap.publish_staged(
+            cfg.pipeline_run_id, table_metrics, only_tables=list(scope),
+        )
+        if result["failures"]:
+            # The refused tables were closed failed by the publish.
+            context.log.error(
+                "Không publish được — "
+                + "; ".join(f"{t}: {m}" for t, m in result["failures"].items())[:1200]
             )
-            if result["failures"]:
-                # The refused tables were closed failed by the publish.
-                context.log.error(
-                    "Không publish được — "
-                    + "; ".join(f"{t}: {m}" for t, m in result["failures"].items())[:1200]
-                )
-            if result["published"]:
-                context.log.info(f"Đã publish {', '.join(result['published'])}")
+        if result["published"]:
+            context.log.info(f"Đã publish {', '.join(result['published'])}")
     except Exception as exc:  # noqa: BLE001 — serving tables stay as they were
         message = f"Nạp xong nhưng bước kiểm/publish lỗi: {str(exc)[:700]}"
         await _finish_failed_table_job(
@@ -3578,7 +3118,6 @@ async def _run_table_job(
             await db.merge_run_metadata(
                 cfg.pipeline_run_id, {f"source_refusals_table_job_{index + 1}": refusals},
             )
-            await db.truncate_full_load_targets(cfg.pipeline_id, targets=sinks)
             for _ in range(4):
                 await db.update_heartbeat(cfg.pipeline_run_id)
                 await asyncio.sleep(15)

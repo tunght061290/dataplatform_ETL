@@ -129,7 +129,7 @@ export const TOURS: Tour[] = [
       {
         target: '[data-tour="connections-new"]',
         title: 'Tạo kết nối mới',
-        body: 'Chọn loại nguồn ở cột trái (Oracle, PostgreSQL, MySQL, SQL Server, Tệp, REST API, Snapshot SSH). Form bên phải đổi theo loại, có chuỗi kết nối xem trước. Điền xong bấm "Kiểm tra kết nối" rồi "Lưu và kiểm tra".',
+        body: 'Chọn loại nguồn ở cột trái (Oracle, PostgreSQL, MySQL, SQL Server, Tệp, REST API, thư mục snapshot). Form bên phải đổi theo loại, có chuỗi kết nối xem trước. Điền xong bấm "Kiểm tra kết nối" rồi "Lưu và kiểm tra".',
         placement: 'left',
       },
       {
@@ -378,29 +378,6 @@ export const TOURS: Tour[] = [
       },
     ],
   },
-
-  // ─── Batch Planner State (EWMA + Adaptive DOP) ────────────────────────
-  {
-    id: 'batch-planner-state',
-    label: 'Hướng dẫn Batch Planner',
-    description: 'Theo dõi EWMA throughput + adaptive DOP per-table.',
-    route: '/admin/batch-planner-state',
-    steps: [
-      {
-        target: 'center',
-        title: '⚙️ Batch planner state',
-        body: 'Trang chỉ-đọc cho ops: xem bộ điều khiển batch đang tự học tốc độ throughput từng bảng nguồn (EWMA) và tự điều chỉnh độ song song (DOP 1→2→4) sau mỗi lần chạy thành công.',
-        placement: 'center',
-      },
-      {
-        target: 'center',
-        title: 'Đọc phân bổ DOP',
-        body: 'Badge "DOP=1/2/4: N" cho biết controller đang cho song song đến mức nào. Nếu 100% ở DOP=1 dù chạy lâu → kiểm tra cột Healthy (< 3 nghĩa gần đây có lỗi/chậm) hoặc cột Samples (< 5 chưa đủ để EWMA hội tụ).',
-        placement: 'center',
-      },
-    ],
-  },
-
 ];
 
 

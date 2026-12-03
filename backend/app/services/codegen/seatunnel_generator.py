@@ -1,27 +1,18 @@
 """SeaTunnel HOCON generator (M2-C + D-028 multi-table + Sprint B Iceberg sink).
 
 Sinh config HOCON cho SeaTunnel job từ Pipeline + source Connection + tables.
-- Single-table (legacy, KHÔNG còn caller production): `generate_seatunnel_hocon(pipe, source_conn)`.
-- Multi-table (D-028, LIVE path): `generate_seatunnel_hocon_for_tables(pipe, source_conn,
+- Multi-table (D-028): `generate_seatunnel_hocon_for_tables(pipe, source_conn,
   tables)` — render multi-source/sink array với `result_table_name=src_N`
   bind sang `source_table_name` ở sink tương ứng.
 
-Sink switch (Sprint B / 2026-05-14, REST cutover 2026-05-26, 2-layer 2026-05-27,
-[SingleStore POC 2026-07] sink JDBC SingleStore thay legacy PG):
-- `use_iceberg=True`  → Iceberg (KHÔNG còn dùng trong fork này — đã xoá Bước 3,
-  giữ nhánh code để dễ diff/rollback nhưng KHÔNG có test/verify nào chạy nó)
-- `use_iceberg=False` → JDBC sink thẳng vào SingleStore (namespace flat, bare
-  table name — trước đây là "legacy PG datalake rollback", giờ TRỞ THÀNH
-  đường ingest chính của fork SS vì không còn Iceberg)
-- `use_iceberg=None`  → đọc settings.USE_ICEBERG_SINK (set `false` trong
-  `.env.company.ss` để mặc định route vào SingleStore)
+Sink: Iceberg via the Lakekeeper REST catalog, namespace `raw` (StarRocks
+reads it). The SingleStore JDBC sink of the 2026-07 fork was removed on
+2026-12-02 together with `USE_ICEBERG_SINK`.
 
 Password KHÔNG được embed plaintext — dùng placeholder `${SOURCE_PASSWORD}` /
 `${SINK_PASSWORD}` để Dagster runtime substitute (M2-D, xem
-pipeline_run_service._substitute_placeholders — sink_password giờ lấy từ
-LAKEHOUSE_URL/STARROCKS_URL thay vì DATALAKE_PASSWORD). Iceberg sink (nhánh
-chết) lấy Lakekeeper REST coords + S3 credentials từ settings, không qua
-placeholder.
+pipeline_run_service._substitute_placeholders). The Iceberg sink takes the
+Lakekeeper REST coords + S3 credentials from settings, not placeholders.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -34,7 +25,6 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from app.core.config import settings
 from app.core.exceptions import ValidationException
-from app.core.starrocks_dsn import parse_starrocks_dsn
 from app.models.connection import Connection
 from app.models.pipeline import Pipeline
 from app.models.pipeline_table import PipelineTable
@@ -60,7 +50,6 @@ _env = Environment(
     undefined=StrictUndefined,
     keep_trailing_newline=True,
 )
-_TEMPLATE_NAME = "seatunnel_job.hocon.j2"
 _TEMPLATE_ICEBERG = "seatunnel_iceberg_sink.hocon.j2"
 # [081 / 2026-06-10] Non-JDBC sources → Iceberg sink. Template chia theo
 # plugin_name vì option shape khác nhau (LocalFile/S3File path/format, Http
@@ -180,35 +169,10 @@ def _oracle_text_serialization_expr(name: str, data_type: str) -> str | None:
     return None
 
 
-def _oracle_singlestore_temporal_expr(name: str, data_type: str) -> str | None:
-    """Project Oracle temporal values into SingleStore's representable domain.
-
-    Oracle DATE/TIMESTAMP accepts years below 1000; SingleStore DATETIME does
-    not.  Preserve every source row and every valid value, mapping only an
-    unrepresentable temporal cell to NULL.  This is a projection rule, never a
-    WHERE predicate, so filtered snapshots retain their exact source row count.
-    """
-    q = f'src."{name}"'
-    normalized_type = (data_type or "").strip().upper()
-    if normalized_type != "DATE" and not normalized_type.startswith("TIMESTAMP"):
-        return None
-    safe_value = (
-        f"SYS_EXTRACT_UTC({q})"
-        if normalized_type.startswith("TIMESTAMP") and "TIME ZONE" in normalized_type
-        else q
-    )
-    return (
-        f"CASE WHEN {q} IS NOT NULL "
-        f"AND EXTRACT(YEAR FROM {q}) < 1000 THEN NULL "
-        f"ELSE {safe_value} END AS \"{name}\""
-    )
-
-
 def _oracle_explicit_select(
     cached_columns: list[dict],
     numeric_profile: dict | None = None,
     *,
-    singlestore_temporal_compat: bool = False,
     table_ordinal: int | None = None,
 ) -> str:
     """Build select-list tường minh từ cột crawl (source_table_cache) cho
@@ -249,11 +213,6 @@ def _oracle_explicit_select(
         if text_expr:
             parts.append(text_expr)
             continue
-        if singlestore_temporal_compat:
-            temporal_expr = _oracle_singlestore_temporal_expr(name, data_type)
-            if temporal_expr:
-                parts.append(temporal_expr)
-                continue
         # [2026-09-27] Set by `apply_lake_target_hints` only when an existing
         # lake target (not created by this pipeline) stores the column in a
         # type the default projection cannot be written into.
@@ -379,7 +338,6 @@ def _build_table_source_query(
     source_slug: str = "",
     db_type: str = "",
     cached_columns: list[dict] | None = None,
-    singlestore_temporal_compat: bool = False,
     extra_where: str | None = None,
     physical_scope: orowid.PhysicalSlice | None = None,
 ) -> str:
@@ -439,11 +397,10 @@ def _build_table_source_query(
             if all(c is not None for c in selected):
                 select_list = _oracle_explicit_select(
                     selected, numeric_profile=getattr(table, "numeric_profile", None),
-                    singlestore_temporal_compat=singlestore_temporal_compat,
                     table_ordinal=getattr(table, "ordinal", None),
                 )
                 table_ref = f"{base_table} src"
-        elif db_type == "postgresql" and cached_columns and not singlestore_temporal_compat:
+        elif db_type == "postgresql" and cached_columns:
             explicit = _pg_select_list(cached_columns, [c.strip('"') for c in cols])
             if explicit:
                 select_list = explicit
@@ -459,12 +416,11 @@ def _build_table_source_query(
             explicit = _oracle_explicit_select(
                 cached_columns,
                 numeric_profile=getattr(table, "numeric_profile", None),
-                singlestore_temporal_compat=singlestore_temporal_compat,
                 table_ordinal=getattr(table, "ordinal", None),
             )
             if explicit:
                 select_list = explicit
-        elif db_type == "postgresql" and cached_columns and not singlestore_temporal_compat:
+        elif db_type == "postgresql" and cached_columns:
             explicit = _pg_select_list(cached_columns)
             if explicit:
                 select_list = explicit
@@ -876,7 +832,7 @@ def build_table_where(table: PipelineTable, pipeline_sync_mode: str) -> str:
         # worker atomically removes the partially auto-committed `> cursor`
         # tail before APPEND. Late updates at the same cursor value require an
         # explicit rolling window/backfill; implicitly reloading `>= cursor`
-        # would scan/delete a huge unordered SingleStore target every run.
+        # would scan/delete a huge unordered target every run.
         placeholder = f"${{LAST_WATERMARK__{table.sink_table}}}"
         where_parts.append(f"{table.watermark_column} > '{placeholder}'")
         # [2026-09-05] Upper bound, so the read stops short of whatever is
@@ -897,75 +853,6 @@ def build_table_where(table: PipelineTable, pipeline_sync_mode: str) -> str:
             ceiling = f"${{WM_CEILING__{table.sink_table}}}"
             where_parts.append(f"{table.watermark_column} <= '{ceiling}'")
     return " AND ".join(where_parts)
-
-
-def generate_seatunnel_hocon(pipe: Pipeline, source_conn: Connection) -> str:
-    """Legacy single-table render — KHÔNG có caller production (dead code,
-    giữ cho test cũ). KHÔNG ghi file.
-
-    [SingleStore POC 2026-07] Sink đổi từ PG datalake sang SingleStore để
-    khớp template `seatunnel_job.hocon.j2` đã parametrize driver/schema —
-    xem `generate_seatunnel_hocon_for_tables` (LIVE path) cho chi tiết.
-    """
-    src_url = jdbc_url(
-        source_conn.db_type, source_conn.host, source_conn.port, source_conn.database_name
-    )
-    src_drv = jdbc_driver(source_conn.db_type)
-    lake_dsn = parse_starrocks_dsn(settings.STARROCKS_URL)
-    sink_url = jdbc_url(
-        "singlestore", lake_dsn.host, lake_dsn.port, lake_dsn.database,
-    )
-    source_query = _escape_double_quote(
-        _build_source_query(pipe, source_slug=source_conn.slug or "")
-    )
-    src_props = jdbc_source_properties(
-        source_conn.db_type,
-        read_timeout_ms=_source_read_timeout_ms(source_conn),
-        connect_timeout_ms=settings.JDBC_SOURCE_CONNECT_TIMEOUT_MS,
-    )
-
-    tmpl = _env.get_template(_TEMPLATE_NAME)
-    return tmpl.render(
-        job_name=f"pipeline_{pipe.name}",
-        parallelism=pipe.parallelism,
-        sources=[
-            {
-                "result_table_name": "src_t0",
-                "parallelism": max(1, pipe.parallelism or 1),
-                "url": src_url,
-                "driver": src_drv,
-                "user": source_conn.username,
-                "query": source_query,
-                "fetch_size": pipe.batch_size,
-                "partition_column": pipe.partition_column,
-                "partition_num": max(1, pipe.parallelism or 1),
-                "properties": src_props,
-                # Legacy single-table path keeps the range splitter; the
-                # template still reads these keys under StrictUndefined.
-                "partition_lower_bound": None,
-                "partition_upper_bound": None,
-            }
-        ],
-        sinks=[
-            {
-                "source_table_name": "src_t0",
-                "url": sink_url + (
-                    "&" if "?" in sink_url else "?"
-                ) + "rewriteBatchedStatements=true&useServerPrepStmts=false&cachePrepStmts=true",
-                "driver": jdbc_driver("singlestore"),
-                "user": lake_dsn.user,
-                "database": lake_dsn.database,
-                "schema": None,
-                "table": pipe.sink_table,
-                "batch_size": pipe.batch_size,
-                "properties": {
-                    "socketTimeout": str(settings.JDBC_SINK_SOCKET_TIMEOUT_MS),
-                    "connectTimeout": str(settings.JDBC_SINK_CONNECT_TIMEOUT_MS),
-                    "tcpKeepAlive": "true",
-                },
-            }
-        ],
-    )
 
 
 @dataclass(frozen=True)
@@ -1086,14 +973,14 @@ def _oracle_rowid_groups(table, pipe, source_conn, physical_plan):
     return groups
 
 
-def _oracle_rowid_queries(table, pipe, source_conn, columns, physical_plan, *, use_iceberg):
+def _oracle_rowid_queries(table, pipe, source_conn, columns, physical_plan):
     queries = []
     for group in _oracle_rowid_groups(table, pipe, source_conn, physical_plan):
         query = " UNION ALL ".join(
             _build_table_source_query(
                 table, pipe.sync_mode,
                 source_slug=source_conn.slug or "", db_type=source_conn.db_type,
-                cached_columns=columns, singlestore_temporal_compat=not use_iceberg,
+                cached_columns=columns,
                 extra_where=orowid.slice_predicate(piece, alias="src"),
                 physical_scope=piece,
             )
@@ -1132,7 +1019,6 @@ def generate_seatunnel_hocon_for_tables(
     pipe: Pipeline,
     source_conn: Connection,
     tables: Iterable[PipelineTable],
-    use_iceberg: bool | None = None,
     columns_by_table: dict[tuple[str, str], list[dict]] | None = None,
     row_count_by_table: dict[tuple[str, str], int] | None = None,
     partition_values_by_table: dict[tuple[str, str], list[str] | sseg.SegmentPlan] | None = None,
@@ -1143,15 +1029,9 @@ def generate_seatunnel_hocon_for_tables(
 
     Mỗi PipelineTable → 1 source element (`result_table_name=src_t{i}`) +
     1 sink element (`source_table_name=src_t{i}`). Tất cả tables share
-    pipeline-level: parallelism, batch_size, source connection.
-
-    Sprint B: `use_iceberg` chọn template sink:
-    - True/None+settings.USE_ICEBERG_SINK=True  → Iceberg `<sink_database>.<sink_table>` (default raw.<sink_table>)
-    - False (rollback) → JDBC PG `<sink_database>.<sink_schema>.<sink_table>`
+    pipeline-level: parallelism, batch_size, source connection. Each sink is
+    the Iceberg table `<sink_database>.<sink_table>` (default raw.<sink_table>).
     """
-    if use_iceberg is None:
-        use_iceberg = settings.USE_ICEBERG_SINK
-
     src_url = jdbc_url(
         source_conn.db_type,
         source_conn.host,
@@ -1171,25 +1051,8 @@ def generate_seatunnel_hocon_for_tables(
     split_plan: list[dict] = []
     sinks = []
     ingest_metadata_enabled = bool(
-        use_iceberg
-        and settings.BATCH_INGEST_METADATA_COLS_ENABLED
-        and pipeline_run_id
+        settings.BATCH_INGEST_METADATA_COLS_ENABLED and pipeline_run_id
     )
-    # [SingleStore POC 2026-07] use_iceberg=False → JDBC sink thẳng vào
-    # SingleStore (namespace flat) thay vì legacy PG datalake rollback.
-    # `parse_starrocks_dsn` đọc settings.STARROCKS_URL — alias từ
-    # LAKEHOUSE_URL (xem app/core/config.py) qua model_validator Bước 3.
-    sink_lake_cfg = None
-    if not use_iceberg:
-        lake_dsn = parse_starrocks_dsn(settings.STARROCKS_URL)
-        sink_lake_cfg = {
-            "url": jdbc_url(
-                "singlestore", lake_dsn.host, lake_dsn.port, lake_dsn.database,
-            ) + "?rewriteBatchedStatements=true&useServerPrepStmts=false&cachePrepStmts=true",
-            "driver": jdbc_driver("singlestore"),
-            "user": lake_dsn.user,
-            "database": lake_dsn.database,
-        }
 
     # [SS fork 2026-08-07] Materialize tables list để duyệt 2 lần (job
     # parallelism cần tính tổng thể trước loop per-source).
@@ -1224,11 +1087,6 @@ def generate_seatunnel_hocon_for_tables(
             **split,
         }
 
-    if not use_iceberg and any(getattr(t, "_source_set_readers", None) for t in tables_list):
-        # A source set is checked member by member on its staging branch
-        # before main moves; the JDBC sink writes straight into the target.
-        raise ValidationException("Bảng gộp nhiều nguồn chỉ nạp vào Iceberg (USE_ICEBERG_SINK).")
-
     for i, t in enumerate(tables_list):
         result_name = f"src_t{i}"
         effective_sync_mode = getattr(t, "sync_mode", None) or pipe.sync_mode
@@ -1255,8 +1113,9 @@ def generate_seatunnel_hocon_for_tables(
         # [OpenSpec 011] A source set reads N member tables into this one
         # target: the planner already built one UNION ALL query per reader
         # (app/services/source_set/planner.py), each emitting the same columns.
-        # Its tables are new, so NUMBER(p,0) is read as DECIMAL: narrowing
-        # would turn NUMBER(1) into BOOLEAN and lose every value but 0/1.
+        # Its tables are new, so Oracle NUMBER(p,0) is read as DECIMAL:
+        # narrowing would turn NUMBER(1) into BOOLEAN and lose every value but
+        # 0/1 (the option belongs to SeaTunnel's Oracle dialect only).
         source_set_readers = getattr(t, "_source_set_readers", None)
         if isinstance(discrete_values, orowid.OracleRowidPlan):
             # Physical ROWID slices (app/services/codegen/oracle_rowid.py): one
@@ -1264,14 +1123,17 @@ def generate_seatunnel_hocon_for_tables(
             if source_set_readers:
                 raise ValidationException("Không kết hợp kế hoạch ROWID với source set.")
             queries = _oracle_rowid_queries(
-                t, pipe, source_conn, cached_cols, discrete_values, use_iceberg=use_iceberg,
+                t, pipe, source_conn, cached_cols, discrete_values,
             )
             result_names = [f"{result_name}_p{k}" for k in range(len(queries))]
             sources.extend(_source_block(name, query) for name, query in zip(result_names, queries))
         elif source_set_readers:
             result_names = [f"{result_name}_p{k}" for k in range(len(source_set_readers))]
             for name, query in zip(result_names, source_set_readers):
-                sources.append(_source_block(name, query, decimal_type_narrowing=False))
+                sources.append(_source_block(
+                    name, query,
+                    decimal_type_narrowing=False if source_conn.db_type == "oracle" else None,
+                ))
         elif discrete_values:
             predicate_groups = _discrete_predicates(
                 t, pipe, source_conn, cached_cols, discrete_values
@@ -1288,7 +1150,6 @@ def generate_seatunnel_hocon_for_tables(
                             source_slug=source_conn.slug or "",
                             db_type=source_conn.db_type,
                             cached_columns=cached_cols,
-                            singlestore_temporal_compat=not use_iceberg,
                             extra_where=predicate,
                         ) for predicate in predicates),
                         parallelism=1,
@@ -1304,9 +1165,7 @@ def generate_seatunnel_hocon_for_tables(
             # branch when it already serves data (`_iceberg_publish`) — and
             # every shard then uses optimistic Iceberg APPEND commits.
             iceberg_full_load_fanout = bool(
-                use_iceberg
-                and effective_sync_mode == "full_load"
-                and len(result_names) > 1
+                effective_sync_mode == "full_load" and len(result_names) > 1
             )
         else:
             plan = _table_read_plan(t, pipe, source_conn, cached_cols, row_count, split_bounds_map)
@@ -1314,7 +1173,7 @@ def generate_seatunnel_hocon_for_tables(
             explicit_lower, explicit_upper = plan.lower, plan.upper
             has_explicit_bounds = explicit_lower is not None
             split_is_nullable = plan.nullable and strategy == "column"
-            if use_iceberg and effective_sync_mode == "full_load" and (
+            if effective_sync_mode == "full_load" and (
                 has_explicit_bounds or split_is_nullable
             ):
                 # The residual/null companion would require another DROP_DATA
@@ -1338,7 +1197,7 @@ def generate_seatunnel_hocon_for_tables(
             base_query = _build_table_source_query(
                 t, pipe.sync_mode, source_slug=source_conn.slug or "",
                 db_type=source_conn.db_type, cached_columns=cached_cols,
-                singlestore_temporal_compat=not use_iceberg, extra_where=range_predicate,
+                extra_where=range_predicate,
             )
             result_names = [result_name]
             if has_explicit_bounds and int(explicit_upper) - int(explicit_lower) + 1 > 2**63 - 1:
@@ -1352,7 +1211,6 @@ def generate_seatunnel_hocon_for_tables(
                     query = _build_table_source_query(
                         t, pipe.sync_mode, source_slug=source_conn.slug or "",
                         db_type=source_conn.db_type, cached_columns=cached_cols,
-                        singlestore_temporal_compat=not use_iceberg,
                         extra_where=f"({key_sql} >= {start} AND {key_sql} <= {end})",
                     )
                     sources.append(_source_block(name, query))
@@ -1380,7 +1238,7 @@ def generate_seatunnel_hocon_for_tables(
                 sources.append(_source_block(name, _build_table_source_query(
                     t, pipe.sync_mode, source_slug=source_conn.slug or "",
                     db_type=source_conn.db_type, cached_columns=cached_cols,
-                    singlestore_temporal_compat=not use_iceberg, extra_where=residual_predicate,
+                    extra_where=residual_predicate,
                 )))
         is_segmented = isinstance(discrete_values, sseg.SegmentPlan)
         if isinstance(discrete_values, orowid.OracleRowidPlan):
@@ -1420,75 +1278,40 @@ def generate_seatunnel_hocon_for_tables(
         # A discrete table fans out into several readers that all append to the
         # same physical target, so it needs one sink block per reader.
         for src_name in result_names:
-            if use_iceberg:
-                # Raw namespace cho ingest layer (post-072 2-layer; bronze
-                # namespace đã bị Lakekeeper DROP — see project_silver_drop_shipped).
-                sink_version = getattr(t, "sink_version", 1) or 1
-                sink_table_eff = (
-                    t.sink_table if sink_version <= 1 else f"{t.sink_table}_v{sink_version}"
-                )
-                sink_source_name = src_name
-                if ingest_metadata_enabled:
-                    _, enriched_stage = _ingest_stage_names(src_name)
-                    transforms.append(
-                        _build_ingest_transform(
-                            source_table_name=src_name,
-                            result_table_name=enriched_stage,
-                            run_id=pipeline_run_id or "",
-                        )
+            # Raw namespace cho ingest layer (post-072 2-layer; bronze
+            # namespace đã bị Lakekeeper DROP — see project_silver_drop_shipped).
+            sink_version = getattr(t, "sink_version", 1) or 1
+            sink_table_eff = (
+                t.sink_table if sink_version <= 1 else f"{t.sink_table}_v{sink_version}"
+            )
+            sink_source_name = src_name
+            if ingest_metadata_enabled:
+                _, enriched_stage = _ingest_stage_names(src_name)
+                transforms.append(
+                    _build_ingest_transform(
+                        source_table_name=src_name,
+                        result_table_name=enriched_stage,
+                        run_id=pipeline_run_id or "",
                     )
-                    sink_source_name = enriched_stage
-                sinks.append(
-                    {
-                        "source_table_name": sink_source_name,
-                        "namespace": pipe.sink_database or _ingest_ns(),
-                        "table": sink_table_eff,
-                        "primary_keys": [],
-                        # A source set appends to the branch its publish
-                        # prepared (the scope already deleted there).
-                        "data_save_mode": (
-                            "APPEND_DATA"
-                            if iceberg_full_load_fanout or source_set_readers
-                            else "DROP_DATA"
-                            if effective_sync_mode == "full_load"
-                            else "APPEND_DATA"
-                        ),
-                    }
                 )
-            else:
-                # [SingleStore POC] Giữ cùng sink_version/drift-suffix logic
-                # như nhánh Iceberg cũ — BatchDriftService bump version vẫn
-                # phải áp dụng cho tên bảng vật lý thật trên SingleStore.
-                sink_version = getattr(t, "sink_version", 1) or 1
-                sink_table_eff = (
-                    t.sink_table if sink_version <= 1 else f"{t.sink_table}_v{sink_version}"
-                )
-                # [SS fork 2026-08-07] Adaptive batch_size per-sink theo N cols.
-                # SS parameter array limit = 1,048,576. batch_size × cols ≤
-                # 1M×0.85 (margin).
-                n_cols = len(cached_cols) if cached_cols else 0
-                if n_cols > 0:
-                    safe_batch = max(1, int(1_048_576 * 0.85 / n_cols))
-                    sink_batch = min(pipe.batch_size, safe_batch)
-                else:
-                    sink_batch = pipe.batch_size
-                sinks.append(
-                    {
-                        "source_table_name": src_name,
-                        "url": sink_lake_cfg["url"],
-                        "driver": sink_lake_cfg["driver"],
-                        "user": sink_lake_cfg["user"],
-                        "database": sink_lake_cfg["database"],
-                        "schema": None,  # namespace flat — bare table name
-                        "table": sink_table_eff,
-                        "batch_size": sink_batch,
-                        "properties": {
-                            "socketTimeout": str(settings.JDBC_SINK_SOCKET_TIMEOUT_MS),
-                            "connectTimeout": str(settings.JDBC_SINK_CONNECT_TIMEOUT_MS),
-                            "tcpKeepAlive": "true",
-                        },
-                    }
-                )
+                sink_source_name = enriched_stage
+            sinks.append(
+                {
+                    "source_table_name": sink_source_name,
+                    "namespace": pipe.sink_database or _ingest_ns(),
+                    "table": sink_table_eff,
+                    "primary_keys": [],
+                    # A source set appends to the branch its publish
+                    # prepared (the scope already deleted there).
+                    "data_save_mode": (
+                        "APPEND_DATA"
+                        if iceberg_full_load_fanout or source_set_readers
+                        else "DROP_DATA"
+                        if effective_sync_mode == "full_load"
+                        else "APPEND_DATA"
+                    ),
+                }
+            )
 
     if not sources:
         # Defensive: service layer chặn trước, nhưng giữ guard ở codegen.
@@ -1571,13 +1394,8 @@ def generate_seatunnel_hocon_for_tables(
             "max_pool_size sau khi DBA phê duyệt tải nguồn."
         )
 
-    template_name = _TEMPLATE_ICEBERG if use_iceberg else _TEMPLATE_NAME
-    tmpl = _env.get_template(template_name)
+    tmpl = _env.get_template(_TEMPLATE_ICEBERG)
     # Source concurrency is always explicit per source connector above.
-    # SingleStore sink writers are independent: run #13 showed a full
-    # IntermediateQueue (2049) with one writer while Oracle had one reader.
-    # Widen only the target side so throughput can improve without adding
-    # source sessions.  Iceberg keeps legacy job parallelism semantics.
     source_parallelism = pick_parallelism(
         tables_list,
         row_count_map,
@@ -1587,31 +1405,27 @@ def generate_seatunnel_hocon_for_tables(
         pipe.sync_mode,
         db_type=source_conn.db_type,
     )
-    sink_parallelism = max(
-        1, min(int(settings.BATCH_SINGLESTORE_SINK_PARALLELISM or 1), 8)
-    )
     render_ctx = {
         "job_name": f"pipeline_{pipe.name}",
-        "parallelism": source_parallelism if use_iceberg else sink_parallelism,
+        "parallelism": source_parallelism,
         "sources": sources,
         "transforms": transforms,
         "sinks": sinks,
+        "iceberg": _iceberg_rest_config(),
     }
-    if use_iceberg:
-        render_ctx["iceberg"] = _iceberg_rest_config()
-        # [Fullload-Iceberg fix 2026-05-26, mixed-mode follow-up 2026-06-22]
-        # `data_save_mode` được tính per table ở `sinks[]` vì pipeline cha có
-        # thể incremental trong khi một số bảng con vẫn full_load.
-        render_ctx["sync_mode"] = pipe.sync_mode  # BC for older templates/tests.
-        # [2026-05-28 batch schema drift] Đọc flag từ mapping_rules.schema.
-        # Mặc định bật (15/10, batch_schema_policy) → render
-        # `iceberg.table.schema-evolution-enabled: true` cho phép SeaTunnel
-        # Iceberg sink tự ADD COLUMN cho cột mới. Breaking
-        # changes (drop/type/tighten-not-null) vẫn bị BatchDriftService chặn
-        # hoặc bump sink_version trước khi codegen chạm tới đây.
-        render_ctx["schema_evolution_enabled"] = read_schema_policy(
-            pipe.mapping_rules
-        )[0]
+    # [Fullload-Iceberg fix 2026-05-26, mixed-mode follow-up 2026-06-22]
+    # `data_save_mode` được tính per table ở `sinks[]` vì pipeline cha có
+    # thể incremental trong khi một số bảng con vẫn full_load.
+    render_ctx["sync_mode"] = pipe.sync_mode  # BC for older templates/tests.
+    # [2026-05-28 batch schema drift] Đọc flag từ mapping_rules.schema.
+    # Mặc định bật (15/10, batch_schema_policy) → render
+    # `iceberg.table.schema-evolution-enabled: true` cho phép SeaTunnel
+    # Iceberg sink tự ADD COLUMN cho cột mới. Breaking
+    # changes (drop/type/tighten-not-null) vẫn bị BatchDriftService chặn
+    # hoặc bump sink_version trước khi codegen chạm tới đây.
+    render_ctx["schema_evolution_enabled"] = read_schema_policy(
+        pipe.mapping_rules
+    )[0]
     return tmpl.render(**render_ctx)
 
 
@@ -1841,8 +1655,7 @@ def _columns_from_field_mappings(table: PipelineTable) -> list[dict]:
 def independent_table_jobs(pipe: Pipeline) -> bool:
     """Whether this pipeline runs one SeaTunnel job per table (`BATCH_TABLE_JOBS_PIPELINES`)."""
     raw = (settings.BATCH_TABLE_JOBS_PIPELINES or "").strip()
-    if not raw or not settings.USE_ICEBERG_SINK:
-        # Built on the lake's per-table staging branches.
+    if not raw:
         return False
     if raw == "*":
         return True
@@ -1866,7 +1679,6 @@ def generate_seatunnel_waves(
     pipe: Pipeline,
     source_conn: Connection,
     tables: Iterable[PipelineTable],
-    use_iceberg: bool | None = None,
     columns_by_table: dict[tuple[str, str], list[dict]] | None = None,
     row_count_by_table: dict[tuple[str, str], int] | None = None,
     partition_values_by_table: dict[tuple[str, str], list[str] | sseg.SegmentPlan] | None = None,
@@ -1913,8 +1725,7 @@ def generate_seatunnel_waves(
             groups.append(pending)
         if len(groups) > 1:
             return [wave for group in groups for wave in generate_seatunnel_waves(
-                pipe, source_conn, group, use_iceberg=use_iceberg,
-                columns_by_table=columns_map, row_count_by_table=row_counts,
+                pipe, source_conn, group, columns_by_table=columns_map, row_count_by_table=row_counts,
                 partition_values_by_table=values_map,
                 split_bounds_by_table=split_bounds_by_table,
                 pipeline_run_id=pipeline_run_id,
@@ -1956,8 +1767,7 @@ def generate_seatunnel_waves(
         # All readers and any explicitly enabled discovery sessions fit.
         return [
             generate_seatunnel_hocon_for_tables(
-                pipe, source_conn, tables_list, use_iceberg=use_iceberg,
-                columns_by_table=columns_by_table,
+                pipe, source_conn, tables_list, columns_by_table=columns_by_table,
                 row_count_by_table=row_count_by_table,
                 partition_values_by_table=partition_values_by_table,
                 split_bounds_by_table=split_bounds_by_table,
@@ -1983,8 +1793,7 @@ def generate_seatunnel_waves(
     )
     return [
         generate_seatunnel_hocon_for_tables(
-            pipe, source_conn, wave, use_iceberg=use_iceberg,
-            columns_by_table=columns_by_table,
+            pipe, source_conn, wave, columns_by_table=columns_by_table,
             row_count_by_table=row_count_by_table,
             partition_values_by_table=partition_values_by_table,
             split_bounds_by_table=split_bounds_by_table,
@@ -1998,7 +1807,6 @@ def generate_seatunnel_hocon_dispatch(
     pipe: Pipeline,
     source_conn: Connection,
     tables: Iterable[PipelineTable],
-    use_iceberg: bool | None = None,
     columns_by_table: dict[tuple[str, str], list[dict]] | None = None,
     row_count_by_table: dict[tuple[str, str], int] | None = None,
     partition_values_by_table: dict[tuple[str, str], list[str] | sseg.SegmentPlan] | None = None,
@@ -2007,7 +1815,7 @@ def generate_seatunnel_hocon_dispatch(
 ) -> str:
     """[081 / 2026-06-10] Front door: chọn generator theo source.db_type.
 
-    - JDBC (mysql/pg/oracle/sqlserver/singlestore/starrocks): legacy
+    - JDBC (mysql/pg/oracle/sqlserver/singlestore/starrocks source):
       `generate_seatunnel_hocon_for_tables`.
     - file (local/s3): `generate_seatunnel_hocon_for_file`.
     - rest_api: `generate_seatunnel_hocon_for_api`.
@@ -2023,8 +1831,7 @@ def generate_seatunnel_hocon_dispatch(
     if db_type == "rest_api":
         return generate_seatunnel_hocon_for_api(pipe, source_conn, tables)
     return generate_seatunnel_hocon_for_tables(
-        pipe, source_conn, tables, use_iceberg=use_iceberg,
-        columns_by_table=columns_by_table,
+        pipe, source_conn, tables, columns_by_table=columns_by_table,
         row_count_by_table=row_count_by_table,
         partition_values_by_table=partition_values_by_table,
         split_bounds_by_table=split_bounds_by_table,

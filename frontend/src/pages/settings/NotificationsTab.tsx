@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { toastApiError } from '@/lib/apiError';
-import { CheckCircle2, Trash2 } from 'lucide-react';
+import { CheckCircle2, CircleSlash, Trash2 } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   useMute,
+  useNotificationChannels,
   useRequestTelegramVerify,
   useSubscription,
   useUnmute,
@@ -35,7 +36,9 @@ import { hasRole } from '@/lib/roles';
 export function NotificationsTab() {
   const { t } = useTranslation();
   const { data: sub, isLoading } = useSubscription();
-  const isAdmin = hasRole(useAuthStore((st) => st.user), 'admin');
+  const { data: channels } = useNotificationChannels();
+  const user = useAuthStore((st) => st.user);
+  const isAdmin = hasRole(user, 'admin');
   const updateSub = useUpdateSubscription();
   const requestVerify = useRequestTelegramVerify();
   const verify = useVerifyTelegram();
@@ -112,6 +115,47 @@ export function NotificationsTab() {
           {t('settings.notifications.openMatrix', 'Ma trận đăng ký thông báo toàn hệ thống →')}
         </Link>
       )}
+      {/* Where alerts actually arrive. A channel the platform has no server
+          for used to fail silently on every alert (2026-12-02), so say it. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle>{t('settings.notif.channelsTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ul className="divide-y text-sm">
+            <ChannelRow
+              label={t('settings.notif.channelInApp')}
+              ok
+              detail={t('settings.notif.channelAlwaysOn')}
+            />
+            <ChannelRow
+              label={t('settings.notif.channelEmail')}
+              ok={!!channels?.email}
+              loading={!channels}
+              detail={
+                channels?.email
+                  ? user?.email ?? ''
+                  : t('settings.notif.channelNoSmtp')
+              }
+              fixLink={isAdmin && channels && !channels.email ? '/settings?tab=system&sub=smtp' : undefined}
+            />
+            <ChannelRow
+              label={t('settings.notif.telegram')}
+              ok={!!channels?.telegram && sub.telegram_verified}
+              loading={!channels}
+              detail={
+                !channels?.telegram
+                  ? t('settings.notif.channelNoBot')
+                  : sub.telegram_verified
+                    ? sub.telegram_chat_id ?? ''
+                    : t('settings.notif.channelNotVerified')
+              }
+              fixLink={isAdmin && channels && !channels.telegram ? '/settings?tab=system&sub=telegram' : undefined}
+            />
+          </ul>
+        </CardContent>
+      </Card>
+
       {/* Pause */}
       <Card>
         <CardHeader>
@@ -327,5 +371,39 @@ export function NotificationsTab() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function ChannelRow({
+  label,
+  ok,
+  detail,
+  loading = false,
+  fixLink,
+}: {
+  label: string;
+  ok: boolean;
+  detail: string;
+  loading?: boolean;
+  fixLink?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <li className="flex items-center gap-2 py-2">
+      {loading ? (
+        <Skeleton className="h-4 w-4 rounded-full" />
+      ) : ok ? (
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
+      ) : (
+        <CircleSlash className="h-4 w-4 shrink-0 text-muted-foreground" />
+      )}
+      <span className="w-32 shrink-0 whitespace-nowrap font-medium">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">{loading ? '' : detail}</span>
+      {fixLink && (
+        <Link to={fixLink} className="shrink-0 text-xs text-primary hover:underline">
+          {t('settings.notif.channelConfigure')}
+        </Link>
+      )}
+    </li>
   );
 }

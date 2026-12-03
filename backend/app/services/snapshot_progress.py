@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Callable
 
-from app.services.hrm_snapshot_contract import PreparedSnapshot, SnapshotTargetConfig
+from app.services.snapshot_contract import PreparedSnapshot, SnapshotTargetConfig
 
 
 class LoadTracker:

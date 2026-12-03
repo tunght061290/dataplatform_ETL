@@ -64,10 +64,5 @@ def test_uncrawled_or_other_targets_are_unchanged():
     assert _build_table_source_query(_tbl(), "full_load", db_type="postgresql") == (
         "SELECT src.* FROM public.transactions src"
     )
-    q = _build_table_source_query(
-        _tbl(), "full_load", db_type="postgresql", cached_columns=COLS,
-        singlestore_temporal_compat=True,
-    )
-    assert q == "SELECT src.* FROM public.transactions src"
     q = _build_table_source_query(_tbl(), "full_load", db_type="mysql", cached_columns=COLS)
     assert q == "SELECT src.* FROM public.transactions src"

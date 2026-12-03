@@ -225,7 +225,7 @@ export default function ReconciliationListView() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {/* All / Batch / Snapshot SSH segmented control. */}
+        {/* All / Batch / thư mục snapshot segmented control. */}
         <div className="inline-flex rounded-md border bg-card p-0.5">
           {(['all', 'batch', 'snapshot'] as const).map((v) => (
             <button
@@ -246,7 +246,7 @@ export default function ReconciliationListView() {
                 ? t('pipelines.recon.filter.typeAll', 'Tất cả')
                 : v === 'batch'
                   ? t('pipelines.recon.filter.typeBatch', 'Batch')
-                  : 'Snapshot SSH'}
+                  : 'Thư mục snapshot'}
             </button>
           ))}
         </div>

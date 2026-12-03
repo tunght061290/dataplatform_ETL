@@ -16,7 +16,7 @@ def _danhba(**over):
     cfg = {
         "kind": "periodic", "schema_prefix": "CCS_", "table": "DANHBA_DDS_{MMYYYY}",
         "member_column": "MA_TINH", "period_column": "MO_KEY", "period_format": "MMYYYY",
-        "include": ["HNI", "HCM", "BCN"],
+        "include": ["HNI", "HCM", "BCN"], "window": "18:00-02:00",
     }
     cfg.update(over)
     return parse_config(cfg)
@@ -28,17 +28,22 @@ def test_config_renders_table_and_period_value():
     cfg = _danhba()
     assert cfg.table_for("202610") == "DANHBA_DDS_102026"
     assert cfg.period_value("202610") == "102026"
-    assert cfg.member_code("CCS_HNI") == "HNI"
-    assert cfg.owner_of("HNI") == "CCS_HNI"
-    assert cfg.label == "CCS_*.DANHBA_DDS_{MMYYYY}"
+    assert cfg.member_code("CCS_HNI", "DANHBA_DDS_102026", "202610") == "HNI"
+    assert cfg.schema_for("HNI") == "CCS_HNI"
+    # The old prefix is read as the pattern it stood for.
+    assert cfg.schema_ == "CCS_{member}" and cfg.member_in == "schema"
+    assert cfg.label == "CCS_{member}.DANHBA_DDS_{MMYYYY}"
     assert format_period("202610", "YYYYMM") == "202610"
 
 
 def test_config_owner_pattern_is_anchored():
     cfg = _danhba()
-    assert cfg.owner_matches("CCS_HNI")
-    assert not cfg.owner_matches("CCSXHNI")
-    assert not cfg.owner_matches("CCS_")
+    table = "DANHBA_DDS_102026"
+    assert cfg.member_code("CCS_HNI", table, "202610") == "HNI"
+    assert cfg.member_code("ccs_hni", table.lower(), "202610") == "hni"  # the dictionary's case
+    assert cfg.member_code("CCSXHNI", table, "202610") is None
+    assert cfg.member_code("CCS_", table, "202610") is None
+    assert cfg.member_code("CCS_HNI", "DANHBA_DDS_092026", "202610") is None
 
 
 @pytest.mark.parametrize("bad, message", [
@@ -265,6 +270,7 @@ async def test_planner_builds_readers_and_slice(monkeypatch):
     sl = plan.slice("ZZ_TEST_X", "2026-11-02")
     assert sl["scope"] == {"values": ["102026"]}
     assert sl["source_set"]["expected"] == {"102026": {"BCN": 10, "HCM": 10}}
+    assert sl["source_set"]["cycle"] == "month" and "expected_empty" not in sl["source_set"]
     # Outside the window an automatic run loads nothing.
     plan, skip = await planner.plan_table(table, SimpleNamespace(), now=datetime(2026, 11, 2, 9, 0),
                                           triggered_by="schedule", session_budget=4, target_columns=target)
@@ -318,7 +324,7 @@ def test_pack_readers_balances_by_weight():
 # ── staging scope and member checks (worker) ─────────────────────────────
 
 def test_scope_predicates():
-    from orchestration.assets._range_replace import parse_plan, range_predicate
+    from orchestration.assets._range_replace import parse_plan
 
     plan = json.dumps({"version": 1, "slices": [
         {"table_name": "T1", "watermark_column": "MO_KEY", "lo": "092026", "hi": "102026",
@@ -327,8 +333,8 @@ def test_scope_predicates():
          "source_set": {"kind": "snapshot"}},
     ]})
     one, two = parse_plan(plan)
-    assert range_predicate(one) == ("`MO_KEY` IN (%s, %s)", ("092026", "102026"))
-    assert range_predicate(two) == ("1=1", ())
+    assert one.scope_values == ("092026", "102026") and not one.scope_all
+    assert two.scope_all and two.watermark_column == ""
     assert two.source_set == {"kind": "snapshot"}
 
 
@@ -341,7 +347,7 @@ def test_mixed_number_and_text_reads_as_text_into_a_text_target():
                "CCS_B.THUEBAO_LDS": [_col("KHUYENMAI_ID", "VARCHAR2", 100)]}
     c = ct.build_contract(cfg, members, target)
     col = next(x for x in c.columns if x.name == "KHUYENMAI_ID")
-    assert col.oracle_type == "VARCHAR2(100)" and not col.checked
+    assert col.sql_type == "VARCHAR2(100)" and not col.checked
     sql_a = ct.member_select(cfg, c, owner="CCS_A", table="THUEBAO_LDS", code="A", period=None,
                              member_columns=members["CCS_A.THUEBAO_LDS"], table_ordinal=0)
     assert 'TO_CHAR(src."KHUYENMAI_ID") AS "KHUYENMAI_ID"' in sql_a
@@ -381,7 +387,8 @@ def test_wizard_payload_of_source_sets_needs_no_watermark():
         sync_mode="incremental", schedule_type="cron", cron_expression="0 20 2-8 * *",
         tables=[table("ZZ_TEST_A"), table("ZZ_TEST_B")],
     )
-    assert [t.source_table for t in p.tables] == ["CCS_*.DANHBA_DDS_{MMYYYY}"] * 2
+    assert [t.source_table for t in p.tables] == ["CCS_{member}.DANHBA_DDS_{MMYYYY}"] * 2
+    assert p.tables[0].source_set["schema"] == "CCS_{member}" and "schema_prefix" not in p.tables[0].source_set
     # A plain incremental table still needs its watermark.
     plain = {"source_schema": "S", "source_table": "T", "sink_table": "Z", "sync_mode": "incremental"}
     with pytest.raises(ValueError, match="watermark_column"):
@@ -495,7 +502,7 @@ def test_codegen_appends_every_reader_to_the_iceberg_target():
     from app.services.codegen import seatunnel_generator as gen
 
     pipe, conn, table, cols = _codegen_inputs()
-    hocon = json.loads(gen.generate_seatunnel_hocon_for_tables(pipe, conn, [table], use_iceberg=True,
+    hocon = json.loads(gen.generate_seatunnel_hocon_for_tables(pipe, conn, [table],
                                                                columns_by_table=cols))
     assert [s["result_table_name"] for s in hocon["source"]] == ["src_t0_p0", "src_t0_p1"]
     # NUMBER(1) read as DECIMAL, never narrowed to BOOLEAN.
@@ -504,15 +511,6 @@ def test_codegen_appends_every_reader_to_the_iceberg_target():
     # A snapshot set still appends: its branch was emptied by the publish.
     assert {k["data_save_mode"] for k in hocon["sink"]} == {"APPEND_DATA"}
     assert {k["table"] for k in hocon["sink"]} == {"BILLING_CCS_ALL_DANHBA_DDS_TONGHOP"}
-
-
-def test_codegen_refuses_a_source_set_without_iceberg():
-    from app.core.exceptions import ValidationException
-    from app.services.codegen import seatunnel_generator as gen
-
-    pipe, conn, table, cols = _codegen_inputs()
-    with pytest.raises(ValidationException):
-        gen.generate_seatunnel_hocon_for_tables(pipe, conn, [table], use_iceberg=False, columns_by_table=cols)
 
 
 def test_iceberg_target_columns_map_to_contract_families(monkeypatch):
@@ -557,8 +555,9 @@ def test_edit_members_takes_in_and_leaves_out():
     from app.services.source_set.config import edit_members
 
     raw = _danhba(include=["HNI", "HCM", "VNP"], expected_empty=["VNP"]).model_dump()
+    assert "expected_empty" not in raw
     out = edit_members(raw, exclude=["vnp", "KHD"])
-    assert out["include"] == ["HNI", "HCM"] and out["exclude"] == ["KHD", "VNP"] and out["expected_empty"] == []
+    assert out["include"] == ["HNI", "HCM"] and out["exclude"] == ["KHD", "VNP"]
     back = edit_members(out, add=["KHD"])
     assert back["include"] == ["HNI", "HCM", "KHD"] and back["exclude"] == ["VNP"]
     with pytest.raises(ValueError):

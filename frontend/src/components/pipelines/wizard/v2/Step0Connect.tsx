@@ -36,7 +36,7 @@ export default function Step0Connect({
   const sinkLabel = appConfig.data?.sink_label ?? 'Lakehouse';
   const i18nSinkVars = { lakehouseDb, sinkLabel };
 
-  // Snapshot SSH has its own create flow and legacy types have no crawler or
+  // thư mục snapshot has its own create flow and legacy types have no crawler or
   // generator — offering them here led straight to an empty table picker.
   // A pipeline being edited keeps showing its own source whatever its type.
   const sources = (sourcesQ.data?.items ?? []).filter(

@@ -1,26 +1,38 @@
 import { CalendarClock, Check, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { PickedTable } from '@/components/catalog/TablePicker';
+import type { SourceSetConfig } from '@/types/pipeline';
 import type { ScheduleValue } from './ScheduleSection';
 
 // [OpenSpec 011] Step "Đồng bộ" for a pipeline of source sets: nothing to
-// choose (no watermark — the month is in the table name), so it explains
-// what a run does and offers the schedule the sets were sized for.
+// choose (no watermark — the period is in the table name), so it says what a
+// run does and offers a schedule that fits the sets' cadence.
+
+const EVERY: Record<NonNullable<SourceSetConfig['snapshot_every']>, string> = {
+  run: 'mỗi lần chạy',
+  day: 'mỗi ngày một lần',
+  month: 'mỗi tháng một lần',
+};
+
+function loadsDaily(cfg?: SourceSetConfig): boolean {
+  if (!cfg) return false;
+  if (cfg.kind === 'snapshot') return (cfg.snapshot_every ?? 'run') !== 'month';
+  return cfg.table.includes('{YYYYMMDD}');
+}
 
 export function suggestedSourceSetCron(rows: PickedTable[]): string {
-  // Month tables appear on the 1st–2nd; snapshots go a day later so the two
-  // kinds do not read the same source on the same evening.
+  // A set that loads every day runs nightly. Monthly sets run on the first
+  // evenings of the month: the later evenings only catch up a late source,
+  // and snapshots go a day after the periods so both do not read the source
+  // on the same evening.
+  if (rows.some((r) => loadsDaily(r.sourceSet))) return '0 1 * * *';
   return rows.every((r) => r.sourceSet?.kind === 'snapshot') ? '0 20 3-9 * *' : '0 20 2-8 * *';
 }
 
-function exampleMonths(): { run: string; period: string } {
-  const d = new Date();
-  const run = new Date(d.getFullYear(), d.getMonth() + 1, 2);
-  const period = new Date(d.getFullYear(), d.getMonth(), 1);
-  return {
-    run: `02/${String(run.getMonth() + 1).padStart(2, '0')}`,
-    period: `${String(period.getMonth() + 1).padStart(2, '0')}/${period.getFullYear()}`,
-  };
+function cronLabel(cron: string): string {
+  const [min, hour, days] = cron.split(' ');
+  const time = `${hour.padStart(2, '0')}:${min.padStart(2, '0')}`;
+  return days === '*' ? `${time} hằng ngày` : `${time} ngày ${days} hằng tháng`;
 }
 
 export default function SourceSetSummary({
@@ -34,37 +46,37 @@ export default function SourceSetSummary({
 }) {
   const cron = suggestedSourceSetCron(rows);
   const applied = schedule.schedule_type === 'cron' && schedule.cron_expression?.trim() === cron;
-  const ex = exampleMonths();
   const periodic = rows.filter((r) => r.sourceSet?.kind === 'periodic');
   const snapshots = rows.filter((r) => r.sourceSet?.kind === 'snapshot');
-  const days = cron.split(' ')[2];
+  const everies = [...new Set(snapshots.map((r) => EVERY[r.sourceSet?.snapshot_every ?? 'run']))];
+  const windows = [...new Set(rows.map((r) => r.sourceSet?.window).filter(Boolean))];
 
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold">Cách nạp bảng gộp</h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Không cần chọn cột mốc: kỳ nằm sẵn trong tên bảng nguồn. Mỗi lần chạy chỉ thay đúng phần của mình trong bảng
-          đích, trong một giao dịch — người đọc thấy bản cũ cho tới khi bản mới ghi xong.
+          Không cần cột mốc: kỳ nằm trong tên bảng. Mỗi lần chạy chỉ thay phần của mình trong bảng đích; người đọc
+          thấy bản cũ cho tới khi bản mới ghi xong.
         </p>
       </div>
 
       {periodic.length > 0 && (
-        <div className="rounded-md border p-3 text-sm space-y-1.5">
-          <div className="flex items-center gap-2 font-medium"><Layers className="h-4 w-4" /> Theo tháng ({periodic.length} bảng đích)</div>
+        <div className="space-y-1.5 rounded-md border p-3 text-sm">
+          <div className="flex items-center gap-2 font-medium"><Layers className="h-4 w-4" /> Theo kỳ ({periodic.length} bảng đích)</div>
           <ul className="ml-6 list-disc space-y-1 text-muted-foreground">
-            <li>Chạy ngày {ex.run} nạp kỳ {ex.period}: xóa kỳ {ex.period} ở đích rồi ghi lại từ mọi bảng tỉnh của kỳ đó.</li>
-            <li>Tháng sau nạp lại kỳ đó một lần nữa: nguồn đã sửa thì thay, giống hệt lần trước thì đánh dấu <b>đã chốt</b> và thôi đọc.</li>
-            <li>Lỡ một tháng thì lượt kế tiếp nạp bù kỳ còn thiếu; bảng tỉnh chưa có hoặc mới tạo dưới 1 giờ thì chờ lượt hôm sau.</li>
+            <li>Nạp kỳ gần nhất: xóa kỳ đó ở đích rồi ghi lại từ mọi bảng nguồn của kỳ.</li>
+            <li>Chu kỳ sau nạp lại để so: nguồn đã sửa thì thay, giống hệt thì <b>đã chốt</b> và thôi đọc.</li>
+            <li>Lỡ lượt thì lượt sau nạp bù; bảng nguồn chưa có thì chờ lượt sau.</li>
           </ul>
         </div>
       )}
       {snapshots.length > 0 && (
-        <div className="rounded-md border p-3 text-sm space-y-1.5">
+        <div className="space-y-1.5 rounded-md border p-3 text-sm">
           <div className="flex items-center gap-2 font-medium"><Layers className="h-4 w-4" /> Hiện trạng ({snapshots.length} bảng đích)</div>
           <ul className="ml-6 list-disc space-y-1 text-muted-foreground">
-            <li>Mỗi tháng chụp một lần: thay toàn bộ nội dung bảng đích bằng dữ liệu hiện tại của mọi bảng nguồn.</li>
-            <li>Bảng nguồn có cột mới thì đích tự thêm cột; nguồn rỗng bất thường thì không thay.</li>
+            <li>Thay cả bảng đích bằng dữ liệu hiện tại của mọi bảng nguồn, {everies.join(' / ')}.</li>
+            <li>Bảng nguồn có cột mới thì đích tự thêm cột.</li>
           </ul>
         </div>
       )}
@@ -73,9 +85,10 @@ export default function SourceSetSummary({
         <div className="flex items-start gap-2">
           <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <div className="font-medium">Lịch gợi ý: 20:00 ngày {days} hằng tháng</div>
+            <div className="font-medium">Lịch gợi ý: {cronLabel(cron)}</div>
             <div className="text-xs text-muted-foreground">
-              Ngày đã nạp đủ thì các lượt sau tự bỏ qua, không tạo run. Lượt tự động chỉ chạy trong 18:00–02:00.
+              Đã nạp đủ thì lượt sau tự bỏ qua, không tạo run.
+              {windows.length > 0 && ` Lượt tự động chỉ chạy trong ${windows.join(', ')}.`}
             </div>
           </div>
         </div>

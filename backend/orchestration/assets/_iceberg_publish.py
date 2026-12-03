@@ -1,7 +1,6 @@
 """Write-audit-publish for batch loads into the Iceberg lake.
 
-This is the Iceberg counterpart of the SingleStore ``_vN`` rename publish and
-``_range_replace`` staging, and exists for the same reason: a reader of the
+It exists so that a reader of the
 serving table must never see it empty, half loaded, or short of a range while
 a run is in flight, and a run that fails must leave it exactly as it was.
 

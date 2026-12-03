@@ -19,7 +19,7 @@ from app.modules.monitoring.health_checker import health_check_cron, runtime_hea
 from app.queue.pool import _redis_settings  # reuse DB-1 derivation logic
 from app.queue.tasks.audit_logs import index_access_log, index_query_log
 from app.queue.tasks.batch_publish import batch_orphan_table_sweep, batch_publish_healer
-from app.queue.tasks.hrm_snapshot import hrm_window_schedule, run_hrm_snapshot
+from app.queue.tasks.snapshot_sync import snapshot_window_schedule, run_snapshot_sync
 from app.queue.tasks.metadata_backup import metadata_backup
 from app.queue.tasks.period_audit import period_audit
 from app.queue.tasks.sync_flag import sync_flag_audit, sync_flag_maintenance
@@ -83,7 +83,7 @@ class WorkerSettings:
         index_access_log,
         # Snapshot SSH (HRM on server 40) can wait for a late export and then
         # stream ~760 MB of CSV into Iceberg; never retried automatically.
-        func(run_hrm_snapshot, timeout=43200, max_tries=1, keep_result=86400),
+        func(run_snapshot_sync, timeout=43200, max_tries=1, keep_result=86400),
     ]
     cron_jobs = [
         cron(health_check_cron, second={0}, timeout=30),
@@ -95,7 +95,7 @@ class WorkerSettings:
         cron(batch_publish_healer, second={45}, timeout=120),
         # Every minute: queue the Snapshot SSH pipelines whose delivery window
         # (plus their configured delay) is now.
-        cron(hrm_window_schedule, second={0}, timeout=60),
+        cron(snapshot_window_schedule, second={0}, timeout=60),
         cron(batch_orphan_table_sweep, minute={17}, second={0}, timeout=300),
         # Every 5 minutes: the recent days' sync flags rebuilt from Postgres;
         # a store is sent only the rows it was not sent yet (new seeds, a

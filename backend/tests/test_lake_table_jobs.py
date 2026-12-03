@@ -124,7 +124,6 @@ class _World:
             async def aclose(self):
                 return None
 
-        monkeypatch.setattr(settings, "USE_ICEBERG_SINK", True)
         monkeypatch.setattr(settings, "BATCH_PARTIAL_SUCCESS_ENABLED", True)
         monkeypatch.setattr(settings, "SEATUNNEL_POLL_INTERVAL_SEC", 0)
         monkeypatch.setattr(st, "SeaTunnelClient", Client)
@@ -240,17 +239,16 @@ class _World:
 
 # ─── planning ───────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("raw, iceberg, expected", [
-    ("", True, False), ("*", True, True), ("bss_monthly", True, True),
-    ("BSS_MONTHLY", True, True), ("other", True, False), ("*", False, False),
+@pytest.mark.parametrize("raw, expected", [
+    ("", False), ("*", True), ("bss_monthly", True),
+    ("BSS_MONTHLY", True), ("other", False),
 ])
-def test_only_pipelines_on_the_rollout_list_run_table_jobs(monkeypatch, raw, iceberg, expected):
+def test_only_pipelines_on_the_rollout_list_run_table_jobs(monkeypatch, raw, expected):
     from types import SimpleNamespace
 
     from app.services.codegen.seatunnel_generator import independent_table_jobs
 
     monkeypatch.setattr(settings, "BATCH_TABLE_JOBS_PIPELINES", raw)
-    monkeypatch.setattr(settings, "USE_ICEBERG_SINK", iceberg)
     pipe = SimpleNamespace(name="BSS_MONTHLY", id="26c9c18a")
     assert independent_table_jobs(pipe) is expected
 

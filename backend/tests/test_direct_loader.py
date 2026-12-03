@@ -11,17 +11,17 @@ from app.modules.notifications.dispatchers.channel_config import (
 )
 from pyiceberg.types import StringType
 
-from app.services.hrm_snapshot_contract import (
+from app.services.snapshot_contract import (
     METADATA_FILE,
     PreparedSnapshot,
     SnapshotTargetConfig,
 )
-from app.services.hrm_snapshot_inspect import _select_snapshot, _window
-from app.services.hrm_snapshot_metadata import cast_value, iceberg_type, parse_metadata
-from app.services.hrm_snapshot_progress import file_observations
-from app.queue.tasks.hrm_snapshot import windows_due_now
-from app.services.hrm_notifications import build_hrm_message
-from app.services.hrm_remote import RemoteFileState, assert_files_ready
+from app.services.snapshot_inspect import _select_snapshot, _window
+from app.services.snapshot_metadata import cast_value, iceberg_type, parse_metadata
+from app.services.snapshot_progress import file_observations
+from app.queue.tasks.snapshot_sync import windows_due_now
+from app.services.snapshot_notifications import build_snapshot_message
+from app.services.snapshot_remote import RemoteFileState, assert_files_ready
 from app.modules.settings.service import SettingsService
 from app.schemas.snapshot import SnapshotPipelineConfig
 
@@ -189,7 +189,7 @@ def test_snapshot_file_stability_gate() -> None:
 
 
 def test_success_telegram_message_contains_reconciliation() -> None:
-    message = build_hrm_message(
+    message = build_snapshot_message(
         succeeded=True,
         pipeline_name="HRM Direct",
         run_number=7,
@@ -424,19 +424,20 @@ def test_windows_config_rejects_bad_input(bad: str) -> None:
 
 
 def test_windows_config_accepts_hh_mm_and_sorts() -> None:
-    cfg = SnapshotPipelineConfig(expected_windows=["23:00", "09"])
+    cfg = SnapshotPipelineConfig(source_code="ERP", expected_windows=["23:00", "09"])
     assert cfg.expected_windows == ["0900", "2300"]
 
 
 def test_windows_config_rejects_two_windows_in_the_same_hour() -> None:
     with pytest.raises(ValueError, match="Trùng giờ"):
-        SnapshotPipelineConfig(expected_windows=["12:00", "12:30"])
+        SnapshotPipelineConfig(source_code="ERP", expected_windows=["12:00", "12:30"])
 
 
-def test_snapshot_defaults_stay_on_the_hrm_contract() -> None:
-    cfg = SnapshotPipelineConfig()
-    assert cfg.expected_windows == ["1200", "2300"]
-    assert cfg.source_schema == "public"
+def test_snapshot_config_requires_a_source_code_and_keeps_history_by_default() -> None:
+    with pytest.raises(ValueError):
+        SnapshotPipelineConfig()
+    cfg = SnapshotPipelineConfig(source_code="ERP")
+    assert cfg.source_schema == "public" and cfg.keep_history is True
 
 
 # --- Lịch: mỗi giờ chỉ gọi đúng pipeline tới cữ ------------------------------

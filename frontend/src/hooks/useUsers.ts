@@ -26,8 +26,6 @@ export interface UserUpdatePayload {
   roles?: string[];
   is_active?: boolean;
   note?: string;
-  org_id?: string | null;
-  clearance_level?: number;
 }
 
 const QK = ['users'] as const;

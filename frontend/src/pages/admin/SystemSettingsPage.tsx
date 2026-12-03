@@ -190,8 +190,8 @@ function deriveRoute(outcomes: GroupOutcomes): TelegramRouteForm {
 
 const TELEGRAM_ROUTE_LABELS: Record<string, { title: string; hint: string }> = {
   snapshot_ssh: {
-    title: 'Snapshot SSH',
-    hint: 'Kết quả import và đối soát HRM hoặc nguồn snapshot tương tự.',
+    title: 'Thư mục snapshot',
+    hint: 'Kết quả nạp và đối soát của các nguồn thư mục snapshot.',
   },
   batch: {
     title: 'ETL Batch',
@@ -447,7 +447,7 @@ function TelegramSettingsEditor({
       return;
     }
     try {
-      // [2026-10-09] Snapshot SSH used to be locked on (always a group, both
+      // [2026-10-09] thư mục snapshot used to be locked on (always a group, both
       // outcomes): HRM results were treated as a run gate. Admins who split
       // ops alerts into their own group need to silence HRM like any route;
       // the backend now only refuses runs for a group that was never test-sent.
@@ -939,7 +939,7 @@ function SectionEditor({
       <CardContent className="space-y-4">
         {section === 'telegram' && (
           <div className="rounded-md border border-sky-300/60 bg-sky-50 p-3 text-sm dark:bg-sky-950/20">
-            Kênh này nhận kết quả đồng bộ HRM sau khi đối soát, gồm cả thành công và thất bại.
+            Kênh này nhận kết quả đồng bộ thư mục snapshot sau khi đối soát, gồm cả thành công và thất bại.
             Hãy lưu cấu hình trước, sau đó bấm Kiểm tra; nút Kiểm tra sẽ gửi một tin nhắn thật
             và xác minh kênh cho các lần chạy sau.
           </div>

@@ -30,6 +30,7 @@ from .dispatchers import (
     TelegramDispatcher,
 )
 from .dispatchers.telegram import _scrub_telegram
+from .dispatchers.channel_config import channels_ready
 from .exceptions import (
     DispatchError,
     NotFoundError,
@@ -163,9 +164,24 @@ class NotificationService:
             ).scalars().all()
             user_map = {u.id: u for u in users}
 
+        # Channels with no server configured are left out up front: trying
+        # them only produced a failure, an error log and an audit row per
+        # notification, and replay would retry them forever.
+        ready = await channels_ready(self.db)
+        skipped = sorted(
+            {ch for _, chs in recipients for ch in chs if not ready.get(ch, True)}
+        )
+        if skipped:
+            logger.info(
+                "notif.dispatch.channels_not_configured",
+                event_type=event.event_type,
+                channels=skipped,
+            )
+
         # Step 1: persist one Notification per recipient.
         notifs: list[tuple[Notification, list[str]]] = []
-        for user_id, channels in recipients:
+        for user_id, requested in recipients:
+            channels = [ch for ch in requested if ready.get(ch, True)]
             n = Notification(
                 user_id=user_id,
                 event_type=event.event_type,
@@ -712,6 +728,7 @@ class NotificationService:
             ).scalars().all()
             user_map = {u.id: u for u in users}
 
+        ready = await channels_ready(self.db)
         for n in rows:
             user = user_map.get(n.user_id)
             if user is None:
@@ -721,6 +738,10 @@ class NotificationService:
             for ch in failed_channels:
                 # Skip if it somehow already succeeded since the user retry.
                 if ch in (n.channels_dispatched or []):
+                    continue
+                # Still no server for it: keep it failed, do not burn a try.
+                if not ready.get(ch, True):
+                    new_failed.append(ch)
                     continue
                 retried += 1
                 success = await self._dispatch_with_retry(n, user, ch)

@@ -106,8 +106,6 @@ def _config(pipe: dict[str, Any], tables: list[dict[str, Any]]) -> dict[str, Any
     checks = list(pipe.get("required_checks") or [])
     if direct:
         checks.extend(["reconciliation", "snapshot_complete"])
-        if snapshot.get("quality_connection_id"):
-            checks.append("quality_log")
     elif pipe.get("reconciliation_enabled"):
         checks.append("reconciliation")
     output = {
@@ -295,14 +293,12 @@ def _snapshot_result(run: dict[str, Any], meta: dict[str, Any], snapshot: dict[s
         count_verdict = "failed"
     elif count_verdict == "passed" and not (complete and ((items and all(i.get("matched") is True for i in items)) or manifest_complete)):
         count_verdict = "unknown"
-    quality = _json(evidence.get("quality_log"))
     return {
         "table_id": "__pipeline__", "status": status,
         "published": status == "success" and complete,
         "checks": {
             "snapshot_complete": "passed" if complete else "unknown",
             "reconciliation": count_verdict,
-            "quality_log": _verdict(quality.get("status")),
         },
     }
 

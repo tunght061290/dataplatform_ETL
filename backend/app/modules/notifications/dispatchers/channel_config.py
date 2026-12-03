@@ -277,3 +277,21 @@ async def resolve_telegram(db: AsyncSession) -> TelegramConfig:
             )
         ),
     )
+
+
+async def channels_ready(db: AsyncSession) -> dict[str, bool]:
+    """Which delivery channels can send at all right now.
+
+    A channel the platform has no server for (SMTP host empty, no Telegram
+    bot token) cannot deliver, whatever a subscription asks for. Dispatch
+    leaves it out instead of trying and logging a failure per notification
+    (2026-12-02: every warning+ event wrote "SMTP not configured" errors and
+    a NOTIFICATION_DISPATCH_FAILED audit row on a stack without email).
+    """
+    smtp = await resolve_smtp(db)
+    telegram = await resolve_telegram(db)
+    return {
+        "in_app": True,
+        "email": bool(smtp.host),
+        "telegram": bool(telegram.bot_token),
+    }

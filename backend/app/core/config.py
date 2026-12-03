@@ -30,11 +30,10 @@ class Settings(BaseSettings):
     # StarRocks compute (MySQL wire). None ở Phase 1-3 (engine lazy-init skip),
     # set khi Sprint B sink Iceberg.
     STARROCKS_URL: str | None = None
-    DATALAKE_DIALECT: str = "starrocks"  # "postgres" | "starrocks" | "singlestore"
+    DATALAKE_DIALECT: str = "starrocks"  # "postgres" (legacy) | "starrocks"
 
     # Canonical lakehouse DSN. STARROCKS_URL is accepted as a legacy input
-    # alias for older compose profiles, but SingleStore runtime code uses this
-    # neutral name exclusively.
+    # alias for older compose profiles.
     LAKEHOUSE_URL: str | None = None
     LAKEHOUSE_DATABASE: str | None = None
 
@@ -88,12 +87,6 @@ class Settings(BaseSettings):
     # MINIO_PROMETHEUS_AUTH_TYPE=public. Lấy token: `mc admin prometheus generate
     # <alias> node` (read-only, chỉ metrics). Để rỗng nếu MinIO đã public.
     S3_METRICS_BEARER_TOKEN: str = ""
-    # Sprint B (2026-05-14, REST cutover 2026-05-26): toggle SeaTunnel sink.
-    # True = Iceberg sink via Lakekeeper REST catalog → MinIO bronze namespace;
-    # False = legacy JDBC PG datalake sink (PG-as-datalake, plain JDBC sink type,
-    # unrelated to Iceberg catalog backend — kept as emergency rollback only).
-    USE_ICEBERG_SINK: bool = True
-
     # [Proposal 002 / 2026-05-28] Per-table post-mortem + partial_success
     # status for batch pipelines. When TRUE, after each SeaTunnel job
     # reaches terminal state the orchestrator probes Iceberg per sink_table
@@ -103,14 +96,12 @@ class Settings(BaseSettings):
     # the legacy all-or-nothing marking applies — every table inherits the
     # SeaTunnel job's final status, the run is `success` or `failed` only,
     # and retry-failed-tables endpoint returns 409 "not partial-success
-    # capable". Has no effect when `USE_ICEBERG_SINK=False` because the
-    # per-table detection requires Iceberg snapshot inspection. Recommended
-    # default: FALSE in v1.1.0 staging week 1, flip TRUE after validation.
+    # capable". Recommended default: FALSE in v1.1.0 staging week 1, flip
+    # TRUE after validation.
     BATCH_PARTIAL_SUCCESS_ENABLED: bool = False
     # While a multi-table SeaTunnel batch job is running, probe Iceberg
     # snapshots at this cadence and mark each committed table success
-    # immediately. Effective only when BATCH_PARTIAL_SUCCESS_ENABLED and
-    # USE_ICEBERG_SINK are both true.
+    # immediately. Effective only when BATCH_PARTIAL_SUCCESS_ENABLED is true.
     BATCH_TABLE_STATUS_REFRESH_SEC: float = 10.0
 
     # [FINAL_BATCH Section 65 / 2026-08-14] Optional platform metadata
@@ -198,18 +189,6 @@ class Settings(BaseSettings):
     # partition_column để chia split chứ không nâng timeout vô tận.
     JDBC_SOURCE_READ_TIMEOUT_MS: int = 600000   # 10 phút
     JDBC_SOURCE_CONNECT_TIMEOUT_MS: int = 30000  # 30 giây
-    # SingleStore sink: one transient JDBC batch must not be replayed inside
-    # SeaTunnel because commit outcome may be unknown. Retry is performed at
-    # table-run level (TRUNCATE + complete reload). Keep socket timeout long
-    # enough for large distributed INSERT batches, but finite.
-    JDBC_SINK_SOCKET_TIMEOUT_MS: int = 600000
-    JDBC_SINK_CONNECT_TIMEOUT_MS: int = 30000
-    # Keep Oracle reader concurrency independent from SingleStore writers.
-    # Sources override env parallelism per connector from Pipeline.parallelism;
-    # JDBC sinks inherit this job-level value.  Four writers removes the
-    # observed full intermediate-queue bottleneck without adding Oracle
-    # sessions. Cap/override operationally if the SingleStore target is small.
-    BATCH_SINGLESTORE_SINK_PARALLELISM: int = 4
     # Batch source reader policy.  The default is the analyzer's ceiling for
     # one heavy table; the hard maximum also caps the aggregate live JDBC
     # readers admitted for one source connection/job.  Separate connections
@@ -232,16 +211,6 @@ class Settings(BaseSettings):
     # the UI/config contract now, but must not be treated as an execution
     # guarantee until the coordinator submits table subsets as separate waves.
     BATCH_SOURCE_SMALL_TABLE_CONCURRENCY: int = 4
-    # Hard gate before a destructive full-load TRUNCATE.  The check uses each
-    # online leaf's MV_NODES values and requires BOTH percentage and absolute
-    # reserve (whichever is larger).  Keep this conservative for local storage:
-    # old columnstore segments/snapshots may not be reclaimed immediately.
-    BATCH_SINGLESTORE_MIN_FREE_DISK_PERCENT: float = 15.0
-    BATCH_SINGLESTORE_MIN_FREE_DISK_GB: int = 100
-    # Full-load JDBC tables are built into the existing ``<table>_vN``
-    # candidate path and promoted only after schema + row-count validation.
-    # Incremental and lazy/pattern tables retain their current behaviour.
-    BATCH_SINGLESTORE_ATOMIC_FULL_LOAD_ENABLED: bool = True
     # [17/11/2026, port from the SingleStore stack] Oracle full loads read in
     # ROWID slices where that shortens the run: a physical segment that would
     # hold up the run (one partition taken whole by one reader), or a plain
@@ -251,22 +220,6 @@ class Settings(BaseSettings):
     # every table on its existing read; a table can opt out with
     # pipeline_tables.read_split_mode = 'off'.
     BATCH_ORACLE_ROWID_AUTO_ENABLED: bool = True
-    BATCH_SINGLESTORE_ATOMIC_SIZE_FACTOR: float = 1.25
-    # A dedicated empty probe table verifies that distributed DDL can commit
-    # on every SingleStore partition before any business table is touched.
-    # Replica failures must fail fast instead of leaving startup spinning in
-    # "Waiting for partitions to write PREPARE log message" for minutes.
-    BATCH_SINGLESTORE_DDL_HEALTH_TIMEOUT_SEC: float = 15.0
-    # A healthy TRUNCATE is metadata-only and should finish quickly regardless
-    # of table size. Keep a larger per-target ceiling for transient contention,
-    # but never allow pipeline initialization to wait indefinitely.
-    BATCH_SINGLESTORE_TRUNCATE_TIMEOUT_SEC: float = 60.0
-    # The lakehouse is a shared cluster, so an unrelated long-running query can
-    # hold a read lock the distributed TRUNCATE must queue behind. A single
-    # attempt turned that transient contention into a failed run for every
-    # table in the pipeline. Retry a bounded number of times instead; total
-    # worst-case wait is ATTEMPTS x TIMEOUT plus a short backoff.
-    BATCH_SINGLESTORE_TRUNCATE_ATTEMPTS: int = 3
     # Oracle connection that receives the optional copy of the sync flags
     # (SYNC_FLAG_ORACLE_*). Blank = the single Oracle connection carrying the
     # `sink` role.
@@ -289,10 +242,8 @@ class Settings(BaseSettings):
     # failed/skipped/canceled ordinals of a terminal run and enqueues a
     # child retry via `PipelineRunService.enqueue(parent_run_id=...)`, so only
     # the tables still behind are reloaded.
-    # Roll out recovery loops explicitly on Lake after the first canaries have
-    # proved their idempotency against Iceberg.  The SingleStore fork enables
-    # these by default, but carrying that default across would change runtime
-    # behaviour as soon as the daemon restarts.
+    # Roll out recovery loops explicitly after the first canaries have proved
+    # their idempotency against Iceberg.
     BATCH_PARTIAL_SUCCESS_AUTO_RETRY_ENABLED: bool = False
     # How many auto retries one original run may chain before the sensor
     # gives up and leaves it to a human.
@@ -601,13 +552,6 @@ class Settings(BaseSettings):
     DAGSTER_REPOSITORY_NAME: str = "__repository__"
     DAGSTER_HTTP_TIMEOUT: float = 10.0  # giây — timeout cho mọi GraphQL call
 
-    # ─── Governance Metadata Propagation (Wave 1 — proposal 003) ─────────
-    # 6 wire-up items để metadata đã có (column desc, PII tag, owner, DQ
-    # score) chảy đến nơi ra quyết định (search/SQL editor/AI/mask/notify).
-    # Mỗi flag độc lập, có thể bật từng cái sau smoke test riêng. Xem:
-    #   openspec/changes/003-governance-metadata-propagation/proposal.md
-    SEARCH_INDEX_COLUMN_DESC: bool = False         # W1 — needs OM ES _mapping verify
-
     # ─── Catalog auto-refresh (Layer 3 — 2026-05-28) ─────────────────────
     # Layer 1 (lazy on wizard open) + Layer 2 (auto on Test Connection) are
     # always-on (TTL-based). Layer 3 = scheduled background crawl, default
@@ -620,13 +564,6 @@ class Settings(BaseSettings):
     # database-wide UNUSABLE scan (16–24 min cold on BSS). Rollback knob.
     CATALOG_INDEX_HEALTH_SCOPE: str = "pipelines"
     CATALOG_SCHEDULE_CRON: str = "0 */6 * * *"  # default every 6h
-
-    # Push source-system metadata (Oracle/MySQL/PG/SS) into OpenMetadata as
-    # DatabaseService + Database + Schema + Table entities after every
-    # successful crawl. Global kill-switch — even ON, each connection must
-    # opt-in via `crawl_filter.sync_to_om=true` (per-connection safety on
-    # heavy source systems). Fail-soft: OM errors never block crawl.
-    FEATURE_SOURCE_OM_SYNC: bool = False
 
     # ─── CDC multi-table (Phase 1.5 — 2026-05-27) ────────────────────────
     # [2026-06-19] Default soft cap 30 bảng/pipeline (sau khi triển khai cluster

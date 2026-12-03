@@ -8,7 +8,6 @@
 //    SELECT/WHERE before scheduling. If incorrect → flip to 'custom' and edit.
 // 4. Per-rule "Test now" button hits POST /recon-rules/{id}/test → renders
 //    counts + status inline without writing to reconciliation_log.
-// 5. Tolerance override (CDC only): NULL → falls back to pipeline default.
 //
 // Why one file: rules list + row card + edit dialog + test result are
 // tightly coupled (state flows down 1-2 levels). Splitting would just
@@ -579,13 +578,6 @@ function RuleRowCard({
                   {destPreview}
                 </pre>
               </div>
-              {rule.tolerance_seconds != null && (
-                <p className="text-[10px]">
-                  {t('pipelines.detail.recon.toleranceOverride', {
-                    seconds: rule.tolerance_seconds,
-                  })}
-                </p>
-              )}
             </div>
           </details>
         )}
@@ -686,7 +678,7 @@ function TestResultBlock({ captured }: { captured: CapturedTest }) {
   );
 }
 
-// ─── Edit dialog (mode + SQL + tolerance) ────────────────────────────────
+// ─── Edit dialog (mode + SQL) ────────────────────────────────
 
 interface EditProps {
   pipelineId: string;
@@ -703,9 +695,6 @@ function RuleEditDialog({ pipelineId, rule, onClose }: EditProps) {
   const [mode, setMode] = useState<'auto' | 'custom'>(rule.mode);
   const [sourceSql, setSourceSql] = useState(rule.count_source_sql ?? '');
   const [condition, setCondition] = useState(rule.count_condition ?? '');
-  const [tolerance, setTolerance] = useState<string>(
-    rule.tolerance_seconds != null ? String(rule.tolerance_seconds) : '',
-  );
   // Mig 063 — comparison axis: count / checksum / sampled_checksum.
   const [comparisonMode, setComparisonMode] = useState<ReconComparisonMode>(
     rule.comparison_mode,
@@ -732,14 +721,6 @@ function RuleEditDialog({ pipelineId, rule, onClose }: EditProps) {
   const onSave = async () => {
     if (mode === 'custom' && (!sourceSql.trim() || !condition.trim())) {
       toast.error(t('pipelines.detail.recon.errMissingSql'));
-      return;
-    }
-    const tolNum = tolerance.trim() === '' ? null : Number(tolerance);
-    if (
-      tolNum != null &&
-      (Number.isNaN(tolNum) || tolNum < 0 || tolNum > 86400 || !Number.isInteger(tolNum))
-    ) {
-      toast.error(t('pipelines.detail.recon.errInvalidTolerance'));
       return;
     }
     // Validate sample_percent only when sampled mode is active.
@@ -769,7 +750,6 @@ function RuleEditDialog({ pipelineId, rule, onClose }: EditProps) {
           checksum_columns: cols && cols.length > 0 ? cols : null,
           count_source_sql: mode === 'custom' ? sourceSql.trim() : null,
           count_condition: mode === 'custom' ? condition.trim() : null,
-          tolerance_seconds: tolNum,
         },
       });
       toast.success(t('pipelines.detail.recon.savedToast'));
@@ -933,24 +913,6 @@ function RuleEditDialog({ pipelineId, rule, onClose }: EditProps) {
               )}
             </div>
           )}
-
-          <div className="space-y-2">
-            <Label className="text-sm">
-              {t('pipelines.detail.recon.toleranceOverrideLabel')}
-            </Label>
-            <Input
-              type="number"
-              min={0}
-              max={86400}
-              value={tolerance}
-              onChange={(e) => setTolerance(e.target.value)}
-              placeholder={t('pipelines.detail.recon.toleranceOverridePlaceholder')}
-              className="font-mono text-xs"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              {t('pipelines.detail.recon.toleranceOverrideHint')}
-            </p>
-          </div>
         </div>
 
         <DialogFooter>
