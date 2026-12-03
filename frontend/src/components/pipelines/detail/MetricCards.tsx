@@ -11,6 +11,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePipelineMetrics } from '@/hooks/usePipelines';
+import { checkCron } from '@/lib/cron';
 import { cn } from '@/lib/utils';
 import type { DurationTrend, MetricsNextRun } from '@/types/pipeline';
 import { formatRelative } from '@/lib/formatters';
@@ -131,9 +132,10 @@ function NextRunValue({ next }: { next: MetricsNextRun }) {
       </span>
     );
   }
+  const cronHuman = next.cron ? checkCron(next.cron) : null;
   return (
-    <span className="font-mono text-base">
-      {next.cron ?? t('pipelines.detail.metrics.nextRunManual')}
+    <span className="text-sm" title={next.cron ?? undefined}>
+      {cronHuman?.description ?? next.cron ?? t('pipelines.detail.metrics.nextRunManual')}
     </span>
   );
 }

@@ -509,6 +509,10 @@ interface Props {
   value: ScheduleValue;
   excludePipelineId?: string;
   onChange: (v: ScheduleValue) => void;
+  /** Restrict to cron schedules only (hides manual/event presets and pipeline retry note). */
+  cronOnly?: boolean;
+  /** Optional custom heading label above the quick presets. */
+  label?: string;
 }
 
 type TranslationFn = ReturnType<typeof useTranslation>['t'];
@@ -641,7 +645,13 @@ const ADVANCED_EXAMPLES: { labelKey: string; fallback: string; cron: string }[] 
   },
 ];
 
-export default function ScheduleSection({ value, onChange, excludePipelineId }: Props) {
+export default function ScheduleSection({
+  value,
+  onChange,
+  excludePipelineId,
+  cronOnly = false,
+  label,
+}: Props) {
   const { t } = useTranslation();
   const [dependencySearch, setDependencySearch] = useState('');
   const dependencies = useQuery<{ items: { id: string; name: string }[] }>({
@@ -768,14 +778,18 @@ export default function ScheduleSection({ value, onChange, excludePipelineId }: 
   const friendlyDescription = describeScheduleValue(value, t);
   const cronTokens = (value.cron_expression ?? '').trim().split(/\s+/);
 
+  const visibleQuickPresets = cronOnly
+    ? QUICK_PRESETS.filter((p) => p.type === 'cron')
+    : QUICK_PRESETS;
+
   return (
     <div className="space-y-4">
       <div>
         <Label className="text-sm font-medium">
-          {t('pipelines.wizardV2.step5.schedulePresets')}
+          {label ?? t('pipelines.wizardV2.step5.schedulePresets')}
         </Label>
         <div className="mt-2 flex flex-wrap gap-2">
-          {QUICK_PRESETS.map((preset) => {
+          {visibleQuickPresets.map((preset) => {
             const active = activeQuick === preset.id;
             return (
               <button
@@ -1467,9 +1481,11 @@ export default function ScheduleSection({ value, onChange, excludePipelineId }: 
           <ol className="mt-2 flex flex-wrap gap-x-5 gap-y-1">{preview.data?.occurrences?.map(value=><li key={value}>{new Date(value).toLocaleString(undefined,{timeZone:preview.data?.timezone})}</li>)}</ol>}
         {preview.data && <p className="mt-1 text-muted-foreground">{preview.data.timezone}</p>}
       </div>}
-      <div className="max-w-2xl rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-        {t('pipelines.wizardV2.step5.manualRetryPolicy')}
-      </div>
+      {!cronOnly && (
+        <div className="max-w-2xl rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          {t('pipelines.wizardV2.step5.manualRetryPolicy')}
+        </div>
+      )}
     </div>
   );
 }

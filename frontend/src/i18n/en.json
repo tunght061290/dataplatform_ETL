@@ -883,7 +883,7 @@
         "weeklySun": "Once a week — Sunday night",
         "custom": "Custom"
       },
-      "cron": "Schedule (cron expression)",
+      "cron": "Schedule",
       "cronInvalid": "Invalid cron — must be exactly 5 fields (minute hour day month weekday).",
       "cronRestartNote": "A new cron expression takes effect only after the scheduler (dagster-daemon) restarts. Enabling/disabling applies immediately.",
       "enabled": "Enable scheduled scan",

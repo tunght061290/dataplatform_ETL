@@ -1035,7 +1035,7 @@
         "weeklySun": "1 lần/tuần — đêm Chủ nhật",
         "custom": "Tùy chỉnh"
       },
-      "cron": "Lịch chạy (cron expression)",
+      "cron": "Lịch chạy",
       "cronInvalid": "Cron không hợp lệ — phải đúng 5 trường (phút giờ ngày tháng thứ).",
       "cronRestartNote": "Đổi biểu thức cron chỉ có hiệu lực sau khi khởi động lại bộ lập lịch (dagster-daemon). Bật/tắt thì có hiệu lực ngay.",
       "enabled": "Bật quét theo lịch",
