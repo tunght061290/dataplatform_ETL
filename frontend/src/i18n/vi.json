@@ -2944,6 +2944,7 @@
         "schedulePresets": "Mẫu lịch nhanh",
         "schedulePreset": {
           "manual": "Chỉ chạy tay",
+          "every30m": "Mỗi 30 phút",
           "hourly": "Mỗi giờ",
           "every6h": "Mỗi 6 giờ",
           "daily": "Hàng ngày 02:00",
@@ -2996,15 +2997,59 @@
         "reviewOnlySubtitle": "Kiểm tra lần cuối trước khi tạo pipeline. Quay lại nếu cần chỉnh sửa.",
         "customScheduleType": "Bạn muốn chạy theo cách nào?",
         "customMode": {
-          "interval": "Theo chu kỳ — mỗi N giờ",
+          "interval": "Theo chu kỳ — mỗi N phút / N giờ",
           "daily": "Hằng ngày — chọn giờ",
           "weekly": "Hằng tuần — chọn thứ và giờ",
           "advanced": "Cron nâng cao",
-          "monthly": "Hằng tháng — chọn ngày và giờ"
+          "monthly": "Hằng tháng — chọn ngày và tần suất"
         },
         "everyHoursLabel": "Chạy mỗi",
+        "intervalGroupMinutes": "Theo phút",
+        "intervalGroupHours": "Theo giờ",
+        "minutesOption": "{{count}} phút",
         "hoursOption": "{{count}} giờ",
         "minuteOffsetLabel": "Chạy vào phút",
+        "hourWindowLabel": "Khung giờ áp dụng",
+        "hourWindowAllDay": "Cả ngày (00:00 – 23:59)",
+        "hourWindowRange": "Giới hạn khung giờ",
+        "hourFrom": "Từ",
+        "hourTo": "đến",
+        "monthPreset1to10": "Ngày 1–10",
+        "monthPreset1to15": "Ngày 1–15",
+        "monthPresetDay1": "Chỉ mùng 1",
+        "monthlyCadenceLabel": "Tần suất trong các ngày đã chọn",
+        "monthlyCadenceFixed": "1 lần / ngày (giờ cố định)",
+        "monthlyCadenceRepeat": "Lặp lại nhiều lần trong ngày",
+        "cronFieldLabel": {
+          "minute": "Phút (0–59)",
+          "hour": "Giờ (0–23)",
+          "dom": "Ngày (1–31)",
+          "month": "Tháng (1–12)",
+          "dow": "Thứ (0–6)"
+        },
+        "cronFieldEvery": {
+          "minute": "Mọi phút",
+          "hour": "Mọi giờ",
+          "dom": "Mọi ngày",
+          "month": "Mọi tháng",
+          "dow": "Mọi thứ"
+        },
+        "cronFieldStep": {
+          "minute": "Mỗi {{n}} phút",
+          "hour": "Mỗi {{n}} giờ",
+          "dom": "Mỗi {{n}} ngày",
+          "month": "Mỗi {{n}} tháng",
+          "dow": "Mỗi {{n}} thứ"
+        },
+        "cronFieldRange": "Từ {{from}} đến {{to}}",
+        "cronFieldRangeStep": "{{from}}–{{to}}, mỗi {{step}}",
+        "advancedExamplesLabel": "Ví dụ bấm để điền nhanh:",
+        "advancedExample": {
+          "every30m": "Mỗi 30 phút",
+          "day1to10Hourly": "Ngày 1–10, mỗi 1 giờ",
+          "day1to10Business": "Ngày 1–10, mỗi 1 giờ (07h–22h)",
+          "weekdays8am": "Thứ 2–Thứ 6 lúc 08:00"
+        },
         "runTimeLabel": "Giờ chạy",
         "weekdayLabel": "Ngày chạy",
         "weekday": {
@@ -3023,11 +3068,14 @@
           "manual": "Chỉ chạy khi bạn bấm “Chạy ngay”.",
           "hourly": "Mỗi giờ, vào phút 00.",
           "hourlyAt": "Mỗi giờ, vào phút {{minute}}.",
+          "everyMinutes": "Mỗi {{minutes}} phút",
           "everyHours": "Mỗi {{hours}} giờ, vào phút {{minute}}.",
+          "hourWindowSuffix": ", trong khung {{from}}:00 – {{to}}:59",
           "dailyAt": "Hằng ngày lúc {{time}}.",
           "weeklyAt": "Hằng tuần vào {{day}}, lúc {{time}}.",
           "invalid": "Lịch nâng cao chưa hợp lệ.",
-          "monthlyOn": "Hằng tháng vào ngày {{days}}, lúc {{time}}."
+          "monthlyOn": "Hằng tháng vào ngày {{days}}, lúc {{time}}.",
+          "monthlyRepeat": "Hằng tháng vào ngày {{days}} — {{repeat}}."
         },
         "manualRetryPolicy": "Khi nạp lỗi, hệ thống dừng để kiểm tra. Sau khi xử lý nguyên nhân, chỉ chạy lại những bảng chưa hoàn tất. Phạm vi dữ liệu được xác minh trước khi chạy lại.",
         "nameRule": "Quy tắc: NGUỒN_TẦNSUẤT_KIỂU[_CHỦĐỀ] — gợi ý",

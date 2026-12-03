@@ -2465,6 +2465,7 @@
         "schedulePresets": "Quick presets",
         "schedulePreset": {
           "manual": "Manual only",
+          "every30m": "Every 30 min",
           "hourly": "Hourly",
           "every6h": "Every 6 hours",
           "daily": "Daily 02:00",
@@ -2517,15 +2518,59 @@
         "reviewOnlySubtitle": "Review the final configuration before creating the pipeline. Go back to make changes.",
         "customScheduleType": "How should this pipeline run?",
         "customMode": {
-          "interval": "On an interval — every N hours",
+          "interval": "On an interval — every N min / N hours",
           "daily": "Daily — choose a time",
           "weekly": "Weekly — choose a day and time",
           "advanced": "Advanced Cron",
-          "monthly": "Monthly — pick days and time"
+          "monthly": "Monthly — pick days and cadence"
         },
         "everyHoursLabel": "Run every",
+        "intervalGroupMinutes": "By minute",
+        "intervalGroupHours": "By hour",
+        "minutesOption": "{{count}} min",
         "hoursOption": "{{count}} hour(s)",
         "minuteOffsetLabel": "Run at minute",
+        "hourWindowLabel": "Active time window",
+        "hourWindowAllDay": "All day (00:00 – 23:59)",
+        "hourWindowRange": "Limit hours",
+        "hourFrom": "From",
+        "hourTo": "to",
+        "monthPreset1to10": "Days 1–10",
+        "monthPreset1to15": "Days 1–15",
+        "monthPresetDay1": "1st only",
+        "monthlyCadenceLabel": "Cadence on selected days",
+        "monthlyCadenceFixed": "Once / day (fixed time)",
+        "monthlyCadenceRepeat": "Repeat during the day",
+        "cronFieldLabel": {
+          "minute": "Minute (0–59)",
+          "hour": "Hour (0–23)",
+          "dom": "Day (1–31)",
+          "month": "Month (1–12)",
+          "dow": "Weekday (0–6)"
+        },
+        "cronFieldEvery": {
+          "minute": "Every minute",
+          "hour": "Every hour",
+          "dom": "Every day",
+          "month": "Every month",
+          "dow": "Every weekday"
+        },
+        "cronFieldStep": {
+          "minute": "Every {{n}} min",
+          "hour": "Every {{n}} hr",
+          "dom": "Every {{n}} day(s)",
+          "month": "Every {{n}} mo",
+          "dow": "Every {{n}} wd"
+        },
+        "cronFieldRange": "From {{from}} to {{to}}",
+        "cronFieldRangeStep": "{{from}}–{{to}}, every {{step}}",
+        "advancedExamplesLabel": "Click an example to fill:",
+        "advancedExample": {
+          "every30m": "Every 30 min",
+          "day1to10Hourly": "Days 1–10, hourly",
+          "day1to10Business": "Days 1–10, hourly (07:00–22:00)",
+          "weekdays8am": "Mon–Fri at 08:00"
+        },
         "runTimeLabel": "Run time",
         "weekdayLabel": "Run day",
         "weekday": {
@@ -2544,11 +2589,14 @@
           "manual": "Runs only when you click “Run now”.",
           "hourly": "Every hour, at minute 00.",
           "hourlyAt": "Every hour, at minute {{minute}}.",
+          "everyMinutes": "Every {{minutes}} minutes",
           "everyHours": "Every {{hours}} hours, at minute {{minute}}.",
+          "hourWindowSuffix": ", between {{from}}:00 – {{to}}:59",
           "dailyAt": "Daily at {{time}}.",
           "weeklyAt": "Weekly on {{day}} at {{time}}.",
           "invalid": "The advanced schedule is not valid yet.",
-          "monthlyOn": "Monthly on day {{days}}, at {{time}}."
+          "monthlyOn": "Monthly on day {{days}}, at {{time}}.",
+          "monthlyRepeat": "Monthly on day {{days}} — {{repeat}}."
         },
         "manualRetryPolicy": "Loading stops on failure. Resolve the cause, then rerun only unfinished tables. The data scope is verified before recovery.",
         "nameRule": "Rule: SOURCE_FREQUENCY_MODE[_TOPIC] — suggestion",
