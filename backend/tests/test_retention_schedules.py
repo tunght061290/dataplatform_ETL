@@ -85,8 +85,10 @@ def test_compute_logs_cleanup_prunes_artifacts_per_run(tmp_path, monkeypatch):
     for d in (old_run, fresh_run):
         d.mkdir(parents=True)
         (d / "result").write_text("pickle")
+    # A finished run's directories age with it: their mtime is the last write.
     old_ts = time.time() - 40 * 86400
-    os.utime(old_run / "result", (old_ts, old_ts))
+    for path in (old_run / "result", old_run, old_run.parent):
+        os.utime(path, (old_ts, old_ts))
     (tmp_path / "logs").mkdir()
 
     monkeypatch.setattr(retention.settings, "DAGSTER_HOME", str(tmp_path))

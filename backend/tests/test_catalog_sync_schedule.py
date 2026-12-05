@@ -14,7 +14,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+import pytest_asyncio
 from dagster import DefaultScheduleStatus, build_schedule_context
+from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.exceptions import ValidationException
@@ -23,6 +25,18 @@ from app.models.connection import Connection
 from app.modules.settings.service import SettingsService
 from orchestration.schedules import catalog
 from orchestration.schedules.catalog import catalog_sync_schedule
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _no_saved_schedule(engine):
+    """db_session cleanup truncates users only; a saved section would leak."""
+    async def clear():
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM system_settings WHERE section = 'catalog_scheduling'"))
+
+    await clear()
+    yield
+    await clear()
 
 
 def _tick_at(hour: int, minute: int):
