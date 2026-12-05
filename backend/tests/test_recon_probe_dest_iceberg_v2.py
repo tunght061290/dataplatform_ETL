@@ -35,11 +35,11 @@ from app.services import reconciliation_service as rs
 def _pipe() -> Pipeline:
     return Pipeline(
         id=uuid.uuid4(),
-        name="CDC_TEST",
+        name="RECON_TEST",
         sink_database="raw",
         sink_schema="raw",
         sink_table="ccbs_ccs_admin_neo_user_web",
-        pipeline_type="cdc",
+        pipeline_type="batch",
         sync_mode="full_load",
         source_connection_id=uuid.uuid4(),
     )

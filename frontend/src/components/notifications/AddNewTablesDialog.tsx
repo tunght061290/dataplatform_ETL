@@ -9,7 +9,7 @@
 // Three pipeline categories surfaced:
 //   - pattern / schema_all → no action needed; pattern auto-resolves on next
 //     trigger via pipeline_run_service._expand_selector (D-033).
-//   - batch explicit + CDC → operator picks ONE, dialog PATCHes pipeline with
+//   - batch explicit → operator picks ONE, dialog PATCHes pipeline with
 //     tables = existing + new (defaults inherited from pipeline).
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -32,7 +32,6 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAddNewTablesStore } from '@/stores/addNewTablesStore';
 import { extractApiError } from '@/lib/apiError';
 import { usePipelines, useUpdatePipeline } from '@/hooks/usePipelines';
-import { useCatalogTables } from '@/hooks/useCatalog';
 import type {
   Pipeline,
   PipelineTableInput,
@@ -40,7 +39,7 @@ import type {
 } from '@/types/pipeline';
 
 interface PipelineGroup {
-  selectable: Pipeline[];   // batch-explicit + cdc
+  selectable: Pipeline[];   // batch with an explicit table list
   autoPattern: Pipeline[];  // pattern / schema_all — info-only
 }
 
@@ -91,10 +90,6 @@ export function AddNewTablesDialog() {
     [pipesQ.data],
   );
 
-  // Catalog cache for the connection — used to derive PK for CDC targets and to
-  // know the column list when building default mapping.
-  const catalogQ = useCatalogTables(payload?.connectionId, { page_size: 500 });
-
   const updatePipeline = useUpdatePipeline();
 
   const handleClose = () => {
@@ -136,57 +131,13 @@ export function AddNewTablesDialog() {
       return;
     }
 
-    // CDC needs PK info → look up catalog cache. If a table has no PK info
-    // and pipeline is CDC, block submit (operator must crawl + retry, or
-    // open wizard to set PK manually).
-    const catalogIdx = new Map<string, { name: string; is_primary_key?: boolean }[]>();
-    for (const row of catalogQ.data?.items ?? []) {
-      catalogIdx.set(`${row.schema_name}.${row.table_name}`, row.columns);
-    }
-
-    const isCdc = pipeline.pipeline_type === 'cdc';
-    if (isCdc) {
-      // A view has no redo for LogMiner to read — batch pipelines only.
-      const views = pickedTables
-        .filter((tbl) => tbl.object_type === 'VIEW')
-        .map((tbl) => `${tbl.schema}.${tbl.table}`);
-      if (views.length > 0) {
-        toast.error(
-          t(
-            'addNewTables.errorCdcView',
-            'CDC không bắt được thay đổi trên view: {{names}}. Bỏ chọn các view này, hoặc thêm chúng vào một pipeline batch.',
-            { names: views.join(', ') },
-          ),
-        );
-        return;
-      }
-      const noPk: string[] = [];
-      for (const tbl of pickedTables) {
-        const cols = catalogIdx.get(`${tbl.schema}.${tbl.table}`) ?? [];
-        const hasPk =
-          cols.some((c) => c.is_primary_key) ||
-          cols.some((c) => c.name.toLowerCase() === 'id');
-        if (!hasPk) noPk.push(`${tbl.schema}.${tbl.table}`);
-      }
-      if (noPk.length > 0) {
-        toast.error(
-          t(
-            'addNewTables.errorCdcMissingPk',
-            'Các bảng sau chưa có Primary Key trong catalog: {{names}}. Vui lòng mở wizard CDC để chỉ định.',
-            { names: noPk.join(', ') },
-          ),
-        );
-        return;
-      }
-    }
-
     // Append new entries to the existing tables[] of the pipeline. Defaults:
     //   - source_schema: from notification
     //   - source_table: from notification
     //   - sink_table: `${source_table}` (sink_schema-level prefix handled by
     //     pipeline.sink_schema; user can rename later in wizard)
     //   - sync_mode: inherit pipeline.sync_mode (or full_load default)
-    //   - delete_handling: inherit ('none' for batch, 'soft' for CDC pipelines)
+    //   - delete_handling: 'none'
     //   - field_mappings: [] (BatchDriftService captures schema on first run)
     //   - watermark_column: null (incremental users edit in wizard)
     const newInputs: PipelineTableInput[] = pickedTables.map((tbl) => ({
@@ -194,7 +145,7 @@ export function AddNewTablesDialog() {
       source_table: tbl.table,
       sink_table: tbl.table,
       sync_mode: null,         // null = inherit pipeline.sync_mode
-      delete_handling: isCdc ? 'soft' : 'none',
+      delete_handling: 'none',
       field_mappings: [],
       watermark_column: null,
     }));
@@ -353,7 +304,7 @@ export function AddNewTablesDialog() {
               <p>
                 {t(
                   'addNewTables.emptySelectable',
-                  'Không có pipeline explicit/CDC nào dùng connection này.',
+                  'Không có pipeline nào chọn bảng cụ thể từ connection này.',
                 )}
               </p>
               <Button

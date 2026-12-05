@@ -114,7 +114,7 @@ async def run(args):
                                           default_deadline_minutes=int(policy.get("deadline_minutes", 360)))
                 result.update(schema_advisories=raw.get("schema_advisories", []),
                               collector_warnings=raw.get("warnings", []),
-                              cdc=raw.get("cdc", {}), detail_url=settings.APP_BASE_URL.rstrip("/") + "/pipelines")
+                              detail_url=settings.APP_BASE_URL.rstrip("/") + "/pipelines")
                 return result
             if args.action == "rollback":
                 return await rollback(db)

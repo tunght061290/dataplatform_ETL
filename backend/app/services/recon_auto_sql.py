@@ -12,11 +12,8 @@ Heuristic
 - `sync_mode='incremental'`      → source/condition gated on the
                                   watermark column using `:ngay` (single
                                   business day window, T+1 bank pattern)
-- `sync_mode='cdc'`              → same as incremental; CDC pipelines
-                                  use `pipeline_tables.watermark_column`
-                                  (typically updated_at) for daily count.
 
-When `watermark_column` is missing on an incremental/cdc table we fall
+When `watermark_column` is missing on an incremental table we fall
 back to full_load semantics with a warning baked into the SQL (comment),
 so operators see WHY the rule may over-count and can flip to 'custom'.
 

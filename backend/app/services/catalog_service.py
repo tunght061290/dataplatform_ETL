@@ -683,8 +683,7 @@ async def _emit_new_tables_notification(
             "connection_id": str(connection.id),
             "connection_name": connection.name,
             "crawl_run_id": str(crawl_run_id),
-            # object_type lets the add-to-pipeline dialog keep views out
-            # of CDC pipelines.
+            # object_type lets the add-to-pipeline dialog label views.
             "new_tables": [
                 {
                     "schema": s, "table": t,

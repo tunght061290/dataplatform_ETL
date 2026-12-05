@@ -157,7 +157,7 @@ async def test_direct_pipeline_uses_configured_target_and_has_no_seatunnel_artif
     assert body["schedule_type"] == "manual"
     assert body["cron_expression"] is None
     assert body["seatunnel_job_config"] is None
-    assert body["dbt_model_name"] is None
+    assert "dbt_model_name" not in body
     assert body["tables"] == []
     assert body["snapshot_config"]["loader"] == "direct_ssh"
     assert body["snapshot_config"]["target_database"] == settings.LAKEHOUSE_DATABASE

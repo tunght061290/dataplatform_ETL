@@ -875,7 +875,7 @@ export default function PipelineWizardV2({
   // Per-step validation — surfaces error text via toast on Next click.
   const nextBlock = useMemo((): string | null => {
     if (appConfig.isLoading || !managedSinkDatabase) {
-      return t('pipelines.cdc.wizard.err.configUnavailable');
+      return t('pipelines.wizardV2.errConfigUnavailable');
     }
     if (step === 0) {
       if (!sourceId) return t('pipelines.wizardV2.errSource');

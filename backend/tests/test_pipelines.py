@@ -139,7 +139,7 @@ async def test_create_pipeline(client: AsyncClient, admin_user: User, src_conn: 
     # M2-C: artifacts đã sinh. The sink name the operator chose is kept —
     # Iceberg namespaces make it unambiguous, so only a native SingleStore
     # target rewrites it to <PREFIX>_<SCHEMA>_<TABLE>.
-    assert body["dbt_model_name"] is None
+    assert "dbt_model_name" not in body
     assert body["seatunnel_job_config"] is not None
     assert "Jdbc" in body["seatunnel_job_config"]
     # Iceberg sink: the table is addressed by namespace, and a full load
@@ -183,7 +183,7 @@ async def test_create_unknown_source_connection_404(
 async def test_create_cdc_rejected_422(
     client: AsyncClient, admin_user: User, src_conn: Connection
 ):
-    """D-022 — sync_mode='cdc' bị Pydantic chặn ở validator → 422."""
+    """Nền tảng chỉ có batch: sync_mode='cdc' bị schema chặn → 422."""
     token = await _admin_token(client)
     res = await client.post(
         "/api/v1/pipelines",

@@ -25,7 +25,7 @@ RUN rm -f /opt/seatunnel/lib/opengauss-jdbc-*.jar \
  && ls /opt/seatunnel/lib | grep -i postgresql
 
 # 2.3.13 tắt Hazelcast REST API mặc định (2.3.8 bật) — app seatunnel_client.py
-# cần /hazelcast/rest/maps/* để submit/monitor/stop CDC job. Bật lại (endpoint
+# cần /hazelcast/rest/maps/* để submit/monitor/stop batch job. Bật lại (endpoint
 # groups đã enabled sẵn trong file).
 RUN sed -i '/rest-api:/{n;s/enabled: false/enabled: true/}' /opt/seatunnel/config/hazelcast.yaml \
  && grep -A1 'rest-api:' /opt/seatunnel/config/hazelcast.yaml | head -2

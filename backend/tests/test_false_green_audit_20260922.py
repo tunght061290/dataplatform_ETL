@@ -1,6 +1,6 @@
 """Regressions for the paths that reported success they had not earned.
 
-Every test here reproduces a defect found in the 2026-09-22 batch/CDC audit.
+Every test here reproduces a defect found in the 2026-09-22 batch audit.
 They share one shape: a check, a probe or a lifecycle guard that could be
 skipped, and a surface that went green anyway. Grouped by the audit's finding
 ids so a failure points straight at what it is protecting.
@@ -20,31 +20,10 @@ from uuid import uuid4
 import pytest
 
 
-
 # ── F09 — a reconciliation must log the verdict it returned ──────────────
 
 
-
-
-
-
-
-
-
 # ── F05 — history completeness needs evidence about that table ───────────
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ── F02 — a cursor that was not committed is not a success ───────────────
@@ -122,7 +101,6 @@ def test_planner_forces_cleanup_when_the_cursor_never_committed():
 # ── F01 — the generic routes are the batch lifecycle, not every lifecycle ─
 
 
-
 @pytest.mark.asyncio
 async def test_generic_delete_refuses_while_a_run_is_in_flight():
     """Cascade removes the run rows; it does not stop the writer."""
@@ -145,64 +123,10 @@ async def test_generic_delete_refuses_while_a_run_is_in_flight():
         )
 
 
-def test_batch_trigger_rejects_a_non_batch_pipeline():
-    import inspect
-
-    from app.services.pipeline_run_service import PipelineRunService
-
-    source = inspect.getsource(PipelineRunService.enqueue)
-    assert 'ptype != "batch"' in source
-
-
-# ── F06/F08 — one executor, and a job id recorded the moment it exists ────
-
-# The claim, the one-executor guarantee, per-job recording and pipeline
-# scoping are now tested against the real database with two sessions in
-# `test_cdc_operations_20260923.py` (claims race, lease takeover, crash on the
-# second submit, orphaned job by name). What stays here is the scoping rule,
-# which is a property of the query itself.
-
-
-
-
-
-
-
-
-# ── F04 — publish is two renames, so recovery must know all three states ──
-
-# ── redeploy must stop every writer it is about to replace ────────────────
-
-
-
-
-
-
-
-# ── CDC count tolerance is not a match ───────────────────────────────────
-
-
-
-
-
-# ── resume/redeploy keep the slot layout the pipeline runs with ──────────
-
-def _t(name):
-    return {"source_schema": "S", "source_table": name, "sink_table": f"S_{name}"}
-
-
-
-
-
-
-# ── Lake StarRocks port (25/09) ───────────────────────────────────────────
-# The batch half of this audit is ported and must pass. The CDC half tests
-# the durable table-set operations and evidence-based reconciliation of SS
-# 19b7884 (migrations 126/127), which the lake has not taken yet; they are
-# skipped by name, not deleted, so porting that commit turns them back on.
+# ── Batch count has no tolerance ──────────────────────────────────────────
 
 def test_batch_count_has_no_tolerance():
     from app.services.reconciliation_service import _Probe, _classify_full
 
-    pipe = SimpleNamespace(pipeline_type="batch", cdc_tolerance_seconds=300)
+    pipe = SimpleNamespace(pipeline_type="batch")
     assert _classify_full(pipe, None, _Probe(10), _Probe(9), "count") == "UNMATCH"

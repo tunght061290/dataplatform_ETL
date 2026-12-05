@@ -31,7 +31,6 @@ from app.services.codegen.seatunnel_generator import (
     build_table_where,
 )
 from app.services.pipeline_run_service import PipelineRunService
-from app.services.codegen.seatunnel_types import oracle_to_seatunnel
 
 
 # ─── 1. Hàm thuần ─────────────────────────────────────────────────────────
@@ -91,13 +90,6 @@ def test_negative_scale_target():
     assert negative_scale_target("NUMBER(38,-10)") == (38, 0)  # cap 38
     assert negative_scale_target("NUMBER(18,2)") is None
     assert negative_scale_target("NUMBER") is None
-
-
-def test_mapper_negative_scale_widens_precision():
-    # NUMBER(18,-2) chứa tới 20 chữ số nguyên → DECIMAL(20,0), không BIGINT.
-    assert oracle_to_seatunnel("NUMBER(18,-2)") == "DECIMAL(20,0)"
-    # Nhỏ vẫn BIGINT (10 digit ≤ 18).
-    assert oracle_to_seatunnel("NUMBER(8,-2)") == "BIGINT"
 
 
 # ─── 2. Guard ─────────────────────────────────────────────────────────────

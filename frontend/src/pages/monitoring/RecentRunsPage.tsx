@@ -22,14 +22,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import RefreshIndicator from '@/components/monitoring/RefreshIndicator';
-import { PipelineTypeBadge } from '@/components/monitoring/PipelineTypeBadge';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import { useGlobalRuns } from '@/hooks/usePipelines';
 import { formatDateTime, formatRelative } from '@/lib/formatters';
 import {
   RUN_STATUSES,
   type GlobalRunItem,
-  type PipelineType,
   type RunStatus,
 } from '@/types/pipeline';
 import { cn } from '@/lib/utils';
@@ -78,24 +76,21 @@ export default function RecentRunsPage() {
   const refresh = useAutoRefresh(30);
   const refetchMs = refresh.paused ? undefined : refresh.intervalSec * 1000;
 
-  // 2026-05-18 Search Audit FE-B3: URL-persisted statuses/type/q so an oncall
-  // link ("recent runs filtered to failed CDC") survives reload. Statuses
-  // stored as comma-joined list for compact URL.
+  // 2026-05-18 Search Audit FE-B3: URL-persisted statuses/q so an oncall
+  // link ("recent failed runs") survives reload. Statuses stored as a
+  // comma-joined list for compact URL.
   const [searchParams, setSearchParams] = useSearchParams();
   const urlStatuses = searchParams.get('status') ?? '';
-  const urlType = (searchParams.get('type') ?? 'all') as 'all' | PipelineType;
   const urlQ = searchParams.get('q') ?? '';
   const statusSelected = useMemo<Set<RunStatus>>(
     () =>
       new Set(urlStatuses ? (urlStatuses.split(',').filter(Boolean) as RunStatus[]) : []),
     [urlStatuses],
   );
-  const typeFilter = urlType;
   const [search, setSearch] = useState(urlQ);
 
   const setUrlState = (next: {
     status?: Set<RunStatus>;
-    type?: 'all' | PipelineType;
     q?: string;
   }) => {
     const params = new URLSearchParams(searchParams);
@@ -103,10 +98,6 @@ export default function RecentRunsPage() {
       const joined = Array.from(next.status).join(',');
       if (joined) params.set('status', joined);
       else params.delete('status');
-    }
-    if (next.type !== undefined) {
-      if (next.type !== 'all') params.set('type', next.type);
-      else params.delete('type');
     }
     if (next.q !== undefined) {
       if (next.q) params.set('q', next.q);
@@ -152,18 +143,15 @@ export default function RecentRunsPage() {
       return next;
     });
 
-  // Client-side name search + [M14] type filter across loaded pages.
+  // Client-side name search across loaded pages.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return allRuns.filter((r) => {
-      if (typeFilter !== 'all' && r.pipeline_type !== typeFilter) return false;
-      if (q && !r.pipeline_name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [allRuns, search, typeFilter]);
+    return allRuns.filter(
+      (r) => !q || r.pipeline_name.toLowerCase().includes(q),
+    );
+  }, [allRuns, search]);
 
-  const hasActiveFilter =
-    statusSelected.size > 0 || search.length > 0 || typeFilter !== 'all';
+  const hasActiveFilter = statusSelected.size > 0 || search.length > 0;
 
   const onRefreshNow = () => {
     refetch();
@@ -251,7 +239,7 @@ export default function RecentRunsPage() {
             size="sm"
             onClick={() => {
               setSearch('');
-              setUrlState({ status: new Set(), type: 'all', q: '' });
+              setUrlState({ status: new Set(), q: '' });
             }}
           >
             {t('monitoring.clearFilter')}
@@ -305,9 +293,6 @@ export default function RecentRunsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2 min-w-0">
-                        {/* [M14] Inline badge so operator never confuses
-                            a streaming run with a scheduled batch run. */}
-                        <PipelineTypeBadge type={r.pipeline_type} />
                         <Link
                           to={`/pipelines/${r.pipeline_id}`}
                           className="font-medium hover:underline truncate block max-w-md"

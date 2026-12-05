@@ -913,7 +913,6 @@
     "greetingEvening": "Good evening",
     "pipelineRunning": "Active pipelines",
     "batchActive": "Batch active",
-    "cdcStreaming": "CDC streaming",
     "pipelineSuccess": "Successful today",
     "pipelineFailed": "Failed today",
     "dqScore": "DQ Score",
@@ -952,7 +951,6 @@
       "dagster": "Dagster web",
       "openmetadata": "OpenMetadata",
       "seatunnel": "SeaTunnel",
-      "kafka": "Kafka",
       "summaryUp": "All {{count}} services healthy",
       "summaryDown": "{{count}} services affected",
       "summaryUnknown": "{{count}} services unverified"
@@ -1024,7 +1022,6 @@
     "emptyDesc": "Connect to a source database to start ingesting data.",
     "createFirst": "Create first connection",
     "timeoutTestCapHint": "When clicking Test, capped at 10s (anti-DoS). Pipelines apply the full value at run time.",
-    "dbTypeImmutableHint": "DB type is immutable after create (affects SeaTunnel codegen).",
     "sslAdvanced": "SSL advanced",
     "caCertificate": "CA certificate (PEM)",
     "caCertificateHint": "Paste CA certificate PEM if using a self-signed internal cert.",
@@ -1042,7 +1039,6 @@
       "singlestore": "SingleStore, MySQL wire protocol",
       "oracle": "Core systems, ERP",
       "sqlserver": "Microsoft stack",
-      "kafka": "Streaming events",
       "s3": "Object storage / data files",
       "rest": "External webservice",
       "file": "Local CSV/Parquet upload"
@@ -1133,7 +1129,7 @@
     "selectedCount": "Selected: {{count}}",
     "pickerLabel": "Pick tables from catalog (cached, no source DB call)",
     "viewBadge": "VIEW",
-    "viewHint": "Oracle view — batch only (CDC cannot capture a view), no row estimate.",
+    "viewHint": "Oracle view — no row estimate.",
     "viewInvalid": "The view is INVALID at the source",
     "lookup": {
       "toggle": "Table/view missing? Look it up at the source",
@@ -1163,7 +1159,6 @@
       "include_only_granted": "Only crawl tables granted to the login user",
       "include_only_granted_hint": "On (recommended): only lists tables where the connection user has an actual SELECT/READ grant (direct, via PUBLIC, or via a granted role). Turn off when access comes from catalog-style wide roles (e.g. SELECT_CATALOG_ROLE) — a full schema scan is then required.",
       "include_views": "Include VIEWs (Oracle)",
-      "include_views_hint": "The crawl also lists views the account can read. Views load by batch only (no CDC) and are labelled VIEW in the table picker. INVALID views are not added.",
       "sync_to_om": "Sync metadata to the Catalog",
       "sync_to_om_hint": "After every successful crawl, push schemas/tables/columns to OpenMetadata so they appear in the Catalog. Source tables are marked read-only — descriptions/owners set in the Catalog are kept, not overwritten."
     },
@@ -2645,7 +2640,8 @@
       "targetOwned": "Destination tables belong to another pipeline. Rename the targets or open the existing pipeline.",
       "targetCheckRetry": "Could not verify destination ownership. Retry before saving.",
       "freshnessSaveFailed": "Pipeline saved, but the late-load alert could not be set: {{msg}}",
-      "errPatternIncomplete": "Enter both the schema and the table-name pattern."
+      "errPatternIncomplete": "Enter both the schema and the table-name pattern.",
+      "errConfigUnavailable": "StarRocks database configuration is unavailable. Please retry."
     },
     "step1": "Source",
     "step2": "Mapping",
@@ -2682,8 +2678,7 @@
     "colRows": "Written/Read",
     "syncMode": {
       "full_load": "Full load",
-      "incremental": "Incremental",
-      "cdc": "CDC"
+      "incremental": "Incremental"
     },
     "scheduleType": {
       "manual": "Manual",
@@ -2849,7 +2844,6 @@
     "fldCron": "Cron expression",
     "fldRetryCount": "Retry count",
     "fldRetryInterval": "Interval (min)",
-    "fldDbtModel": "dbt model",
     "selectConnection": "Select connection...",
     "noSourceConnections": "No source connections — create one in Connections page",
     "hintIncremental": "Incremental: watermark column filters new rows (e.g. updated_at).",
@@ -2962,9 +2956,7 @@
         "modeFull": "Full",
         "modeCol": "Mode",
         "cronLabel": "Reconciliation schedule",
-        "cronHint": "Choose 'Default' = system cadence (Batch: 5-min after each successful pipeline run; CDC: every 15 min). Pick a preset, or 'Custom…' to enter a cron expression.",
         "cronPresets": {
-          "default": "Default (Batch: 5min after pipeline run; CDC: every 15min)",
           "every5m": "Every 5 minutes",
           "every15m": "Every 15 minutes",
           "every30m": "Every 30 minutes",
@@ -3006,7 +2998,7 @@
         "deleteConfirm": "Delete reconciliation rule for this table?",
         "deletedToast": "Rule deleted.",
         "editTitle": "Edit reconciliation rule — {{table}}",
-        "editHint": "Switch between Auto and Custom, or override CDC tolerance per table.",
+        "editHint": "Switch between Auto and Custom for this table.",
         "bulkEnableAll": "Enable all ({{count}} tables)",
         "bulkEnabledToast": "Enabled rules for {{count}} tables",
         "bulkPartialToast": "{{ok}} OK, {{fail}} failed",
@@ -3048,7 +3040,6 @@
         "deleteRuleLabel": "Delete reconciliation rule for {{table}}",
         "statusObserved": "Inconclusive",
         "scheduleOff": "The daily reconciliation schedule is off. Results below (if any) are from earlier runs.",
-        "scheduleOffCdc": "The daily reconciliation schedule is off. Results below are from runs started by hand.",
         "runNowNeedsEnable": "Turn reconciliation on and Save above to create per-table rules, then run it on demand.",
         "contentDone": "Content reconciliation done: {{matched}}/{{total}} tables match. Details below.",
         "modeContent": "Content check",
@@ -3065,7 +3056,7 @@
         "statusMatch": "Match",
         "statusUnmatch": "Mismatch",
         "statusError": "Error",
-        "modeColHint": "HOW RECONCILIATION MEASURES (not the sync mode). Three ways:\n· By job — reads SeaTunnel's runtime counters, no database query\n· By offset — compares CDC read/write positions\n· Recount DB — SELECT COUNT(*) on both databases; slowest but most accurate\nUnrelated to the pipeline's Full / Incremental mode.",
+        "modeColHint": "HOW RECONCILIATION MEASURES (not the sync mode). Two ways:\n· By job — reads SeaTunnel's runtime counters, no database query\n· Recount DB — SELECT COUNT(*) on both databases; slower but most accurate\nUnrelated to the pipeline's Full / Incremental mode.",
         "modeColV2": "Method",
         "modeCaptureObservationHint": "Only observes capture and read positions. Source and target data are not compared; this does not prove the data matches.",
         "modeLightV2": "By offset",
@@ -3097,8 +3088,6 @@
         "tablesCount": "{{n}} tables",
         "schemaLabel": "schema: {{name}}",
         "retryLabel": "Retry {{count}} × {{interval}}m",
-        "dbtSubtitle": "Transform model",
-        "noDbt": "No transform",
         "perfTuning": "Performance tuning: Batch {{batch}} · Parallelism {{parallelism}}",
         "manualRetryLabel": "Fail-fast · controlled rerun",
         "perfHint": "Reading with 1 thread — large tables will be slow",
@@ -3220,7 +3209,6 @@
       }
     },
     "tabBatch": "Batch",
-    "tabCdc": "CDC",
     "tabReconciliation": "Reconciliation",
     "recon": {
       "kpi": {
@@ -3237,8 +3225,7 @@
         "days30": "30 days",
         "days90": "90 days",
         "typeAll": "All",
-        "typeBatch": "Batch",
-        "typeCdc": "CDC"
+        "typeBatch": "Batch"
       },
       "totalRows": "{{count}} rows",
       "emptyTitle": "No reconciliation records",
@@ -3273,793 +3260,6 @@
       "emptyHint": "When you open the create-pipeline wizard and close it midway, the system auto-saves the state here so you can resume.",
       "confirmBody": "You will not be able to restore the saved wizard state.",
       "tablesByPattern": "By name pattern"
-    },
-    "cdc": {
-      "create": "Create CDC pipeline",
-      "delete": "Delete",
-      "deleted": "CDC pipeline \"{{name}}\" deleted",
-      "pause": "Pause",
-      "paused": "Paused \"{{name}}\"",
-      "resume": "Resume",
-      "resumed": "Resumed \"{{name}}\"",
-      "redeploy": "Redeploy",
-      "redeployed": "Redeployed \"{{name}}\"",
-      "resetResync": "Reset & Resync",
-      "resetResynced": "Reset & resynced",
-      "emptyTitle": "No CDC pipelines yet",
-      "emptyDescription": "Create your first CDC pipeline to stream real-time data into the lakehouse.",
-      "col": {
-        "name": "Name",
-        "status": "Status",
-        "sink": "Sink",
-        "jobId": "Job ID",
-        "updated": "Updated",
-        "phase": "Phase",
-        "lag": "Backlog",
-        "tables": "Tables",
-        "backlogNone": "✓ 0",
-        "backlogEvents": "{{n}} events waiting",
-        "slotsTooltip": "The pipeline is split into {{n}} SeaTunnel job(s) (Kafka→Iceberg). Refreshing one table only pauses the slot that holds it.",
-        "slotsBadge": "{{n}} slots"
-      },
-      "phase": {
-        "stream": "Streaming",
-        "snapshot": "Snapshot",
-        "paused": "Paused",
-        "failed": "Failed",
-        "unknown": "Unverified",
-        "degraded": "Partially degraded"
-      },
-      "statusBulkLoading": "Bulk loading",
-      "bulkLoadingTooltip": "Bulk loading AS-OF SCN — cannot pause (would corrupt snapshot)",
-      "bulkPhase": {
-        "capturing": "Capturing SCN",
-        "flushing": "Flushing archive log",
-        "provisioning": "Provisioning sinks",
-        "loading": "Loading",
-        "promoting": "Switching to the new table",
-        "deploying_cdc": "Deploying CDC",
-        "streaming": "Starting stream",
-        "done": "Done",
-        "failed": "Failed"
-      },
-      "deleteConfirm": {
-        "title": "Delete CDC pipeline \"{{name}}\"?",
-        "description": "This action will:",
-        "point1": "Permanently stop the SeaTunnel job",
-        "point2": "Drop the replication slot at source DB",
-        "point3": "Keep the data already sunk into Iceberg",
-        "confirm": "Delete pipeline",
-        "typeName": "Type \"{{name}}\" to confirm"
-      },
-      "resetConfirm": {
-        "title": "Reset & resync pipeline?",
-        "description": "This action will:",
-        "point1": "Stop the current job",
-        "point2": "Drop the offset checkpoint",
-        "point3": "Re-run a full snapshot from source",
-        "confirm": "Reset & resync",
-        "typeName": "Type pipeline name to confirm"
-      },
-      "detail": {
-        "backToList": "Back to list",
-        "notFound": "CDC pipeline not found",
-        "tabs": {
-          "overview": "Overview",
-          "tables": "Tables",
-          "metrics": "Metrics",
-          "drift": "Schema drift",
-          "config": "Config",
-          "audit": "Audit",
-          "logs": "Logs",
-          "health": "Acceptance"
-        },
-        "overview": {
-          "summary": "Summary",
-          "liveStatus": "Status",
-          "phase": "Phase",
-          "jobId": "Job ID",
-          "sink": "Sink",
-          "snapshot": "Snapshot",
-          "captureMethod": "Capture method",
-          "deleteHandling": "Delete handling",
-          "parallelism": "Parallelism",
-          "sourceLag": "Source lag",
-          "targetLag": "Target lag",
-          "lastEvent": "Last event",
-          "captureState": "Capture (Debezium)",
-          "queueState": "Queue (Kafka)",
-          "slotState": "State",
-          "sinkState": "Sink (Iceberg)",
-          "jobB": "Job B ID (Kafka → Iceberg)",
-          "slotsCount": "Write jobs (slots)",
-          "slotsTitle": "Slots — write jobs (Kafka→Iceberg)",
-          "slotId": "Slot",
-          "slotJobId": "Job ID",
-          "slotTables": "Tables",
-          "slotTablesList": "Tables in slot",
-          "slotsHint": "Each slot is an independent SeaTunnel job consuming Kafka→Iceberg. Refreshing one table only pauses the slot that holds it."
-        },
-        "tables": {
-          "source": "Source table",
-          "sink": "Sink table",
-          "primaryKeys": "Primary keys",
-          "rowsSynced": "Synced",
-          "lagSec": "Backlog",
-          "ddlDrift": "Source schema",
-          "partialNote": "Row counts and schema drift are current; SeaTunnel does not yet expose per-table lag, so lag may display —.",
-          "drift": {
-            "ok": "OK",
-            "drifted": "Drifted"
-          },
-          "backfill": "History load",
-          "backfillState": {
-            "not_applicable": "—",
-            "not_started": "No history",
-            "pending": "History pending",
-            "active": "Loading history",
-            "completed": "History loaded",
-            "failed": "History load failed",
-            "unsupported": "Cannot load history",
-            "target_changed": "Target changed"
-          },
-          "backfillHint": {
-            "not_started": "The target holds only the changes since CDC started, with no historical rows.",
-            "pending": "A history load has been requested but has not started.",
-            "active": "Historical rows are being loaded into the target.",
-            "completed": "The target holds history from the recorded source position onward.",
-            "failed": "The history load failed — the target is missing rows.",
-            "unsupported": "History cannot be loaded for this table on this source.",
-            "target_changed": "History was loaded into a different target database than the one in use now."
-          },
-          "accepted": "accepted",
-          "acceptAction": "Accept",
-          "acceptTitle": "Accept this table as changes-only",
-          "acceptBody": "The target still holds NO history and the status column still says so. Accepting only stops this one table keeping the pipeline-level warning permanently lit, so that warning still means something when another table loses its history.",
-          "acceptReason": "Reason (required)",
-          "backfillAccepted": "Accepted: {{reason}}",
-          "slot": "Slot",
-          "pendingEvents": "{{count}} pending event(s)"
-        },
-        "metrics": {
-          "range": "Time range",
-          "throughputTitle": "Throughput",
-          "lagTitle": "Lag",
-          "eventsPerSec": "Events/sec",
-          "sourceLag": "Source lag (s)",
-          "targetLag": "Target lag (s)",
-          "empty": "No metrics data yet",
-          "loadError": "Could not load the metrics."
-        },
-        "drift": {
-          "empty": "No schema drift detected",
-          "footnote": "Drift detector runs every 60s.",
-          "change": {
-            "add_column": "Add column",
-            "drop_column": "Drop column",
-            "type_change": "Type change"
-          },
-          "activity": {
-            "checking": "Checking for drift…",
-            "lastChecked": "Last checked {{when}}",
-            "idle": "Waiting for next cycle"
-          },
-          "cols": {
-            "table": "Table",
-            "column": "Column",
-            "change": "Change",
-            "type": "Type",
-            "detectedAt": "Detected at",
-            "status": "Status",
-            "actions": "Actions"
-          },
-          "actions": {
-            "approve": "Approve",
-            "approveDisabled": "This drift cannot be auto-approved",
-            "reject": "Reject",
-            "ignore": "Ignore"
-          },
-          "status": {
-            "pending": "Pending",
-            "approved": "Approved",
-            "rejected": "Rejected",
-            "ignored": "Ignored",
-            "applied": "Applied",
-            "failed": "Failed"
-          },
-          "toast": {
-            "approveSuccess": "Schema change approved",
-            "rejectSuccess": "Schema change rejected",
-            "ignoreSuccess": "Schema change ignored"
-          }
-        },
-        "config": {
-          "title": "Pipeline config",
-          "readonlyHint": "Configuration is read-only. Add tables with Add tables in the Tables tab; schema changes are handled in the Schema changes tab. Reload (Reset & Resync) reloads data only and does not change the configuration."
-        },
-        "audit": {
-          "empty": "No audit events",
-          "event": "Event",
-          "status": "Status",
-          "message": "Message",
-          "user": "User",
-          "when": "When"
-        },
-        "logs": {
-          "deferred": "Logs coming in a later version."
-        },
-        "sourceSafety": {
-          "title": "CDC source safety — {{engine}}",
-          "subtitle": "Engine-aware read-only checks; refresh does not run DDL or cleanup.",
-          "loading": "Loading…",
-          "failed": "Could not read source status. Check the connection and catalog privileges.",
-          "cleanupPolicy": "Source archive-log cleanup: every 15 minutes, keeping at least 1 hour. Only archives with NEXT_CHANGE# below Debezium's low-watermark SCN are removed; any connector/Kafka/SSH/RMAN error stops the cleanup (fail-closed)."
-        },
-        "completeness": {
-          "title": "Replica is not complete",
-          "openTables": "See it per table"
-        },
-        "slotBalance": {
-          "title": "Slot balance",
-          "spread": "{{x}}x spread",
-          "notMeasured": "Not measured yet",
-          "apply": "Rebalance slots",
-          "confirmTitle": "Rebalance slots by measured load?",
-          "before": "Now",
-          "after": "After",
-          "kept": "(unchanged)",
-          "applied": "Slots rebalanced",
-          "applyError": "Rebalance failed",
-          "loadError": "Could not read slot balance.",
-          "adminOnly": "Only administrators can rebalance slots (it stops and resubmits write jobs)",
-          "submitted": "Rebalance request sent. Progress shows in the operation window and at the top of the page.",
-          "dominant": "Slot {{slot}}: table {{table}} carries {{share}}% of the traffic ({{rate}} events/min), slowing {{peers}} other table(s) in the slot.",
-          "proposal": "Proposes changing {{changed}} slot(s) and keeping {{kept}} running slot(s) (cuts the queued volume by {{gain}}%).",
-          "confirmBody": "{{changed}} slot(s) stop and restart. The other {{kept}} slot(s) are NOT touched. Each table keeps its own read position, so no data is lost or duplicated."
-        },
-        "addTables": {
-          "open": "Add tables",
-          "title": "Add tables to a running pipeline",
-          "subtitle": "Step 1/2 — Pick tables. Existing tables keep their write groups.",
-          "preview": "See the impact",
-          "apply": "Run it",
-          "retry": "Continue from the failed step",
-          "impact": "Impact on capture",
-          "historyYes": "New tables will have their history REQUESTED (incremental snapshot). They only read as complete once a content reconciliation confirms it.",
-          "historyNo": "New tables receive ONLY changes from now on",
-          "alreadyPresent": "Already in this pipeline:",
-          "previewError": "Preview failed",
-          "applyError": "Adding tables failed",
-          "retryError": "Retry failed",
-          "disabledCapture": "This connection's capture selection cannot be edited by tooling",
-          "adminOnly": "Only an admin can add tables to a running pipeline",
-          "reviewSubtitle": "Step 2/2 — Review the impact before running.",
-          "blockedTitle": "Cannot run yet because:",
-          "submitted": "Add-table request sent. Progress shows in the operation window and at the top of the page.",
-          "scope": "Add {{n}} table(s). {{kept}} existing write group(s) are NOT touched; {{created}} new write group(s) are created."
-        },
-        "contentRecon": {
-          "run": "Reconcile contents",
-          "hint": "Counts REAL rows at the source (twice) and the target (twice) while the queue is empty, confirms the capture has read up to the count, then compares every value of 200 sample rows from both ends of the key. Reads the source directly, so it takes a few minutes. Runs for the whole pipeline.",
-          "result": "Content reconciliation result",
-          "error": "Reconciliation failed",
-          "running": "Reconciling… (a few minutes)",
-          "status": {
-            "MATCH": "Match",
-            "UNMATCH": "Mismatch",
-            "OBSERVED": "Inconclusive",
-            "ERROR": "Error"
-          },
-          "captureOk": "The capture had read up to the source count (SCN {{scn}}, waited {{waited}} s).",
-          "captureUnknown": "Could not confirm the capture had read up to the count: {{reason}}",
-          "more": "See every table on the Reconciliation tab.",
-          "capabilityLimited": "This source cannot yet confirm the capture position, so a content reconciliation can only conclude \"Not conclusive\"."
-        },
-        "degraded": "The pipeline is degraded: check capture, Kafka and sink status below.",
-        "openDrift": "Open schema changes",
-        "viaKafkaHint": "Two-tier CDC: Debezium writes changes to Kafka; write jobs (slots) read Kafka and write to Iceberg",
-        "loadError": "Could not load the pipeline. Check the connection and retry.",
-        "statusError": "Could not read the current status. The pipeline cannot be confirmed as syncing.",
-        "enabled": "Enabled",
-        "backlog": "Pending events",
-        "observedAt": "Last check"
-      },
-      "wizard": {
-        "title": "Create CDC pipeline",
-        "deploy": "Deploy",
-        "deployed": "CDC pipeline \"{{name}}\" deployed",
-        "deployFailed": "Deploy failed: {{msg}}",
-        "cancelTitle": "Cancel CDC pipeline creation?",
-        "cancelDescription": "Wizard settings will be lost. This action cannot be undone.",
-        "cancelConfirm": "Cancel anyway",
-        "cancelStay": "Keep editing",
-        "steps": {
-          "source": "Source & target",
-          "tables": "Choose tables",
-          "config": "Sync method",
-          "review": "Review & create"
-        },
-        "err": {
-          "name": "Pipeline name required",
-          "source": "Please select a source",
-          "sink": "Please select a sink",
-          "noTables": "Pick at least one table",
-          "missingPk": "Some tables have no primary key: {{sample}}",
-          "slotRequired": "Replication slot required",
-          "pdbRequired": "Pluggable database (PDB) name required for Oracle",
-          "serverIdRequired": "Server ID required",
-          "unsupportedDb": "This DB type does not support CDC yet",
-          "overCap": "Over the cap of {{cap}} table(s)/pipeline ({{count}} selected). Split into multiple pipelines.",
-          "preflightChecking": "Checking source prerequisites — wait for the result.",
-          "preflightBlocked": "Source not ready for CDC ({{count}} error(s), e.g. {{first}}). See the checklist above to fix.",
-          "tableInUse": "{{count}} table(s) already captured by another CDC pipeline (e.g. {{sample}} → {{pipeline}}). Deselect duplicates or delete the existing pipeline first.",
-          "connectionInUse": "This connection already has a CDC pipeline ({{pipelines}}). Each connection supports only one CDC pipeline (shared Debezium connector). Edit/delete the existing one, or merge tables into a single pipeline.",
-          "configUnavailable": "StarRocks database configuration is unavailable. Please retry.",
-          "cdbRequired": "Oracle LogMiner requires the CDB/root service",
-          "preflightUnavailable": "The source's CDC prerequisites are not verified yet. Run the check again.",
-          "uncertifiedBulk": "Bulk-to-CDC is not certified safe yet. Choose Debezium initial."
-        },
-        "preflight": {
-          "checking": "Checking source prerequisites…",
-          "okTitle": "Source ready for CDC ({{count}} checks)",
-          "warnTitle": "Source usable, but {{count}} warning(s)",
-          "errTitle": "Source NOT ready — {{count}} prerequisite(s) failing",
-          "failedTitle": "Could not run prerequisite checks",
-          "failedDesc": "Test the connection first, or check the server log for details.",
-          "copyDdl": "Copy fix DDL",
-          "copied": "DDL copied",
-          "sourceSafety": {
-            "title": "CDC source safety · {{engine}}",
-            "scopeBadge": "No automatic source changes",
-            "impactTitle": "Redo and I/O impact",
-            "impactBody": "ALL COLUMNS increases redo/archive volume because updates log more column state. Enable it only on captured tables; monitor redo MB/hour and log switches for wide or write-heavy tables.",
-            "cleanupTitle": "Source archive-log cleanup",
-            "cleanupBody": "The target minimum window is one hour, but a file is deleted only after Debezium's low-watermark SCN has passed it. SCN safety always takes priority over file age.",
-            "retentionTitle": "Retention & cleanup",
-            "liveTitle": "Current storage",
-            "notAvailable": "FRA/archive metrics unavailable",
-            "details": "View operating rules and fail-safe conditions",
-            "detailAllColumns": "ALL COLUMNS provides complete before/after state for accurate upserts and audit; do not enable it database-wide when only a subset of tables is captured.",
-            "detailScn": "An archive is eligible only when NEXT_CHANGE# is below the connector low-watermark scn and the file is older than one hour.",
-            "detailFailClosed": "Kafka Connect unavailable, connector/task not RUNNING, missing SCN offset, or SSH/RMAN error means no files are deleted.",
-            "detailOwnership": "The platform only checks readiness and provides guidance. Source logging and retention changes remain controlled DBA actions.",
-            "engines": {
-              "oracle": {
-                "impact": "ALL COLUMNS increases redo/archive with DML. Enable it only on captured tables and monitor redo per hour and log switches for wide, write-heavy tables.",
-                "retention": "The test policy keeps at least one hour and deletes only archives behind Debezium's low-watermark SCN.",
-                "detailLogging": "ALL COLUMNS provides complete before/after state for accurate upserts, deletes and audit; do not enable it database-wide without need.",
-                "detailRetention": "An archive is eligible only when NEXT_CHANGE# is below the low-watermark SCN and it is older than one hour."
-              },
-              "mysql": {
-                "impact": "ROW with FULL row image increases binlog volume with DML, especially for wide and update-heavy tables.",
-                "retention": "Retain binlogs by consumer lag/offset, not file age alone.",
-                "detailLogging": "Monitor binlog bytes per hour, disk and replica lag, and capture only required databases and tables.",
-                "detailRetention": "Never purge binlogs newer than the lowest offset required for connector recovery."
-              },
-              "postgresql": {
-                "impact": "wal_level=logical and decoding add WAL/CPU with DML; long transactions can pin WAL through a slot.",
-                "retention": "Retention follows replication-slot confirmed_flush_lsn/restart_lsn, not file age alone.",
-                "detailLogging": "Monitor pg_wal, slot lag and long transactions per source, and avoid duplicate slots.",
-                "detailRetention": "A stalled slot can retain WAL until disk fills; alerting and controlled cleanup are required."
-              },
-              "sqlserver": {
-                "impact": "CDC reads the transaction log and writes change tables; write-heavy sources increase log and capture workload.",
-                "retention": "The SQL Server Agent cleanup job must run and retention must exceed the connector outage window.",
-                "detailLogging": "Monitor log reuse wait, capture latency, change-table growth and SQL Server Agent.",
-                "detailRetention": "Do not clean change rows newer than the LSN still required by the connector."
-              },
-              "generic": {
-                "impact": "CDC adds logging and I/O in proportion to changes; capture only required tables.",
-                "retention": "Retention must protect the lowest offset needed for connector recovery.",
-                "detailLogging": "Monitor throughput, source lag and log capacity for each connection.",
-                "detailRetention": "Cleanup must fail closed when connector state or offsets cannot be read."
-              }
-            }
-          }
-        },
-        "step1": {
-          "title": "Pick source and sink",
-          "subtitle": "Source must support CDC (PostgreSQL, MySQL, Oracle, SQL Server).",
-          "selectSource": "Select source",
-          "source": "Source",
-          "sink": "Sink",
-          "sinkHint": "Default: the Iceberg raw layer (namespace {{database}}).",
-          "noSupported": "No CDC-capable connection found. Create a PostgreSQL / MySQL / Oracle / SQL Server connection first."
-        },
-        "step2": {
-          "title": "Select tables to stream",
-          "subtitle": "Tables must have a primary key. Pick columns if needed.",
-          "searchPlaceholder": "Search tables...",
-          "allSchemas": "All schemas",
-          "available": "Available tables",
-          "selected": "Selected ({{count}})",
-          "emptySelected": "No tables selected",
-          "noTables": "No tables",
-          "columns": "Columns",
-          "missingPk": "Missing primary key ({{count}})",
-          "pickPkPrompt": "Pick a column as primary key",
-          "compositePkHint": "Composite PK — click order = Iceberg key order",
-          "softWarnTooltip": "More tables can increase source load and recovery impact. Evaluate actual traffic before scaling.",
-          "softWarn": "Many tables — consider splitting the pipeline ({{count}}/{{cap}})",
-          "hardErrorTooltip": "Exceeds the limit of {{cap}} tables per pipeline — it will be rejected.",
-          "hardError": "Over the limit — split into multiple pipelines ({{count}}/{{cap}})"
-        },
-        "step3": {
-          "title": "CDC configuration",
-          "subtitle": "Snapshot mode, parallelism, delete handling.",
-          "snapshotMode": "Snapshot mode",
-          "snapshot": {
-            "initial": "Initial (snapshot + stream)",
-            "schemaOnly": "Schema only (stream from now)",
-            "never": "Never (stream from now, no snapshot)",
-            "initialHint": "Copies all existing rows once, then streams ongoing changes. Recommended for a first sync.",
-            "schema_onlyHint": "Skips the historical backfill — only changes from now on are streamed.",
-            "neverHint": "No snapshot and reads from the latest position; older changes may be missed."
-          },
-          "initialLoadStrategy": "Initial load strategy",
-          "strategy": {
-            "debeziumInitial": "Debezium initial (default)",
-            "bulkThenCdc": "Bulk JDBC AS-OF SCN, then CDC",
-            "noSnapshot": "New changes only",
-            "debeziumInitialHint": "Load existing data on the first capture initialization, then stream changes. Load time depends on data volume, source load, and log retention.",
-            "bulkThenCdcHint": "Platform-driven: parallel JDBC dump AS-OF a captured SCN, then Debezium streams from the same SCN. Zero-gap, parallel 8, designed for large tables (≥100k rows).",
-            "noSnapshotHint": "Skip historical data entirely — only future changes are captured. Use when an external process has already loaded history."
-          },
-          "snapshotLockedByBulk": "Locked to schema_only — Debezium will start from the captured SCN, not do its own snapshot.",
-          "captureHint": "Capture method chosen from the database type ({{dbtype}} → {{method}}).",
-          "deleteHandling": "Delete handling",
-          "delete": {
-            "soft": "Soft delete (keep row, mark __deleted)",
-            "hard": "Hard delete (remove row from sink)",
-            "softHint": "Deleted rows are kept in the sink and flagged __deleted — safer for audit/recovery.",
-            "hardHint": "Deleted rows are physically removed from the sink to mirror the source exactly."
-          },
-          "parallelism": "Parallelism",
-          "parallelismHint": "Number of parallel tasks. Default 1.",
-          "replicationSlot": "Replication slot",
-          "replicationSlotHint": "Slot name on source PostgreSQL.",
-          "pdbName": "Pluggable database (PDB)",
-          "pdbNameHint": "Oracle CDB/PDB: name of the PDB holding the tables (e.g. ORCLPDB1). Debezium connects to the CDB and mines via the PDB.",
-          "serverId": "Server ID",
-          "serverIdHint": "Unique ID for MySQL binlog reader.",
-          "serverIdAllocFailed": "Could not allocate Server ID, please enter manually",
-          "serverIdPoolExhausted": "MySQL Server ID pool exhausted",
-          "serverIdPoolExhaustedHint": "All Server IDs in the pool (5400–5499) have been allocated. Delete unused CDC pipelines or enter a Server ID manually.",
-          "viaKafka": {
-            "label": "CDC via Kafka buffer (two-stage)",
-            "desc": "When enabled: pipeline = Job A (DB-CDC → Kafka) + Job B (Kafka → Iceberg {{database}}). Kafka acts as a buffer against bursts, easing pressure on the source when the Iceberg sink is slow. Requires: catalog already crawled (column metadata needed for Job B) + admin has configured KAFKA_BOOTSTRAP_SERVERS.",
-            "warning": "If any table is not yet in the catalog (not crawled), Deploy will fail with a list of the missing tables. Click \"Refresh catalog\" on the Connection before creating."
-          },
-          "oracleDebeziumInfo": "Oracle CDC always streams through Kafka via Debezium (Kafka Connect): the platform auto-deploys the connector, adds your tables with no restart, and backfills history through a Kafka signal — it never creates or writes any object on the source database. Requires: catalog already crawled (column metadata for the Iceberg sink).",
-          "sqlserverDebeziumInfo": "SQL Server CDC streams through Kafka via Debezium (Kafka Connect): the platform auto-deploys the connector, adds your tables with no restart, and snapshots existing rows automatically. Prerequisite on the source (DBA, standard for any CDC tool): enable CDC on the database and each table (sp_cdc_enable_db / sp_cdc_enable_table) with SQL Server Agent running. Requires: catalog already crawled (column metadata for the Iceberg sink).",
-          "cdbName": "CDB/root service",
-          "cdbNameHint": "The CDB root service used by LogMiner (e.g. ORCLCDB); it may differ from the PDB service used for catalog access.",
-          "additiveInitialBlocked": "The source shares a connector with {{pipelines}}. Backfilling new tables is not supported safely yet. Choose \"changes only\" unless you need historical data."
-        },
-        "step4": {
-          "title": "Review & deploy",
-          "subtitle": "Check configuration before creating the job.",
-          "name": "Pipeline name",
-          "namePlaceholder": "e.g. orders_cdc_to_raw",
-          "description": "Description",
-          "descPlaceholder": "Optional — short description",
-          "sinkDb": "Sink database",
-          "sinkSchema": "Sink schema",
-          "sink": "Target",
-          "summary": {
-            "connection": "Connection",
-            "source": "Source",
-            "sink": "Sink",
-            "tables": "Tables",
-            "tablesCount": "{{count}} tables",
-            "captureMethod": "Capture method",
-            "snapshot": "Snapshot",
-            "initialLoadStrategy": "Initial load strategy",
-            "delete": "Delete handling",
-            "parallelism": "Parallelism",
-            "slot": "Replication slot",
-            "serverId": "Server ID",
-            "runtime": "Runtime",
-            "rawTable": "Raw table (merged)",
-            "rawCdcEventTable": "Raw CDC event log",
-            "namingNote": "Raw merged table = {{database}}.<connection>_<schema>_<table>; event log = {{database}}.cdc_<connection>_<schema>_<table>. Names are auto-generated for consistency across the platform.",
-            "appendOnly": "append-only"
-          },
-          "bulkWarning": "Bulk JDBC load will run in the background after creation. The pipeline stays in bulk_loading status for minutes to hours depending on table size (≥100k rows). CDC streaming starts automatically from the same SCN once bulk is complete — zero data gap.",
-          "heuristic": {
-            "lagTitle": "Expected lag",
-            "lagExpected": "p50 ≈ {{p50}}s · p95 ≈ {{p95}}s",
-            "lagDisclaimer": "Estimate from internal measurements (60 s commit interval). Real lag depends on source load.",
-            "partitionTitle": "Iceberg partitioning",
-            "partitionRecommend": "Suggested ~{{count}} partitions / table",
-            "partitionDisclaimer": "Tune after the pipeline runs and you have real row-count stats.",
-            "runtimePathTitle": "Data path",
-            "runtimePath": "Oracle → Debezium → Kafka → StarRocks {{database}}",
-            "runtimePathHint": "Kafka decouples source capture from destination writes; separate source and target lag helps locate bottlenecks."
-          },
-          "sinkLockedHint": "The destination is centrally managed and cannot be changed per pipeline."
-        }
-      },
-      "deleteFailed": "Failed to delete CDC pipeline",
-      "pauseFailed": "Failed to pause CDC",
-      "resumeFailed": "Failed to resume CDC",
-      "redeployFailed": "Failed to redeploy CDC",
-      "resetFailed": "Failed to reset & re-sync CDC",
-      "drift": {
-        "approveFailed": "Failed to approve schema change",
-        "rejectFailed": "Failed to reject schema change",
-        "ignoreFailed": "Failed to ignore schema change",
-        "loading": "Loading source schema changes…",
-        "loadError": "Could not read schema changes. Nothing was changed.",
-        "empty": "No schema changes waiting for review.",
-        "refresh": "Refresh",
-        "isolatedTitle": "One or more write groups (slots) are isolated",
-        "applied": "Schema change applied and Kafka replay verified.",
-        "applyError": "Apply did not complete; the slot stays in its safe state",
-        "target": "Target: {{table}}",
-        "slot": "Slot {{slot}}",
-        "slotUnknown": "resolving",
-        "recheck": "Recheck",
-        "recheckError": "Recheck failed; the old structure will not be applied.",
-        "baseline": "Accepted structure",
-        "current": "Source structure just checked",
-        "blocked": "Cannot be applied automatically",
-        "replay": "Kafka replay:",
-        "replayReady": "ready",
-        "replayChecking": "checking",
-        "applyNote": "A nullable added column uses ALTER ONLINE; a dropped column only stops being written, its history is kept.",
-        "fingerprintNote": "Applies only to exactly the structure shown; if the source changes again, recheck.",
-        "apply": "Review & apply safely",
-        "reading": "Reading…",
-        "change": {
-          "add_column": "Column added",
-          "drop_column": "Column dropped",
-          "type_change": "Type changed",
-          "nullable_change": "Nullability changed",
-          "primary_key_change": "Primary key changed"
-        },
-        "stage": {
-          "detected": "Detected",
-          "review": "Awaiting review",
-          "recheck": "Awaiting recheck",
-          "ddl_applied": "Target altered",
-          "slot_prepared": "Slot prepared",
-          "offsets_reset": "Read position reset",
-          "verifying": "Verifying",
-          "verified": "Verified",
-          "blocking": "Isolating",
-          "schema_blocked": "Blocked by schema",
-          "stop_failed": "Slot stop failed"
-        },
-        "isolatedBody": "Debezium keeps writing changes to Kafka, so nothing is lost. A slot reopens only after the source structure, Kafka retention and the Iceberg target are verified."
-      },
-      "createFirst": "Create first pipeline",
-      "expansion": {
-        "title": "Expand CDC coverage",
-        "checking": "Checking source expansion readiness…",
-        "model": "One source connection can serve multiple pipelines with different tables. These pipelines share the source change reader.",
-        "pipelineCount": "{{count}} pipelines on this source",
-        "tableCount": "{{count}} configured tables",
-        "initial": "Existing data + new changes",
-        "changes": "New changes only",
-        "available": "Available",
-        "needsPreparation": "Preparation required",
-        "reasons": {
-          "new_capture": "No capture exists. Load existing data for a complete copy; changes only omits existing rows that do not change.",
-          "shared_capture": "This source already has a capture. Loading existing data for additional tables is not yet supported safely. Choose changes only if a complete copy is not required; capture changes can briefly interrupt other pipelines on this source.",
-          "schema_history_required": "The capture only stores schemas for previously selected tables. Prepare schema history for new tables before expanding, even for changes only. Keep the existing pipeline instead of deleting and recreating it to bypass this limit.",
-          "capture_unavailable": "Source capture could not be checked. Retry before creating a pipeline.",
-          "capture_missing": "This source has pipelines but the capture is missing. Check its configuration and resume position before expanding.",
-          "legacy": "This source uses legacy CDC with a reader per pipeline. Check source capacity before creating another pipeline.",
-          "filter_review_required": "The source filters need review to keep existing tables in capture. Ask an administrator to verify the capture scope before expanding."
-        },
-        "ownershipUnavailable": "Table ownership could not be verified. Please retry.",
-        "catalogUnavailable": "Could not load tables. Retry; your selected tables are preserved.",
-        "tableConflict": "{{count}} tables already belong to another pipeline on this source. Each target has one writing pipeline to prevent conflicting writes.",
-        "keepExisting": "Deselect overlapping tables and keep the existing pipeline.",
-        "page": "Page {{page}} / {{pages}} · {{total}} tables",
-        "previousPage": "Previous table page",
-        "nextPage": "Next table page",
-        "savedNotRunning": "Saved {{name}}, but the pipeline is not running. Open its details before retrying deployment.",
-        "tableSetUnsupported": "Adding tables to a running pipeline is an operation with a preview: it states how long capture pauses, whether the new tables can be given their history, and leaves the existing write groups running.",
-        "searchTables": "Search source or target tables",
-        "noMatchingTables": "No tables match your search.",
-        "tableMetricsUnavailable": "Table status could not be loaded. Current metrics are unverified.",
-        "sourceNotReady": "The source is not ready. Review the expansion requirements above.",
-        "pipelineCount_one": "{{count}} pipeline on this source",
-        "pipelineCount_other": "{{count}} pipelines on this source"
-      },
-      "runtimeState": {
-        "running": "Running",
-        "snapshot": "Initial load",
-        "paused": "Paused",
-        "failed": "Failed",
-        "unknown": "Unknown",
-        "not_applicable": "Not applicable",
-        "available": "Measured",
-        "stream": "Writing",
-        "degraded": "Degraded",
-        "stopped": "Stopped"
-      },
-      "operations": {
-        "title": "Operation",
-        "kind": {
-          "add_tables": "Add tables",
-          "rebalance": "Rebalance slots",
-          "resync": "Table reload"
-        },
-        "status": {
-          "running": "Running",
-          "queued": "Waiting for a worker",
-          "rollingBack": "Undoing",
-          "orphaned": "Waiting for a worker to take over",
-          "completed": "Completed",
-          "failed": "Stopped on an error",
-          "rollbackFailed": "Undo stopped on an error",
-          "rolled_back": "Undone",
-          "superseded": "Replaced by a full slot resubmit"
-        },
-        "stage": {
-          "planned": "Waiting for a worker",
-          "validating": "Re-checking the plan",
-          "capture_update": "Updating the capture",
-          "target_provision": "Creating target tables",
-          "sink_deploy": "Submitting write jobs",
-          "verifying": "Verifying write jobs",
-          "finishing": "Recording the new tables",
-          "completed": "Done",
-          "stopping": "Stopping old slots",
-          "submitting": "Submitting new slots",
-          "rollback_sinks": "Stopping the new tables' write jobs",
-          "rollback_capture": "Restoring the capture's table list",
-          "rollback_targets": "Dropping created target tables",
-          "rollback_stopping": "Stopping new slots",
-          "rollback_submitting": "Resubmitting slots with the previous layout",
-          "rollback_verifying": "Verifying the previous slots",
-          "rolled_back": "Undone",
-          "reloading": "Reload data from the source",
-          "resuming": "Resume slots",
-          "rollback_resuming": "Resume slots, skip tables not reloaded"
-        },
-        "itemState": {
-          "planned": "Waiting",
-          "target_ready": "Target created",
-          "sink_submitted": "Write job submitted",
-          "running": "Writing{{job, prefixJob}}",
-          "sink_stopped": "Write job stopped",
-          "rolled_back": "Undone",
-          "stopped": "Stopped",
-          "submitted": "Submitted (job {{job}})",
-          "removed": "Slot removed",
-          "loading": "Reloading (job {{job}})",
-          "published": "Reloaded",
-          "loaded": "Reloaded (table had no data)",
-          "failed": "Could not reload",
-          "skipped": "Skipped — old data kept",
-          "left_stopped": "Left stopped (pipeline paused)"
-        },
-        "capture": {
-          "stopped": "Capture stopped",
-          "history_deleted": "Schema history deleted, about to rebuild",
-          "restarted": "Capture restarted, rebuilding schema history",
-          "mode_restored": "Original snapshot.mode restored",
-          "verified": "Capture running normally again"
-        },
-        "event": {
-          "requested": "Request received",
-          "stage": "Started step: {{stage}}",
-          "capture": "Capture: {{state}}",
-          "target_ready": "Target created for {{table}}",
-          "sink_submitted": "Write job submitted for slot {{slot}}",
-          "slot_stopped": "Stopped slot {{slot}}",
-          "slot_submitted": "Submitted slot {{slot}}",
-          "slot_removed": "Removed slot {{slot}}",
-          "stale_slot_removed": "Stopped slot {{slot}} left over from an earlier attempt",
-          "history": "History load: {{state}}",
-          "completed": "Completed",
-          "failed": "Stopped on an error",
-          "rollback_failed": "Undo stopped on an error",
-          "retry_requested": "Continue requested",
-          "rollback_requested": "Undo requested",
-          "rolled_back": "Undo finished",
-          "superseded_by_resubmit": "Replaced by a full slot resubmit (Resume/Redeploy)",
-          "rollback_sinks_stopped": "Stopped the new tables' write jobs",
-          "rollback_dropped": "Dropped target table {{table}}",
-          "rollback_slot_stopped": "Stopped new slot {{slot}}",
-          "rollback_slot_restored": "Resubmitted slot {{slot}} with its previous layout",
-          "rollback_slot_removed": "Removed slot {{slot}}",
-          "slot_skipped": "Slot {{slot}} was already running; nothing submitted",
-          "table_loading": "Started reloading {{table}}",
-          "table_published": "Reloaded and published {{table}}",
-          "table_failed": "Could not reload {{table}} — table left as it was",
-          "reload_aborted": "Reload stopped midway; resuming slots",
-          "retry_rearmed": "Preparing to reload the unfinished tables",
-          "tables_skipped": "Skipped the tables not reloaded (old data kept)"
-        },
-        "banner": {
-          "running": "{{kind}} ({{count}}) running — step {{step}}/{{total}}: {{stage}}",
-          "rollingBack": "Undoing {{kind}} — step {{step}}/{{total}}: {{stage}}",
-          "failed": "{{kind}} stopped at: {{stage}}",
-          "rollbackFailed": "Undoing {{kind}} stopped at: {{stage}}",
-          "completed": "{{kind}} ({{count}}) completed",
-          "rolledBack": "{{kind}} was undone",
-          "superseded": "{{kind}} was replaced by a full slot resubmit"
-        },
-        "viewDetails": "View details",
-        "dismiss": "Hide",
-        "workerHint": "Waiting for the background worker to pick this up again. If it takes more than 5 minutes, check the worker service.",
-        "startedAt": "Started {{at}} · run {{attempts}} time(s)",
-        "notFound": "This operation was not found (the pipeline may have been deleted).",
-        "loadError": "Could not read the operation status.",
-        "steps": "Steps",
-        "rollbackSteps": "Undo steps",
-        "bySlot": "By slot",
-        "byTable": "By table",
-        "slotName": "Slot {{slot}}",
-        "timeline_one": "History ({{count}} event)",
-        "timeline_other": "History ({{count}} events)",
-        "error": "Error",
-        "hint": {
-          "failed": "Continue picks up from the failed step; finished steps are not repeated. Undo puts everything back as it was before the operation.",
-          "rollbackFailed": "Continue to finish undoing from the failed step.",
-          "failedByKind": {
-            "resync": "The slots are running again. Continue reloads the unfinished tables (finished ones are not reloaded again). Undo ends the operation and keeps the old data of the tables not reloaded."
-          }
-        },
-        "retry": "Continue from the failed step",
-        "retryRollback": "Continue undoing",
-        "retryError": "Could not continue",
-        "rollback": "Undo",
-        "rollbackError": "Could not undo",
-        "rollbackConfirmTitle": "Undo {{kind}}?",
-        "rollbackConfirm": {
-          "add_tables": "Stops the new tables' write jobs, restores the capture's table list (rebuilding the schema history if the operation changed it), then drops the target tables this operation created. Other tables keep their read positions; capture pauses while it is restored.",
-          "rebalance": "Stops the new jobs and resubmits the changed slots with exactly their previous configuration. Each table keeps its own read position, so nothing is lost or repeated; unchanged slots are not touched.",
-          "resync": "End the operation: stop unfinished reloads, skip the tables that could not be reloaded (their old data is kept) and make sure the slots run again. Tables already reloaded keep their new data."
-        },
-        "adminOnly": "Only administrators can continue or undo an operation.",
-        "lifecycleBusy": "{{kind}} in progress (step: {{stage}}) — wait for it to finish, then try again",
-        "stageByKind": {
-          "resync": {
-            "validating": "Check reload preconditions",
-            "stopping": "Pause the tables' slots",
-            "verifying": "Verify slots are running again",
-            "rollback_verifying": "Verify slots are running again"
-          }
-        },
-        "timeline": "Timeline ({{count}})"
-      },
-      "resync": {
-        "menuItem": "Reload all tables (Reset & Resync)",
-        "tableButton": "Reload",
-        "tableButtonTitle": "Reload this table from the source",
-        "tableButtonAria": "Reload {{table}} from the source",
-        "actionsColumn": "Actions",
-        "confirmAllTitle": "Reload all {{count}} tables from the source?",
-        "confirmTableTitle": "Reload {{table}} from the source?",
-        "confirmBody": "The slots carrying the tables pause. Each table is read again in full into a separate branch and replaces the served data only after its row count checks out — readers keep seeing the old rows until then and the table's structure is kept. The slots then resume and replay changes from Kafka, so no change is lost. The source takes one full read of each table.",
-        "confirm": "Reload",
-        "started": "Reload started — follow it in the operation window",
-        "failed": "Could not start the reload",
-        "notActive": "Tables can only be reloaded while the pipeline is running",
-        "typeName": "Type {{name}} to confirm",
-        "tablesFootnote": "Reload pauses the table's slot, reads the whole table again from the source into a separate branch and replaces the served data only once its row count checks out; the table's structure is kept and other slots keep running. Schema changes are handled in the Schema changes tab. Add tables with the button above: it previews its impact and does not touch the writers already running."
-      },
-      "confirmPauseTitle": "Pause CDC \"{{name}}\"?",
-      "confirmPauseBody": "Stops reading changes until you resume. The target falls behind for as long as it is paused.",
-      "confirmRedeployTitle": "Redeploy CDC \"{{name}}\"?",
-      "confirmRedeployBody": "All read/write jobs stop and restart from the current configuration. The target may lag for a few minutes.",
-      "health": {
-        "runFailed": "Health check failed",
-        "title": "CDC acceptance check",
-        "subtitle": "Run the check to verify the connector, offsets, Kafka lag, the Iceberg target tables and the source–target reconciliation.",
-        "running": "Running…",
-        "run": "Run health check",
-        "empty": "No result yet — click \"Run health check\".",
-        "overall": "Overall",
-        "ranAt": "Ran at {{at}} ({{ago}})",
-        "detail": "Details"
-      }
     },
     "tablesCount": "{{count}} table(s)",
     "triggerFailed": "Failed to run pipeline",
@@ -5426,33 +4626,6 @@
       "notConnected": "Not connected",
       "remediation": "Remediation"
     },
-    "cdc": {
-      "title": "CDC Data Pipelines",
-      "brokers": "{{n}} broker",
-      "runningJobs": "{{n}} jobs",
-      "notConfigured": "n/a",
-      "streaming": "streaming",
-      "snapshot": "snapshot",
-      "stalled": "stalled",
-      "failed": "failed",
-      "paused": "paused",
-      "pendingDrifts": "{{n}} schema drift pending",
-      "noPipelines": "No CDC pipelines registered.",
-      "errors": "{{n}} err",
-      "retryTooltip": "Auto-restarted {{n}} time(s) (exponential backoff)",
-      "sampleStale": "No fresh sample for {{n}}s — the metrics poller may be lagging or stopped.",
-      "state": {
-        "streaming": "Streaming",
-        "snapshot": "Snapshot",
-        "stalled": "Stalled",
-        "failed": "Failed",
-        "paused": "Paused",
-        "idle": "Idle",
-        "unknown": "Unverified",
-        "degraded": "Degraded",
-        "stale": "Stale telemetry"
-      }
-    },
     "minio": {
       "cardTitle": "MinIO — Object Storage",
       "online": "Online",
@@ -5464,7 +4637,6 @@
       "purpose": {
         "iceberg": "Lakehouse tables (Iceberg)",
         "warehouse": "Warehouse (Iceberg)",
-        "checkpoints": "CDC checkpoints",
         "rawdata": "Raw data",
         "starrocks": "StarRocks storage",
         "assets": "Platform assets"
@@ -5676,47 +4848,9 @@
           }
         ]
       },
-      "cdc": {
-        "title": "CDC Data Pipelines",
-        "intro": "CDC (Change Data Capture) captures data changes from the source (Oracle) in near real time and pushes them to the lakehouse. This card tracks the Oracle→Kafka→SeaTunnel→Iceberg flow.",
-        "terms": [
-          {
-            "k": "Kafka",
-            "v": "A distributed message queue — buffers change events between source and sink and allows replay after incidents. A 'broker' is a Kafka node."
-          },
-          {
-            "k": "SeaTunnel",
-            "v": "The data sync engine — reads from Kafka and upserts into Iceberg tables. 'jobs' = number of running flows."
-          },
-          {
-            "k": "streaming / snapshot",
-            "v": "snapshot = copying the full initial dataset. streaming = done, now continuously following changes (the normal steady state)."
-          },
-          {
-            "k": "stalled",
-            "v": "The job is alive but data is NOT reaching the lake even though the source keeps pushing — stuck before the sink. Investigate now."
-          },
-          {
-            "k": "failed / paused",
-            "v": "failed = errored and stopped. paused = temporarily halted (usually after auto-restarting 3 times)."
-          },
-          {
-            "k": "events/s",
-            "v": "Change rows written to the lake per second — throughput."
-          },
-          {
-            "k": "retry (↻)",
-            "v": "How many times the system auto-restarted the job after errors (exponential backoff)."
-          },
-          {
-            "k": "schema drift",
-            "v": "The source changed table structure (added/dropped columns). 'pending' = changes awaiting admin approval to apply."
-          }
-        ]
-      },
       "iceberg": {
         "title": "Iceberg Maintenance",
-        "intro": "Apache Iceberg is the lakehouse table format. Continuous CDC writes create MANY small files + snapshots, slowing queries and wasting space if not cleaned. These 3 jobs clean up nightly via Dagster.",
+        "intro": "Apache Iceberg is the lakehouse table format. Every load adds files + snapshots, slowing queries and wasting space if not cleaned. These 3 jobs clean up nightly via Dagster.",
         "terms": [
           {
             "k": "Expire snapshots",
@@ -5837,9 +4971,6 @@
     "clone": "Clone",
     "delete": "Delete",
     "allTypes": "All types",
-    "cdcStreamingTitle": "CDC pipelines are streaming — no scheduled \"runs\"",
-    "cdcStreamingDesc": "This chart counts pipeline runs (batch); it does not apply to CDC. Open a CDC pipeline's detail page to see throughput, lag and errors over time.",
-    "openFirstCdc": "Open the first CDC pipeline →",
     "nameAndPromqlRequired": "Name + PromQL are required",
     "ruleUpdated": "Rule updated",
     "ruleCreated": "New rule created",
@@ -5965,7 +5096,6 @@
     "colRunNumber": "Run #",
     "colStarted": "Started",
     "colOpenRun": "Open run",
-    "cdcStreamingHint": "CDC pipelines are streaming — no scheduled \"runs\". View throughput / lag in the detail page of each CDC pipeline (Pipelines → pick CDC).",
     "noRunsMatchFilter": "No runs match the filter.",
     "noRunsYet": "No runs yet.",
     "details": "Details",
@@ -6821,7 +5951,6 @@
   },
   "addNewTables": {
     "errorNoTables": "Select at least one table to add",
-    "errorCdcMissingPk": "These tables have no Primary Key in the catalog: {{names}}. Please open the CDC wizard to specify one.",
     "success": "Added {{count}} table(s) to pipeline \"{{name}}\"",
     "errorPatch": "Failed to add: {{msg}}",
     "title": "Add new tables to a pipeline",
@@ -6829,12 +5958,11 @@
     "sectionTables": "New tables",
     "sectionPipeline": "Add to pipeline",
     "autoPatternTitle": "{{count}} pattern-mode pipeline(s) pick these up automatically — no action needed:",
-    "emptySelectable": "No explicit/CDC pipeline uses this connection.",
+    "emptySelectable": "No pipeline picks specific tables from this connection.",
     "createNew": "Create new pipeline",
     "later": "Later",
     "submit": "Add {{count}} table(s)",
-    "tableCount": "{{count}} table(s)",
-    "errorCdcView": "CDC cannot capture changes on views: {{names}}. Deselect these views, or add them to a batch pipeline."
+    "tableCount": "{{count}} table(s)"
   },
   "schemaChangeReview": {
     "title": "Source column structure changed",
@@ -7461,14 +6589,6 @@
       "run": "Run status",
       "runHint": "Running · Failed · Succeeded · Not run"
     },
-    "cdc": {
-      "source": "Source connection",
-      "sourceHint": "One stream is bound to one database",
-      "dbType": "Database type",
-      "dbTypeHint": "Oracle · SQL Server · MySQL…",
-      "stage": "Stage",
-      "stageHint": "Initial load · Syncing · Paused"
-    },
     "transform": {
       "subject": "Subject area",
       "subjectHint": "The business group that owns the model",
@@ -7496,8 +6616,6 @@
     "metrics": "Operational metrics",
     "batchRunning": "Running batch runs",
     "batchDescription": "{{waiting}} runs waiting · {{enabled}} batch configurations enabled.",
-    "cdcEnabled": "Enabled CDC configurations",
-    "cdcDescription": "Active configurations; says nothing about CDC lag.",
     "issueCount": "Failures to review",
     "issueDescription": "Failures on the latest attempt of each table and pipeline.",
     "reviewIssues": "Review failures",
@@ -7545,7 +6663,6 @@
     "target": "Target table",
     "recordedError": "Error excerpt",
     "nextAction": "Review the error and run logs to establish the cause before deciding whether to retry.",
-    "openCdc": "Open CDC pipeline",
     "openRun": "Open this run",
     "resultCount": "Showing {{shown}} / {{total}} failures",
     "previous": "Previous",
@@ -7574,8 +6691,6 @@
     "sync_mode": "Pipeline load mode",
     "schedule_type": "Trigger type",
     "allSystems": "All systems",
-    "allTypes": "Batch and CDC",
-    "allDbTypes": "All source types",
     "period": "Latest activity",
     "latest": "No date limit",
     "last30d": "Last 30 days",
@@ -7593,7 +6708,6 @@
     "definitions": "Metric definitions and scope",
     "counting": "Each pipeline is counted once using its latest run. Tables are counted by pipeline + source + target configuration; the same source in two pipelines counts as two configurations. A successful load is a recorded completion, not proof of reconciliation. Tables awaiting completion or publish are not counted as successful.",
     "periodHelp": "The period tests the completion/observation time of the latest attempt, without summing retries. Objects with older results are classified as “No activity in period”; the denominator still includes all filtered configurations. Running and waiting objects remain visible even if they began before the period.",
-    "cdcHelp": "CDC configuration is counted separately. This report does not have per-table evidence of continuous replication, so enabled CDC is excluded from successful load counts. Open the CDC pipeline for runtime status and lag.",
     "systemHelp": "System labels use the configured connection prefix, never a guess from the pipeline name. Grouping by connection separates physical sources. “mixed” means tables within the pipeline use different load modes.",
     "breakdown": "Breakdown by dimension",
     "groupBy": "Group by",
@@ -7616,8 +6730,7 @@
       "canceled": "Canceled",
       "not_run": "No corresponding attempt recorded",
       "no_activity": "No activity in period",
-      "unknown": "Unknown",
-      "cdc_configured": "CDC · configuration only in this report"
+      "unknown": "Unknown"
     },
     "verifiedBadge": "Reconciliation MATCH",
     "pipelineLevel": "Pipelines",

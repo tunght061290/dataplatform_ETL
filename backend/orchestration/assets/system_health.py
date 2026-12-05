@@ -71,8 +71,7 @@ async def _collect(context: OpExecutionContext) -> dict:
     # ── Stuck pipeline runs (2026-05-22) ──────────────────────────────
     # Early-warning gauge: 3 age buckets so ops can wire one alert
     # for "soft warn" (>5min batch run still running) and a louder one
-    # for "page" (>30min). CDC runs are excluded (sync_mode='cdc') —
-    # they stay 'running' by design.
+    # for "page" (>30min).
     try:
         async with engine.connect() as conn:
             for label, minutes in (
@@ -82,14 +81,10 @@ async def _collect(context: OpExecutionContext) -> dict:
             ):
                 # `make_interval(mins => :m)` — asyncpg can't auto-cast
                 # int through `(:m || ' minutes')::interval`.
-                # `sync_mode` is on `pipelines`, not `pipeline_runs` →
-                # JOIN to exclude CDC (stays 'running' by design).
                 res = await conn.execute(
                     text(
                         "SELECT COUNT(*) FROM pipeline_runs pr "
-                        "JOIN pipelines p ON p.id = pr.pipeline_id "
                         "WHERE pr.status = 'running' "
-                        "AND COALESCE(p.sync_mode, 'full_load') <> 'cdc' "
                         "AND pr.started_at < NOW() - make_interval(mins => :m)"
                     ),
                     {"m": minutes},

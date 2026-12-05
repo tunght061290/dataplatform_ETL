@@ -183,17 +183,6 @@ async def test_waiting_source_threshold_unchanged(db_session):
 
 
 @pytest.mark.asyncio
-async def test_cdc_runs_never_reaped(db_session):
-    """CDC chạy 'running' vĩnh viễn by design — filter giữ nguyên."""
-    pid = await _mk_pipeline(db_session, sync_mode="cdc")
-    rid = await _mk_run(
-        db_session, pid, started_min_ago=999, heartbeat_min_ago=999,
-    )
-    reaped = await _sweep(db_session)
-    assert rid not in reaped
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["canceling", "pending", "queued"])
 async def test_stuck_inflight_reaped_after_threshold(db_session, status):
     """[2026-06-23] Root-cause TEST_BATCH_2: run kẹt canceling/pending/queued

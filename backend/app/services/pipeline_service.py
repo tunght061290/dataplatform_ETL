@@ -8,7 +8,7 @@ Lifecycle:
 D-028:
 - Payload `tables: [...]` ⇒ multi-table mode (N rows trong pipeline_tables)
 - Payload không có `tables` ⇒ legacy single-table (auto-wrap thành 1 row)
-- Codegen luôn dùng `generate_seatunnel_hocon_for_tables` + N dbt staging files
+- Codegen luôn dùng `generate_seatunnel_hocon_for_tables`
 - Legacy fields `pipeline.source_*/sink_*` được populate từ tables[0] cho
   backward-compat (FE list/detail vẫn đọc được; defer drop tới v3.0)
 
@@ -82,19 +82,6 @@ _SAFE_WHEN_ACTIVE: frozenset[str] = frozenset(
         "count_source_sql",
         "count_condition",
         "reconciliation_cron",
-        "cdc_tolerance_seconds",
-    }
-)
-# Fields `/pipelines/{id}` may change on a non-batch pipeline. The
-# Reconciliation tab is shared between batch and CDC and saves through the
-# generic route; nothing here touches a writer, a connector or codegen.
-_SHARED_WITH_NON_BATCH: frozenset[str] = frozenset(
-    {
-        "reconciliation_enabled",
-        "count_source_sql",
-        "count_condition",
-        "reconciliation_cron",
-        "cdc_tolerance_seconds",
     }
 )
 _IN_FLIGHT_RUN_STATUSES = (
@@ -503,7 +490,7 @@ class PipelineService:
         config: SnapshotPipelineConfig,
         user_id: UUID,
     ) -> Pipeline:
-        """Create a direct Snapshot SSH pipeline without SeaTunnel/dbt artifacts.
+        """Create a direct Snapshot SSH pipeline without SeaTunnel artifacts.
 
         The ARQ worker owns discovery/loading. ``source_code`` provides a
         stable table namespace, while the target database is selected per
@@ -536,7 +523,6 @@ class PipelineService:
             mapping_rules=None,
             snapshot_config=config.model_dump(mode="json"),
             seatunnel_job_config=None,
-            dbt_model_name=None,
         )
         created = await self.pipe_repo.create(pipe)
         logger.info(
@@ -695,7 +681,6 @@ class PipelineService:
         pipe.next_run_at = None
         pipe.seatunnel_job_config = None
         pipe.seatunnel_job_id = None
-        pipe.dbt_model_name = None
         pipe.version = (pipe.version or 1) + 1
         return await self.pipe_repo.update(pipe)
 
@@ -1121,7 +1106,6 @@ class PipelineService:
         if 'depends_on_pipeline_id' in payload.model_fields_set:
             await self.pipe_repo.session.execute(text('SELECT pg_advisory_xact_lock(11920260905)'))
         pipe = await self.get(pipeline_id)
-        await self._assert_batch_lifecycle(pipe, "sửa", payload)
         await self.pipe_repo.session.execute(select(Pipeline.id).where(Pipeline.id == pipeline_id).with_for_update())
         await self.pipe_repo.session.refresh(pipe)
         if 'depends_on_pipeline_id' in payload.model_fields_set:
@@ -1577,16 +1561,13 @@ class PipelineService:
 
         # [I2 Reconciliation v1.1] Apply recon fields + validate SQL/condition
         # via sqlglot before persist. Re-validated at execute time in
-        # reconciliation_service as defence-in-depth. cdc_tolerance_seconds
-        # only meaningful for pipeline_type='cdc' — UI should hide otherwise
-        # but BE accepts (harmless when ignored).
+        # reconciliation_service as defence-in-depth.
         recon_changed = False
         for f in (
             "reconciliation_enabled",
             "count_source_sql",
             "count_condition",
             "reconciliation_cron",
-            "cdc_tolerance_seconds",
         ):
             v = getattr(payload, f)
             if v is not None:
@@ -1689,44 +1670,11 @@ class PipelineService:
         )
         return updated
 
-    async def _assert_batch_lifecycle(
-        self,
-        pipe: Pipeline,
-        action: str,
-        payload: PipelineUpdate | None = None,
-    ) -> None:
-        """Refuse a batch-shaped mutation on a pipeline that is not batch.
-
-        `/pipelines/{id}` is the batch surface — its list is hard-filtered to
-        `pipeline_type='batch'` — but the item routes never were, so a CDC
-        pipeline id reached this service and got deleted or edited as if it
-        were batch. CDC has its own lifecycle at `/pipelines/cdc/{id}` that
-        confirms the SeaTunnel writers are stopped and removes the connector;
-        skipping it leaves jobs streaming into a target whose metadata is gone.
-
-        One thing is genuinely shared: the reconciliation settings. The
-        Reconciliation tab is the same component for both kinds and saves
-        through this route, so an update touching only those fields is
-        allowed. Refusing it outright, as the first version of this guard did,
-        broke "Lưu" on every CDC pipeline's reconciliation tab.
-        """
-        ptype = (pipe.pipeline_type or "batch").strip().lower()
-        if ptype != "batch" and payload is not None:
-            touched = set(payload.model_fields_set) - {"expected_version"}
-            if touched and touched <= _SHARED_WITH_NON_BATCH:
-                return
-        if ptype != "batch":
-            raise ValidationException(
-                f"Pipeline {pipe.name!r} thuộc loại {ptype!r}; không {action} "
-                f"được qua đường chung. Dùng vòng đời riêng của {ptype} "
-                f"(/pipelines/{ptype}/{{id}}) để dừng writer đúng cách."
-            )
-
     async def _assert_no_inflight_run(self, pipe: Pipeline, action: str) -> None:
         """Refuse while a run of this pipeline is still executing.
 
-        Deleting cascades `pipeline_runs`/`pipeline_tables` and removes the dbt
-        staging files, but it does not stop the SeaTunnel job that is writing
+        Deleting cascades `pipeline_runs`/`pipeline_tables`, but it does not
+        stop the SeaTunnel job that is writing
         right now. That job keeps writing into `_vN` tables belonging to a run
         row that no longer exists — the same zombie-writer shape that corrupted
         a later run on 2026-09-11.
@@ -1784,10 +1732,8 @@ class PipelineService:
             )
 
     async def delete(self, pipeline_id: UUID) -> None:
-        """Hard delete. FK CASCADE sẽ xóa pipeline_runs/pipeline_tables liên quan.
-        Best-effort xóa luôn các file dbt staging."""
+        """Hard delete. FK CASCADE sẽ xóa pipeline_runs/pipeline_tables liên quan."""
         pipe = await self.get(pipeline_id)
-        await self._assert_batch_lifecycle(pipe, "xoá")
         await self._assert_no_inflight_run(pipe, "xoá")
         # `depends_on_pipeline_id` is a real foreign key, so deleting the head
         # of a chain while something still points at it fails in the database

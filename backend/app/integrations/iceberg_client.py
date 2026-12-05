@@ -8,9 +8,7 @@ removed.
 
 2026-05-27 — Silver layer dropped (Path C). The `create_silver_view`/
 `drop_silver_view` helpers were removed along with `BronzeNotReadyError`
-and `ViewCreateError`; CDC now materialises directly into the `raw`
-namespace as two tables (merged mirror + cdc_<...> event log). See
-`app/modules/cdc_oracle/naming.py` for the naming contract.
+and `ViewCreateError`.
 
 Catalog name `iceberg_catalog` MUST khớp với tên StarRocks External Catalog
 — SR FQN `iceberg_catalog.<namespace>.<table>` không đổi khi swap backend.

@@ -22,7 +22,6 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
-    Integer,
     Numeric,
     String,
     Text,
@@ -73,8 +72,6 @@ class PipelineReconciliationRule(Base):
     )
     count_source_sql: Mapped[Optional[str]] = mapped_column(Text)
     count_condition: Mapped[Optional[str]] = mapped_column(Text)
-    # NULL → fall back to pipelines.cdc_tolerance_seconds → 300s default
-    tolerance_seconds: Mapped[Optional[int]] = mapped_column(Integer)
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )

@@ -80,8 +80,7 @@ function useBreadcrumb() {
     // [UI AUDIT 2026-06-11] thiếu key → breadcrumb hiện raw "Metadata-workflows".
     'metadata-workflows': t('nav.metadataWorkflow'),
     // Non-routable group segments get human labels too — otherwise they'd
-    // capitalize to "Cdc", "Assets", "Queries" which is ugly even as plain text.
-    cdc: 'CDC',
+    // capitalize to "Assets", "Queries" which is ugly even as plain text.
     assets: t('nav.assetsGroup', { defaultValue: 'Tài sản' }),
     queries: t('nav.queriesGroup', { defaultValue: 'Truy vấn' }),
     notifications: t('nav.notifications'),
@@ -92,10 +91,7 @@ function useBreadcrumb() {
   // entity name instead of a raw UUID. Only pipelines fetched for now —
   // connections list page already shows names; standalone /connections/<uuid>
   // is unused.
-  // CDC detail is /pipelines/cdc/<uuid> — resolve that id too (it showed
-  // the raw UUID).
-  const pipelineIdIndex =
-    segments[0] === 'pipelines' && segments[1] === 'cdc' ? 2 : 1;
+  const pipelineIdIndex = 1;
   const pipelineId =
     segments[0] === 'pipelines' && segments[pipelineIdIndex] && UUID_RE.test(segments[pipelineIdIndex])
       ? segments[pipelineIdIndex]

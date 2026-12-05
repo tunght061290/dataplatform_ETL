@@ -46,8 +46,7 @@ Every 5 minutes:
 op còn sống (treo trong finalize). Heartbeat tươi → không reap dù chạy bao
 lâu (cap thật = SEATUNNEL_JOB_TIMEOUT_SEC 6h nằm trong chính op, kèm stop
 job). `waiting_source` threshold giữ 15 min (readiness op poll-deadline
-~10 min; op đó chưa có heartbeat). CDC ingests stay 'running' forever by
-design — we filter `sync_mode='cdc'` out.
+~10 min; op đó chưa có heartbeat).
 
 QUY TẮC (memory: feedback_dagster_sensor_engine_per_tick.md)
 -------------------------------------------------------------
@@ -135,9 +134,6 @@ STUCK_CANCELING_THRESHOLD_MIN = 5
 # idiom here.
 _SWEEP_SQL = """
 WITH orphans AS (
-    -- `sync_mode` lives on `pipelines`, not on `pipeline_runs`; JOIN to
-    -- exclude CDC pipelines (their runs stay 'running' by design).
-    --
     -- Two non-terminal statuses both need sweeping:
     --   * 'running'        — ingest_pipeline op crashed before mark_terminal
     --   * 'waiting_source' — source_readiness_check op crashed before flip
@@ -182,7 +178,6 @@ WITH orphans AS (
              AND COALESCE(pr.heartbeat_at, pr.started_at, pr.created_at)
                  < NOW() - make_interval(mins => :stuck_thr))
           )
-      AND COALESCE(p.sync_mode, 'full_load') <> 'cdc'
 ),
 parent_upd AS (
     UPDATE pipeline_runs r
@@ -312,7 +307,7 @@ _SNAPSHOT_TABLES_PRESENT_SQL = text(
 # `transform_run_op` flips them running → terminal via raw asyncpg. A hard
 # kill (OOM/container restart) leaves them stuck 'running' forever → endless
 # UI spinner + success metrics never resolve. No 'waiting_source' state, no
-# CDC, no per-table rows. Modern frozen runs need publication-aware recovery;
+# per-table rows. Modern frozen runs need publication-aware recovery;
 # elapsed age alone cannot prove their worker or a publish request has stopped.
 _SWEEP_TRANSFORM_SQL = """
 UPDATE transform_runs

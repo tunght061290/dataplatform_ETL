@@ -275,9 +275,7 @@ class MonitoringService:
         """Dashboard home KPIs — calendar-day (APP_TIMEZONE), not 24h rolling.
 
         P0-1 fix (2026-05-19): Dashboard's Δ vs yesterday compares timeline
-        last-2-days (calendar), so KPI must also be calendar-day. Splits
-        active pipelines by type (P1-8) — CDC = always active, batch =
-        opt-in — so combined snapshot mis-represents ops state.
+        last-2-days (calendar), so KPI must also be calendar-day.
         """
         # Unknown is not zero. The API error boundary exposes unavailable
         # telemetry instead of fabricating a healthy empty workspace.
@@ -299,12 +297,6 @@ class MonitoringService:
                 Pipeline.pipeline_type == "batch",
             )
         )
-        active_cdc = await self.session.scalar(
-            select(func.count()).select_from(Pipeline).where(
-                Pipeline.status == "active",
-                Pipeline.pipeline_type == "cdc",
-            )
-        )
         success_today = await self.session.scalar(
             select(func.count()).select_from(PipelineRun).where(
                 PipelineRun.started_at >= start_today,
@@ -319,7 +311,6 @@ class MonitoringService:
         )
         return {
             "active_batch": int(active_batch or 0),
-            "active_cdc": int(active_cdc or 0),
             "pipelines_success_today": int(success_today or 0),
             "pipelines_failed_today": int(failed_today or 0),
         }

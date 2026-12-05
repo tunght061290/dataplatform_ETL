@@ -136,7 +136,6 @@ class OverviewKpis(BaseModel):
 # breaking MonitoringOverviewPage which legitimately uses 24h rolling.
 class OverviewToday(BaseModel):
     active_batch: int
-    active_cdc: int
     pipelines_success_today: int
     pipelines_failed_today: int
 
@@ -149,8 +148,8 @@ class DashboardRecentRun(BaseModel):
     pipeline_id: UUID
     pipeline_name: str
     status: str
-    # 2026-05-20: nullable — runs failing pre-launch (e.g. CDC validation
-    # reject) transition pending→failed without started_at ever being set.
+    # 2026-05-20: nullable — runs failing pre-launch (validation reject)
+    # transition pending→failed without started_at ever being set.
     # FE useFmtRelative already renders null as "—".
     started_at: datetime | None = None
 

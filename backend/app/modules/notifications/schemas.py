@@ -31,11 +31,6 @@ EventType = Literal[
     "DQ_FAILED",
     "TRANSFORM_FAILED",
     "SCHEMA_CHANGE",
-    # CDC M3 (2026-05-17 / D-121) — replication lag SLO + drift backlog.
-    "CDC_LAG_WARNING",
-    "CDC_LAG_ERROR",
-    "CDC_PIPELINE_FAILED",
-    "CDC_DRIFT_STALE",
     # I5 Ingest Reconciliation v1.1 (2026-05-19) — Camp B count diff alerting.
     # UNMATCH = src/dest counts disagreed beyond tolerance; ERROR = recon
     # query itself failed (source DB down, sqlglot reject at execute time).

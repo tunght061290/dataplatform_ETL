@@ -59,11 +59,10 @@ import { rowLinkProps } from '@/lib/rowLink';
 const ANY = '__any__';
 const PAGE_SIZE = 50;
 type StatusFilter = ReconciliationStatus | typeof ANY;
-// 2026-05-26: Batch vs CDC come from different sensors with different cadence
-// (event-driven vs T+1 schedule). Operators triaging an overnight delta want
-// to see ONE class at a time so the KPI tiles + diff column are apples-to-
-// apples — hence a BE-side filter, not a client-side post-filter (otherwise
-// the KPI counters would still aggregate both).
+// Batch tables vs snapshot-folder files are reconciled differently. Operators
+// triaging an overnight delta want to see ONE class at a time so the KPI tiles
+// + diff column are apples-to-apples — hence a BE-side filter, not a
+// client-side post-filter (otherwise the KPI counters would aggregate both).
 type TypeFilter = 'all' | 'batch' | 'snapshot';
 
 const STATUS_BADGE: Record<ReconciliationStatus, string> = {

@@ -9,8 +9,7 @@ Observed live on 2026-12-02 (`BSS_DAILY_FULLLOAD_QLSC_V_CEM` #180, #187, #188):
   2. The worker timed out with `BATCH_SUBMIT_UNCONFIRMED` and marked
      `pipeline_runs.status = 'failed'` (with `seatunnel_job_id = NULL`).
   3. Minutes later, SeaTunnel finished parsing and started the job anyway.
-  4. `orphan_run_sweeper` only scans non-terminal `pipeline_runs`, and
-     `cdc_orphan_job_reaper` only scans CDC prefixes (`cdc_`, `bulk-`). Even
+  4. `orphan_run_sweeper` only scans non-terminal `pipeline_runs`. Even
      `_fence_stale_pipeline_jobs` on the next run missed it when the delayed
      job appeared a few seconds *after* the next run passed its pre-submit
      fence — leaving an orphan job running side by side and burning 8 Oracle
@@ -35,8 +34,8 @@ owning `pipeline_runs` row in Postgres:
     2-strike rule — only stop when seen missing on 2 consecutive ticks.
 
 Safety guarantees:
-  * Strict regex: never touches CDC (`cdc_*`, `bulk-*`), resync (`resync-*`),
-    or ad-hoc jobs.
+  * Strict regex: never touches jobs this platform did not name
+    `dp_pipeline_*` (another system sharing the cluster, ad-hoc jobs).
   * Skips already-terminal / stopping SeaTunnel states (`FINISHED`, `FAILED`,
     `CANCELED`, `CANCELING`, `FAILING`, `SAVEPOINT_DONE`).
   * Uses `list_running_jobs(strict=True)`: on SeaTunnel API failure, skips tick

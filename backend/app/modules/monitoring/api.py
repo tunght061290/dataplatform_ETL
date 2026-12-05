@@ -233,7 +233,7 @@ async def overview_kpis(
 async def overview_today(
     db: AsyncSession = Depends(get_db),
 ):
-    """Dashboard home KPIs — calendar-day (APP_TIMEZONE), batch/cdc split."""
+    """Dashboard home KPIs — calendar-day (APP_TIMEZONE)."""
     svc = MonitoringService(db)
     return await svc.get_overview_today()
 
@@ -284,7 +284,7 @@ async def failing_tables(
 async def aggregate_timeline(
     days: int = Query(7, ge=1, le=90),
     pipeline_id: UUID | None = None,
-    pipeline_type: str | None = Query(None, pattern="^(batch|cdc)$"),
+    pipeline_type: str | None = Query(None, pattern="^batch$"),
     db: AsyncSession = Depends(get_db),
 ):
     """Daily success/failed counts from pipeline_runs, optionally filtered."""
@@ -414,9 +414,9 @@ async def system_health(
     Cold-start fallback: nếu Redis chưa có snapshot (worker chưa boot/cron
     chưa chạy lần đầu), endpoint tự collect ĐÚNG MỘT LẦN và ghi vào cache.
 
-    [2026-06-09 audit] Cold-start collect với db=None → mỗi collector PG/CDC
+    [2026-06-09 audit] Cold-start collect với db=None → mỗi collector PG
     mở session RIÊNG từ MonitoringSessionLocal. KHÔNG dùng request session:
-    nếu 1 query PG abort transaction, các collector PG/CDC sau dùng chung
+    nếu 1 query PG abort transaction, các collector PG sau dùng chung
     session sẽ fail dây chuyền (aborted-transaction). Pool monitoring (2+1)
     bound concurrency cold-start.
     """
@@ -470,11 +470,11 @@ async def dashboard_incidents(db: AsyncSession = Depends(get_db)):
 async def pipeline_portfolio(
     dimension: str = Query('system', pattern='^(system|connection|db_type|pipeline_type|sync_mode|schedule_type)$'),
     system: str = Query('', max_length=100),
-    pipeline_type: str = Query('', pattern='^(|batch|cdc)$'),
+    pipeline_type: str = Query('', pattern='^(|batch)$'),
     db_type: str = Query('', max_length=30),
     hours: int = Query(0, ge=0, le=720),
     entity: str = Query('pipeline', pattern='^(pipeline|table)$'),
-    state: str = Query('', pattern='^(|success|failed|partial_success|running|waiting|finalizing|canceled|not_run|no_activity|unknown|cdc_configured)$'),
+    state: str = Query('', pattern='^(|success|failed|partial_success|running|waiting|finalizing|canceled|not_run|no_activity|unknown)$'),
     group: str = Query('', max_length=255),
     page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(10, ge=1, le=50),

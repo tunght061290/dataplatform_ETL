@@ -214,10 +214,8 @@ async def list_pipelines(
     ),
     search: str | None = Query(None, max_length=200),
     # [D-053 2026-05-14] Advanced filters: sync_mode + source connection.
-    # 'cdc' giữ trong regex (D-022) dù backend tạm reject — list filter cho
-    # phép browse pipeline cũ nếu sau này hỗ trợ.
     sync_mode: str | None = Query(
-        None, pattern="^(full_load|incremental|cdc)$"
+        None, pattern="^(full_load|incremental)$"
     ),
     source_connection_id: str | None = Query(None),
     # Trạng thái lượt chạy gần nhất — ô "Đang chạy" / "Lỗi" trên danh sách.
@@ -225,10 +223,6 @@ async def list_pipelines(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_roles("admin", "de")),
 ):
-    # [2026-05-20] Hard-code pipeline_type='batch'. Endpoint `/pipelines` chỉ
-    # phục vụ tab Batch trên FE; CDC pipelines có endpoint riêng
-    # `/pipelines/cdc`. Trước đây không filter nên cdc_accounts_stream lẫn
-    # vào batch tab.
     items, total = await _svc(db).list(
         skip=(page - 1) * page_size,
         limit=page_size,
@@ -1446,11 +1440,6 @@ async def get_pipeline_source_count(
 # log_time DESC` shape exactly.
 
 
-# Per-table resync sống tại /pipelines/cdc/{id}/tables/.../resync
-# (xem app/modules/cdc_oracle/api.py). Route cũ ở đây sai prefix (thiếu /cdc) →
-# FE 404 — đã chuyển sang module CDC tháng 6/2026.
-
-
 @router.post(
     "/{pipeline_id}/reconciliation/run",
     response_model=list[ReconciliationLogItem],
@@ -1471,16 +1460,13 @@ async def run_pipeline_reconciliation_now(
 ):
     """Run reconciliation for one pipeline on demand.
 
-    For CDC pipelines this is the manual counterpart of
-    `cdc_reconciliation_schedule_sensor` (24h cadence) — operators want
-    a "run now" button after fixing a divergence rather than waiting
-    for next tick. For batch pipelines it lets ops re-check a historical
-    business day without re-triggering ingest.
+    Lets ops re-check a historical business day (or re-check right after
+    fixing a divergence) without re-triggering ingest.
 
     Always writes a `reconciliation_log` row (success → MATCH/UNMATCH,
     failure → ERROR). Returns the created row.
     """
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from datetime import datetime as _dt, timedelta as _td
     from zoneinfo import ZoneInfo
 
     from app.core.config import settings
@@ -1507,10 +1493,6 @@ async def run_pipeline_reconciliation_now(
         flag_scheduled=False,  # manual trigger
         flag_backfill=False,
     )
-    # Update watermark for CDC pipelines so the scheduled sensor doesn't
-    # re-run this within the cadence window. Batch pipelines also benefit
-    # (cosmetic).
-    pipe.last_reconciled_at = _dt.now(_tz.utc)
     await db.commit()
     for r in log_rows:
         await db.refresh(r)
@@ -1650,7 +1632,6 @@ def _enrich_rule(
         checksum_columns=cols,
         count_source_sql=rule.count_source_sql,
         count_condition=rule.count_condition,
-        tolerance_seconds=rule.tolerance_seconds,
         enabled=rule.enabled,
         resolved_source_sql=resolved_src,
         resolved_condition=resolved_cond,
@@ -1849,7 +1830,6 @@ async def create_recon_rule(
         count_condition=(
             payload.count_condition if payload.mode == "custom" else None
         ),
-        tolerance_seconds=payload.tolerance_seconds,
         enabled=payload.enabled,
     )
     try:
@@ -1973,8 +1953,6 @@ async def update_recon_rule(
     rule.checksum_columns = new_cols
     rule.count_source_sql = new_src
     rule.count_condition = new_cond
-    if payload.tolerance_seconds is not None:
-        rule.tolerance_seconds = payload.tolerance_seconds
     if payload.enabled is not None:
         rule.enabled = payload.enabled
 

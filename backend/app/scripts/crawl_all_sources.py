@@ -62,16 +62,16 @@ async def main() -> int:
 
     print(f"\n=== SUMMARY ({len(triggered) + len(skipped) + len(errors)} sources) ===")
     print(f"Triggered : {len(triggered)}")
-    for name, dbt, rid, st in triggered:
-        print(f"  ✓ {dbt:10s} {name:25s} run={rid} status={st}")
+    for name, db_type, rid, st in triggered:
+        print(f"  ✓ {db_type:10s} {name:25s} run={rid} status={st}")
     if skipped:
         print(f"Skipped   : {len(skipped)} (cooldown/dedup)")
-        for name, dbt, msg in skipped:
-            print(f"  ~ {dbt:10s} {name:25s} {msg}")
+        for name, db_type, msg in skipped:
+            print(f"  ~ {db_type:10s} {name:25s} {msg}")
     if errors:
         print(f"Errors    : {len(errors)}")
-        for name, dbt, msg in errors:
-            print(f"  ✗ {dbt:10s} {name:25s} {msg}")
+        for name, db_type, msg in errors:
+            print(f"  ✗ {db_type:10s} {name:25s} {msg}")
 
     return 0 if not errors else 1
 

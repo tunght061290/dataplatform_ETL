@@ -27,8 +27,7 @@ starrocks_query_latency_seconds = Histogram(
 
 # [2026-05-22] Early-warning gauge for stuck pipeline runs.
 # Bucketed by age so ops can wire two alerts (5min for soft warn, 30min
-# for page) instead of one binary "is anything stuck?". CDC runs are
-# excluded by the collector (they stay 'running' by design).
+# for page) instead of one binary "is anything stuck?".
 # Why a gauge (not counter): we want the *current count*, not cumulative
 # — alerts fire on "stuck right now", not "has ever been stuck".
 pipeline_runs_stuck = Gauge(

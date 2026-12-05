@@ -23,7 +23,6 @@ interface Props {
 const BUCKET_PURPOSE: Record<string, string> = {
   iceberg: 'minio.purpose.iceberg',
   warehouse: 'minio.purpose.warehouse',
-  'iceberg-checkpoints': 'minio.purpose.checkpoints',
   rawdata: 'minio.purpose.rawdata',
   starrocks: 'minio.purpose.starrocks',
   'platform-assets': 'minio.purpose.assets',

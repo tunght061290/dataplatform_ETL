@@ -44,7 +44,7 @@ export interface PipelineFilters {
   status?: 'draft' | 'active' | 'inactive';
   search?: string;
   // [D-053 2026-05-14] Advanced filters
-  sync_mode?: 'full_load' | 'incremental' | 'cdc';
+  sync_mode?: 'full_load' | 'incremental';
   source_connection_id?: string;
   /** Latest run state: in flight, or failed / partly failed. */
   run_state?: 'running' | 'failed';
@@ -504,8 +504,7 @@ export function usePipelineReconciliationLogs(
 }
 
 // [2026-06-16] "Chạy đối soát ngay" — POST /pipelines/{id}/reconciliation/run.
-// CDC pipeline sensor chạy theo cron (mặc định 24h, T+1 bank pattern). User
-// fix data nguồn rồi muốn verify ngay → manual trigger. Invalidate logs query
+// User fix data nguồn rồi muốn verify ngay → manual trigger. Invalidate logs query
 // để bảng đối soát ngay sau khi BE trả kết quả.
 export function useRunPipelineReconciliation() {
   const qc = useQueryClient();
@@ -541,9 +540,9 @@ export interface GlobalReconciliationFilters {
   pipeline_id?: string;
   table?: string;
   status?: 'MATCH' | 'UNMATCH' | 'ERROR' | 'OBSERVED';
-  // 2026-05-26: BE filter `pipeline_type` so Batch vs CDC tabs don't have to
-  // post-filter client-side (KPI counters would be wrong otherwise).
-  pipeline_type?: 'batch' | 'cdc' | 'snapshot';
+  // BE filter so Batch vs snapshot views don't post-filter client-side (KPI
+  // counters would be wrong otherwise).
+  pipeline_type?: 'batch' | 'snapshot';
   days?: number;
   page?: number;
   size?: number;

@@ -113,8 +113,6 @@ def _empty_metrics() -> dict:
         "starrocks": None,
         "dagster": None,
         "host": None,
-        "cdc": None,
-        "kafka": None,
         "seatunnel": None,
         "iceberg_maintenance": None,
         "nodes": None,

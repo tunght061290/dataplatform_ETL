@@ -26,8 +26,8 @@ def _isolate_from_production() -> None:
 
     External systems are pointed at a closed local port for the same reason:
     the suite runs on the API container's network, so an unmocked call to
-    SingleStore, Kafka, SeaTunnel, Kafka Connect, Redis or OpenMetadata would
-    otherwise reach the live one. Failing fast is the intended outcome.
+    StarRocks, SeaTunnel, Redis or the Iceberg catalog would otherwise reach
+    the live one. Failing fast is the intended outcome.
     """
     configured = os.environ.get("DATABASE_URL", "")
     test_url = os.environ.get("TEST_DATABASE_URL") or (
@@ -56,18 +56,13 @@ def _isolate_from_production() -> None:
         "LAKEHOUSE_URL": f"mysql+aiomysql://test:test@{closed}/test_lakehouse",
         "STARROCKS_URL": f"mysql+aiomysql://test:test@{closed}/test_lakehouse",
         "SEATUNNEL_API_URL": f"http://{closed}",
-        "KAFKA_CONNECT_URL": f"http://{closed}",
-        "KAFKA_BOOTSTRAP_SERVERS": closed,
         "REDIS_URL": f"redis://{closed}/0",
-        "OM_HOST": f"http://{closed}",
-        # The lake's own catalog. Without this a CDC table-operation test that
-        # took the Iceberg branch created a namespace and two tables in the
-        # production catalog (2026-09-26); they were empty and were dropped.
+        # The lake's own catalog. Without this a test that took the Iceberg
+        # branch once created a namespace and two tables in the production
+        # catalog (2026-09-26); they were empty and were dropped.
         "ICEBERG_REST_URI": f"http://{closed}",
         "STARROCKS_FE_HTTP_HOST": closed.split(":")[0],
         "STARROCKS_FE_HTTP_PORT": closed.split(":")[1],
-        # The SingleStore stack's PostgreSQL the catalog mirror reads.
-        "CATALOG_MIRROR_DATABASE_URL": f"postgresql+asyncpg://test:test@{closed}/test_mirror",
     }.items():
         os.environ[key] = value
 

@@ -4,7 +4,6 @@ import type { AlertIncident } from '@/types/monitoring';
 
 export interface DashboardActivity {
   batch_enabled: number;
-  cdc_enabled: number;
   batch_running: number;
   batch_waiting: number;
   outcomes: { success: number; failed: number; partial_success: number; canceled: number };

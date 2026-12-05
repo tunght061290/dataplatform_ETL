@@ -59,7 +59,7 @@ class Settings(BaseSettings):
         return self
     # [2026-05-26] Hard cutover to Lakekeeper REST catalog. JDBC SqlCatalog
     # path removed entirely (PyIceberg SqlCatalog raises NotImplementedError
-    # on create_view, blocking the CDC auto-VIEW pattern). The deprecated
+    # on create_view). The deprecated
     # ICEBERG_CATALOG_URI / ICEBERG_WAREHOUSE / ICEBERG_CATALOG_BACKEND
     # settings were dropped in this commit.
     # Lakekeeper default: http://lakekeeper:8181/catalog (internal DNS, port 8181).
@@ -71,10 +71,10 @@ class Settings(BaseSettings):
     # Mặc định `iceberg_catalog`. Nếu deployment đặt tên khác (ví dụ trùng
     # OM service entity name), override qua env STARROCKS_ICEBERG_CATALOG.
     STARROCKS_ICEBERG_CATALOG: str = "iceberg_catalog"
-    # Iceberg namespace every ingest (batch, CDC, Snapshot SSH) writes to and
-    # the one new pipelines default to. `raw` stays readable as the legacy
-    # ingest namespace; this deployment moved to `raw_daily` on
-    # 2026-09-27 (see app/core/lake_namespaces.py).
+    # Iceberg namespace every ingest (batch, Snapshot) writes to and the one
+    # new pipelines default to. `raw` stays readable as the legacy ingest
+    # namespace when a deployment moves to another one (see
+    # app/core/lake_namespaces.py).
     LAKE_INGEST_NAMESPACE: str = "raw"
     S3_ENDPOINT: str = "http://minio:9000"
     S3_ACCESS_KEY: str = "minioadmin"
@@ -111,10 +111,9 @@ class Settings(BaseSettings):
     # this changes downstream table shape — enable only after operator
     # updates any BI/StarRocks views that project `*` on raw tables and
     # after ADR-014's "raw tables mirror source 100%" clause is updated
-    # to allow platform metadata cols on the batch path (CDC-raw stays
-    # unchanged, that path never routes through this flag). Only affects
+    # to allow platform metadata cols on the batch path. Only affects
     # batch generation (`generate_seatunnel_hocon_for_tables`), NOT the
-    # CDC generator or file/http variants.
+    # file/http variants.
     BATCH_INGEST_METADATA_COLS_ENABLED: bool = False
 
     # StarRocks FE HTTP port (used for /api/health and monitoring).
@@ -129,19 +128,17 @@ class Settings(BaseSettings):
     SEATUNNEL_API_URL: str = "http://seatunnel:5801"
     # JSON map of Zeta member attributes a batch job must run on, e.g.
     # {"dp_egress": "all_sources"}; empty = any worker. Batch readers open JDBC
-    # connections to the sources from whichever node holds their slot, and on
-    # the lake cluster node .94 had no route to BSS/BI/CSDH (25/09), so
-    # batch is pinned to the node that has one until the firewall is opened.
-    # Needs the same attribute under `member-attributes` in that node's
-    # hazelcast.yaml. CDC table reloads and bulk snapshots read the source
-    # too and are pinned the same way; CDC Job B reads Kafka and is not.
+    # connections to the sources from whichever node holds their slot; when
+    # one node has no network route to some sources, pin batch to the nodes
+    # that do until the firewall is opened. Needs the same attribute under
+    # `member-attributes` in that node's hazelcast.yaml.
     SEATUNNEL_BATCH_TAG_FILTER: str = ""
     SEATUNNEL_HTTP_TIMEOUT: float = 10.0     # giây — timeout 1 HTTP call (poll/status)
-    # [2026-06-24] Zeta cluster .96 + .94 (2-node, scale-out CDC many-jobs).
-    # App submit vào .96; Zeta phân task batch+CDC ra cả 2 node. Health-check
-    # cảnh báo khi số member tụt dưới ngưỡng (1 node rời cluster → mất nửa
-    # compute âm thầm). =1 cho dev/single-node. Topology cluster cấu hình ở
-    # hazelcast.yaml trên host, KHÔNG ở app — xem docs/golive/03-ha-tang.
+    # Số node SeaTunnel Zeta mong đợi. App submit vào SEATUNNEL_API_URL; Zeta
+    # phân task ra mọi node. Health-check cảnh báo khi số member tụt dưới
+    # ngưỡng (1 node rời cluster → mất compute âm thầm). =1 cho
+    # dev/single-node. Topology cluster cấu hình ở hazelcast.yaml trên host,
+    # KHÔNG ở app — xem docs/DEPLOY.md mục SeaTunnel.
     SEATUNNEL_CLUSTER_EXPECTED_MEMBERS: int = 2
     # Submit-job CHẶN đồng bộ trong khi SeaTunnel xử lý "save mode" (tạo N bảng
     # Iceberg qua REST catalog). Job nhiều bảng (vd 13 bảng) tốn >10s → dùng

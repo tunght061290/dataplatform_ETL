@@ -1,11 +1,10 @@
 """Batch schema drift detection — 2026-05-28.
 
-Mirror của CdcSchemaDrift nhưng simpler:
 - Drift detect tại trigger time (so sánh source columns hiện tại vs
   pipeline_tables.source_schema_snapshot), KHÔNG inbox dài hạn — service
   vừa detect vừa quyết định ngay (auto-apply / block / version bump / warn).
 - Bảng này lưu LỊCH SỬ phát hiện + quyết định để audit, không phải hàng
-  đợi pending review (đó là role của CdcSchemaDrift).
+  đợi pending review.
 
 Schema khớp migration 075_batch_schema_drift.
 """

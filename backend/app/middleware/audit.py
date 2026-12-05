@@ -79,7 +79,7 @@ _AUDIT_RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("POST", re.compile(r"^/api/v1/dq/rules/?$"), "DQ_RULE_CREATE"),
     ("PATCH", re.compile(r"^/api/v1/dq/rules/[^/]+$"), "DQ_RULE_UPDATE"),
     ("DELETE", re.compile(r"^/api/v1/dq/rules/[^/]+$"), "DQ_RULE_DELETE"),
-    # Pipelines (batch) — CDC pipelines already audited via service-layer log_event.
+    # Pipelines (batch)
     # Module 4 P0-2 2026-05-19: thêm trigger + cancel cho NHNN TT09 compliance
     # (ai đã start/stop pipeline cấp credential nào). More-specific routes ordered
     # before generic POST `/pipelines` so /trigger and /cancel aren't mis-classified.

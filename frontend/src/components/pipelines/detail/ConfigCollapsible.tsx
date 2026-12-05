@@ -125,9 +125,9 @@ export default function ConfigCollapsible({
       </button>
       {open && (
         <div className="px-6 pb-4 space-y-3">
-          {/* No "after load" tile: dbt staging files are generated but no
-              transform runs after a load, so naming a model there promised
-              a step that never happens. */}
+          {/* No "after load" tile: nothing runs after a load on this
+              platform, so a tile there would promise a step that never
+              happens. */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <MiniTile
               label={t('pipelines.cardSource')}

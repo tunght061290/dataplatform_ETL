@@ -1560,7 +1560,7 @@ async def _publish_iceberg_run(
 
 def apply_batch_tag_filter(hocon: str) -> str:
     """Pin a batch job to the Zeta workers carrying the configured attributes
-    (shared with the CDC table reload: `app.services.seatunnel_placement`)."""
+    (`app.services.seatunnel_placement`)."""
     from app.services.seatunnel_placement import pin_source_readers
 
     return pin_source_readers(hocon)
@@ -1665,8 +1665,8 @@ async def _run_ingest(
         )
 
     # [audit 2026-05-31] SeaTunnel Iceberg sink chỉ createTable, không
-    # createNamespace → ensure namespace tồn tại trước submit (self-heal parity
-    # với CDC service). Tránh `NoSuchNamespaceException` khi namespace chưa
+    # createNamespace → ensure namespace tồn tại trước submit (self-heal).
+    # Tránh `NoSuchNamespaceException` khi namespace chưa
     # bootstrap / bị xoá.
     if is_first_wave:
         try:

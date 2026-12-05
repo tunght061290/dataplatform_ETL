@@ -1,8 +1,8 @@
 """Pipeline/table inventory with latest-attempt outcomes, aggregated in SQL.
 
-No source probes. Counts are inventory entries, never counts of retries. CDC
-configuration is counted but cannot establish stream health. Source-system
-labels come from the configured connection prefix, not parsed pipeline names.
+No source probes. Counts are inventory entries, never counts of retries.
+Source-system labels come from the configured connection prefix, not parsed
+pipeline names.
 """
 from datetime import datetime, timedelta, timezone
 import json
@@ -11,16 +11,15 @@ from sqlalchemy import text
 
 DIMENSIONS = {'system', 'connection', 'db_type', 'pipeline_type', 'sync_mode', 'schedule_type'}
 STATES = ('success', 'failed', 'partial_success', 'running', 'waiting',
-          'finalizing', 'canceled', 'not_run', 'no_activity', 'unknown', 'cdc_configured')
+          'finalizing', 'canceled', 'not_run', 'no_activity', 'unknown')
 
 BASE = """
 WITH scope AS MATERIALIZED (
  SELECT p.id pipeline_id,p.name pipeline_name,p.pipeline_type,p.source_connection_id,
    c.name connection,COALESCE(NULLIF(upper(trim(c.sink_table_prefix)),''),c.slug) system,
    c.db_type,p.schedule_type,p.status configuration_status,p.source_schema,p.source_table,
-   p.sink_table,p.cdc_config,p.sync_mode root_sync_mode,
-   CASE WHEN p.pipeline_type='cdc' THEN 'cdc'
-        WHEN modes.n>1 THEN 'mixed' ELSE COALESCE(modes.mode,p.sync_mode) END sync_mode
+   p.sink_table,p.sync_mode root_sync_mode,
+   CASE WHEN modes.n>1 THEN 'mixed' ELSE COALESCE(modes.mode,p.sync_mode) END sync_mode
  FROM pipelines p JOIN connections c ON c.id=p.source_connection_id
  LEFT JOIN LATERAL (SELECT count(DISTINCT sync_mode) n,min(sync_mode) mode
                     FROM pipeline_tables WHERE pipeline_id=p.id) modes ON true
@@ -30,18 +29,11 @@ WITH scope AS MATERIALIZED (
 ), inventory_raw AS (
  SELECT p.pipeline_id,t.id::text entity_id,t.source_schema,t.source_table,
    CASE WHEN COALESCE(t.sink_version,1)>1 THEN t.sink_table||'_v'||t.sink_version::text ELSE t.sink_table END sink_table
- FROM scope p JOIN pipeline_tables t ON t.pipeline_id=p.pipeline_id WHERE p.pipeline_type<>'cdc'
+ FROM scope p JOIN pipeline_tables t ON t.pipeline_id=p.pipeline_id
  UNION ALL
  SELECT p.pipeline_id,p.pipeline_id::text||'/legacy',p.source_schema,p.source_table,p.sink_table
- FROM scope p WHERE p.pipeline_type<>'cdc' AND p.source_table IS NOT NULL
+ FROM scope p WHERE p.source_table IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM pipeline_tables t WHERE t.pipeline_id=p.pipeline_id)
- UNION ALL
- SELECT p.pipeline_id,p.pipeline_id::text||'/cdc/'||x.ordinality::text,
-   x.item->>'source_schema',x.item->>'source_table',x.item->>'sink_table'
- FROM scope p CROSS JOIN LATERAL jsonb_array_elements(
-   CASE WHEN jsonb_typeof(p.cdc_config->'_tables')='array' THEN p.cdc_config->'_tables' ELSE '[]'::jsonb END
- ) WITH ORDINALITY x(item,ordinality)
- WHERE p.pipeline_type='cdc' AND x.item->>'source_table' IS NOT NULL
 ), inventory AS (
  SELECT DISTINCT ON (pipeline_id,source_schema,source_table,sink_table) *
  FROM inventory_raw ORDER BY pipeline_id,source_schema,source_table,sink_table,entity_id
@@ -63,12 +55,11 @@ WITH scope AS MATERIALIZED (
    NULL::text table_schema,NULL::text table_name,NULL::text target_table,
    r.id run_id,COALESCE(r.finished_at,r.started_at,r.created_at) observed_at,
    LEFT(r.error_message,1000) error_message,
-   CASE WHEN p.pipeline_type='cdc' THEN 'cdc_configured'
-        WHEN r.id IS NULL THEN 'not_run'
+   CASE WHEN r.id IS NULL THEN 'not_run'
         WHEN r.status IN ('success','failed','partial_success','running','canceled') THEN r.status
         WHEN r.status IN ('pending','queued','waiting_source') THEN 'waiting'
         ELSE 'unknown' END raw_state,
-   (p.pipeline_type<>'cdc' AND r.status='success' AND upper(r.verification_status)='MATCH') verified
+   (r.status='success' AND upper(r.verification_status)='MATCH') verified
  FROM scope p LEFT JOIN latest_runs r ON r.pipeline_id=p.pipeline_id
 ), table_entities AS (
  SELECT p.pipeline_id,p.pipeline_name,p.pipeline_type,p.source_connection_id,p.connection,p.system,
@@ -78,8 +69,7 @@ WITH scope AS MATERIALIZED (
                   AND rs.active_run_id IS DISTINCT FROM t.run_id THEN NULL ELSE t.run_id END run_id,
    CASE WHEN rs.state IN ('maintenance','loading','verifying','failed') THEN rs.state_changed_at ELSE t.observed_at END observed_at,
    LEFT(COALESCE(rs.error_message,t.error_message),1000) error_message,
-   CASE WHEN p.pipeline_type='cdc' THEN 'cdc_configured'
-        WHEN rs.state IN ('maintenance','loading','verifying') THEN 'finalizing'
+   CASE WHEN rs.state IN ('maintenance','loading','verifying') THEN 'finalizing'
         WHEN rs.state='failed' THEN 'failed'
         WHEN t.run_id IS NULL THEN 'not_run'
         WHEN t.status='success' AND t.run_status NOT IN ('success','partial_success') THEN 'finalizing'
@@ -89,7 +79,7 @@ WITH scope AS MATERIALIZED (
    false verified
  FROM inventory i JOIN scope p ON p.pipeline_id=i.pipeline_id
  LEFT JOIN table_attempts t ON t.entity_id=i.entity_id
- LEFT JOIN batch_table_refresh_states rs ON rs.target_table=i.sink_table AND p.pipeline_type<>'cdc'
+ LEFT JOIN batch_table_refresh_states rs ON rs.target_table=i.sink_table
 ), entities AS MATERIALIZED (
  SELECT *,CASE WHEN CAST(:since AS timestamptz) IS NOT NULL AND raw_state IN ('success','failed','partial_success','canceled','unknown')
                     AND observed_at<CAST(:since AS timestamptz) THEN 'no_activity' ELSE raw_state END state

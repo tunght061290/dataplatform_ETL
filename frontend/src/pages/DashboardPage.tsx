@@ -60,7 +60,6 @@ const STATE: Record<PortfolioState, { label: string; tone: Tone }> = {
   not_run: { label: 'Chưa chạy', tone: 'neutral' },
   no_activity: { label: 'Không hoạt động', tone: 'neutral' },
   unknown: { label: 'Chưa rõ', tone: 'neutral' },
-  cdc_configured: { label: 'CDC', tone: 'neutral' },
 };
 
 const MODE: Record<string, string> = { full_load: 'Nạp toàn bộ', incremental: 'Nạp tăng dần' };

@@ -1,8 +1,8 @@
 """Batch schema drift service — 2026-05-28.
 
 Detect & enforce source-schema changes cho Batch pipeline trước khi
-trigger Dagster job. Tách biệt CDC drift inbox (CdcSchemaDrift) — Batch
-chỉ detect tại run start, quyết định ngay, không có queue pending review.
+trigger Dagster job. Chỉ detect tại run start, quyết định ngay, không có
+queue pending review.
 
 ──────────────────────────────────────────────────────────────────────
 Quy tắc nghiệp vụ (driven by `pipeline.mapping_rules.schema`)

@@ -9,8 +9,7 @@ Mounted as a SEPARATE router (prefix `/reconciliation`) instead of being
 added to the pipelines router because `/pipelines/reconciliation/logs`
 would be shadowed by the existing `GET /pipelines/{pipeline_id}` route
 (FastAPI matches by first registered + tries to parse 'reconciliation'
-as a UUID, returning 422). Same reason `/pipelines/cdc/*` lives in its
-own router file.
+as a UUID, returning 422).
 """
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
@@ -61,9 +60,9 @@ async def list_reconciliation_logs(
         None,
         description="Only rows with this status. Set by KPI tile click.",
     ),
-    pipeline_type: Optional[Literal["batch", "cdc", "snapshot"]] = Query(
+    pipeline_type: Optional[Literal["batch", "snapshot"]] = Query(
         None,
-        description="Restrict to Batch, CDC or Snapshot SSH. Omit to include all.",
+        description="Restrict to Batch or Snapshot. Omit to include all.",
     ),
     days: int = Query(
         30,
@@ -130,10 +129,10 @@ async def list_reconciliation_logs(
         )
     elif pipeline_type == "snapshot":
         # Snapshot reconciliation is stored per CSV in snapshot_files and is
-        # merged below; suppress regular Batch/CDC rows for this filter.
+        # merged below; suppress regular Batch rows for this filter.
         base_preds.append(ReconciliationLog.id.is_(None))
 
-    # ── Regular Batch/CDC summary + items ───────────────────────────────
+    # ── Regular Batch summary + items ───────────────────────────────────
     item_preds = list(base_preds)
     if status is not None:
         item_preds.append(ReconciliationLog.status == status)

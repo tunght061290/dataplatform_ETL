@@ -22,7 +22,7 @@ logger = structlog.get_logger()
 
 class SourceSchemaReadError(AppException):
     status_code = 400
-    error_code = "cdc_drift_service_error"
+    error_code = "source_schema_read_error"
 
 
 # Source SQL → canonical type for safer Iceberg map. POC chỉ cần để display +
@@ -127,7 +127,7 @@ def _decrypt_source_password(conn: Connection) -> str:
     try:
         return decrypt_password(conn.encrypted_password, conn.password_iv)
     except Exception as e:
-        logger.error("cdc_drift_decrypt_failed", connection_id=str(conn.id), error=str(e))
+        logger.error("source_schema_decrypt_failed", connection_id=str(conn.id), error=str(e))
         raise SourceSchemaReadError("Không decrypt được password source") from e
 
 
@@ -454,7 +454,3 @@ async def _fetch_source_columns(
     if conn.db_type == "sqlserver":
         return await _columns_sqlserver(**common)
     raise SourceSchemaReadError(f"db_type={conn.db_type!r} chưa hỗ trợ drift")
-
-
-# Older name, kept for callers that still catch it.
-CdcDriftServiceError = SourceSchemaReadError

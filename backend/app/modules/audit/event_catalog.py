@@ -55,40 +55,6 @@ TRANSFORM_TIER_MIGRATE = AuditEventDef("TRANSFORM_TIER_MIGRATE", "data", "info",
 TRANSFORM_TIER_KEEP_CRON_INTENT = AuditEventDef("TRANSFORM_TIER_KEEP_CRON_INTENT", "data", "info", "Giữ cron transform có chủ đích")
 TRANSFORM_PUBLICATION_RECONCILED = AuditEventDef("TRANSFORM_PUBLICATION_RECONCILED", "data", "warning", "Đối soát xuất bản transform chưa rõ kết quả")
 
-# CDC pipeline (12) — M2.1 D-121 + M2.6 destroy/redeploy + M2.7 drift + M4 reset/auto-restart
-CDC_PIPELINE_CREATE = AuditEventDef("CDC_PIPELINE_CREATE", "data", "info", "Tạo CDC pipeline")
-CDC_PIPELINE_PAUSE = AuditEventDef("CDC_PIPELINE_PAUSE", "data", "warning", "Tạm dừng CDC pipeline")
-CDC_PIPELINE_RESUME = AuditEventDef("CDC_PIPELINE_RESUME", "data", "info", "Tiếp tục CDC pipeline")
-CDC_PIPELINE_DELETE = AuditEventDef("CDC_PIPELINE_DELETE", "data", "warning", "Xoá CDC pipeline")
-CDC_PIPELINE_REDEPLOY = AuditEventDef("CDC_PIPELINE_REDEPLOY", "data", "info", "Triển khai lại CDC pipeline")
-CDC_PIPELINE_RESET_RESYNC = AuditEventDef("CDC_PIPELINE_RESET_RESYNC", "data", "warning", "Reset & resync CDC pipeline")
-CDC_PIPELINE_AUTO_RESTART = AuditEventDef("CDC_PIPELINE_AUTO_RESTART", "data", "warning", "Tự khởi động lại CDC pipeline")
-CDC_METRICS_POLL = AuditEventDef("CDC_METRICS_POLL", "system", "info", "Poll CDC metrics")
-# Accepting that a table is deliberately changes-only is a decision about
-# data completeness, so it has to be traceable to a person and a reason.
-CDC_BACKFILL_WAIVED = AuditEventDef(
-    "CDC_BACKFILL_WAIVED", "data", "warning",
-    "Chấp nhận bảng CDC chỉ nhận thay đổi mới"
-)
-# Long-running CDC operations (Alembic 124/126). Requested by a person,
-# executed by the worker; each outcome is recorded against the requester.
-CDC_OPERATION_REQUESTED = AuditEventDef(
-    "CDC_OPERATION_REQUESTED", "data", "warning",
-    "Yêu cầu thao tác CDC (thêm bảng / chia lại slot)"
-)
-CDC_OPERATION_COMPLETED = AuditEventDef(
-    "CDC_OPERATION_COMPLETED", "data", "info", "Thao tác CDC hoàn tất"
-)
-CDC_OPERATION_FAILED = AuditEventDef(
-    "CDC_OPERATION_FAILED", "data", "error", "Thao tác CDC dừng vì lỗi"
-)
-CDC_OPERATION_ROLLED_BACK = AuditEventDef(
-    "CDC_OPERATION_ROLLED_BACK", "data", "warning", "Hoàn tác thao tác CDC"
-)
-CDC_DRIFT_DETECTED = AuditEventDef("CDC_DRIFT_DETECTED", "data", "warning", "Phát hiện thay đổi schema nguồn")
-CDC_DRIFT_APPROVED = AuditEventDef("CDC_DRIFT_APPROVED", "data", "info", "Duyệt schema drift")
-CDC_DRIFT_REJECTED = AuditEventDef("CDC_DRIFT_REJECTED", "data", "warning", "Từ chối schema drift")
-CDC_DRIFT_IGNORED = AuditEventDef("CDC_DRIFT_IGNORED", "data", "info", "Bỏ qua schema drift")
 
 # [2026-05-28] Batch schema drift — detect tại trigger time (so snapshot
 # với source columns hiện tại) + áp dụng policy mapping_rules.schema.
@@ -317,13 +283,6 @@ ALL_EVENTS: list[AuditEventDef] = [
     TRANSFORM_RUN, TRANSFORM_CREATE, TRANSFORM_UPDATE, TRANSFORM_DELETE, TRANSFORM_SCHEDULE,
     TRANSFORM_TIER_CLASSIFIED, TRANSFORM_TIER_MIGRATE, TRANSFORM_TIER_KEEP_CRON_INTENT,
     TRANSFORM_PUBLICATION_RECONCILED,
-    CDC_PIPELINE_CREATE, CDC_PIPELINE_PAUSE, CDC_PIPELINE_RESUME,
-    CDC_PIPELINE_DELETE, CDC_PIPELINE_REDEPLOY,
-    CDC_PIPELINE_RESET_RESYNC, CDC_PIPELINE_AUTO_RESTART,
-    CDC_METRICS_POLL,
-    CDC_OPERATION_REQUESTED, CDC_OPERATION_COMPLETED, CDC_OPERATION_FAILED,
-    CDC_OPERATION_ROLLED_BACK,
-    CDC_DRIFT_DETECTED, CDC_DRIFT_APPROVED, CDC_DRIFT_REJECTED, CDC_DRIFT_IGNORED,
     BATCH_DRIFT_DETECTED, BATCH_DRIFT_AUTO_APPLIED, BATCH_DRIFT_BLOCKED,
     BATCH_DRIFT_VERSION_BUMPED,
     QUERY_EXECUTE, QUERY_EXECUTE_FAILED, QUERY_EXECUTE_UNSAFE_NO_LIMIT, QUERY_EXPORT_RESULT,

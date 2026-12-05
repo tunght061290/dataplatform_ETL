@@ -33,17 +33,6 @@ _PRESERVED_ON_RECONFIGURE = frozenset({
     "created_at",
     "last_success_at",
     "last_success_run_id",
-    # Backfill state is learned at runtime, not carried on an edit form. A
-    # redeploy rebuilds these rows from config, so without this the target
-    # completeness of every table would silently reset to "not applicable"
-    # every time a pipeline was redeployed or its table set was touched.
-    "backfill_state",
-    "backfill_state_at",
-    "backfill_source_position",
-    "backfill_target_fingerprint",
-    "backfill_waived_at",
-    "backfill_waived_by",
-    "backfill_waived_reason",
     # [OpenSpec 011] What a source set learned running: each month's loads and
     # finality. Losing it on a save would reload every final month again.
     "source_set_state",
@@ -75,7 +64,6 @@ class PipelineTableRepository:
             .join(Pipeline, Pipeline.id == PipelineTable.pipeline_id)
             .where(
                 Pipeline.source_connection_id == connection_id,
-                Pipeline.pipeline_type != "cdc",
                 PipelineTable.source_schema.is_not(None),
             )
             .distinct()

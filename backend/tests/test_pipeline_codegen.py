@@ -1,11 +1,9 @@
 """Codegen tests (M2-C).
 
 Scope:
-- Unit: render dbt SQL với từng transform (NONE/RENAME/CAST/HASH/UPPER/CUSTOM/DEFAULT)
 - Unit: render SeaTunnel HOCON (jdbc URL/driver, source_query có WHERE+watermark cho incremental)
 - Unit: jdbc helper raise ValidationException cho db_type lạ
-- Integration: POST /pipelines → file `stg_*.sql` được ghi vào tmp_path
-- Integration: DELETE pipeline → file bị xóa
+- Integration: POST /pipelines sinh SeaTunnel config
 """
 import json
 from pathlib import Path
@@ -690,7 +688,7 @@ async def test_create_generates_seatunnel_config(
     body = res.json()
     assert body["status"] == "active"
     assert body["sink_table"] == "ORDERS"
-    assert body["dbt_model_name"] is None
+    assert "dbt_model_name" not in body
     assert body["seatunnel_job_config"] is not None
 
 

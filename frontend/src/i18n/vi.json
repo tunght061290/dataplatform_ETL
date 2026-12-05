@@ -1065,7 +1065,6 @@
     "greetingEvening": "Chào buổi tối",
     "pipelineRunning": "Pipeline hoạt động",
     "batchActive": "Batch đang bật",
-    "cdcStreaming": "CDC đang chạy",
     "pipelineSuccess": "Thành công hôm nay",
     "pipelineFailed": "Thất bại hôm nay",
     "dqScore": "Điểm DQ",
@@ -1104,7 +1103,6 @@
       "dagster": "Dagster web",
       "openmetadata": "OpenMetadata",
       "seatunnel": "SeaTunnel",
-      "kafka": "Kafka",
       "summaryUp": "Tất cả {{count}} dịch vụ bình thường",
       "summaryDown": "{{count}} dịch vụ có vấn đề",
       "summaryUnknown": "{{count}} dịch vụ chưa xác định"
@@ -1176,7 +1174,6 @@
     "emptyDesc": "Tạo kết nối tới một nguồn (Oracle, PostgreSQL, MySQL, SQL Server, tệp hoặc REST API) để bắt đầu nạp dữ liệu.",
     "createFirst": "Tạo kết nối đầu tiên",
     "timeoutTestCapHint": "Khi bấm Kiểm tra, tối đa 10s (chống DoS). Luồng xử lý dữ liệu khi chạy thật áp dụng đầy đủ giá trị này.",
-    "dbTypeImmutableHint": "Loại cơ sở dữ liệu bất biến sau khi tạo (ảnh hưởng SeaTunnel codegen).",
     "sslAdvanced": "SSL nâng cao",
     "caCertificate": "Chứng chỉ CA (PEM)",
     "caCertificateHint": "Dán nội dung CA cert (PEM) khi dùng self-signed cert nội bộ.",
@@ -1194,7 +1191,6 @@
       "singlestore": "SingleStore, giao thức MySQL",
       "oracle": "Hệ nghiệp vụ lõi, ERP",
       "sqlserver": "Hệ sinh thái Microsoft",
-      "kafka": "Sự kiện theo luồng",
       "s3": "Lưu trữ đối tượng / tệp dữ liệu",
       "rest": "Dịch vụ web bên ngoài",
       "file": "Tải lên tệp CSV/Parquet cục bộ"
@@ -1285,7 +1281,7 @@
     "selectedCount": "Đã chọn: {{count}}",
     "pickerLabel": "Chọn bảng dữ liệu từ Danh mục dữ liệu (sử dụng bộ nhớ đệm, không truy vấn trực tiếp đến cơ sở dữ liệu nguồn)",
     "viewBadge": "VIEW",
-    "viewHint": "View của Oracle — chỉ nạp batch (CDC không bắt được thay đổi trên view), không có số dòng ước tính.",
+    "viewHint": "View của Oracle — không có số dòng ước tính.",
     "viewInvalid": "View đang INVALID ở nguồn",
     "lookup": {
       "toggle": "Không thấy bảng/view? Tra trực tiếp trên nguồn",
@@ -1315,7 +1311,6 @@
       "include_only_granted": "Chỉ quét các bảng đã được phân quyền cho người dùng đăng nhập",
       "include_only_granted_hint": "Bật (khuyến nghị): chỉ liệt kê các bảng mà người dùng kết nối có quyền SELECT/READ thực tế (được cấp trực tiếp, qua PUBLIC, hoặc qua vai trò được cấp). Tắt khi quyền truy cập được cấp thông qua các vai trò ở cấp danh mục (ví dụ SELECT_CATALOG_ROLE) — khi đó hệ thống sẽ thực hiện quét toàn bộ lược đồ dữ liệu mà người dùng nhìn thấy.",
       "include_views": "Đọc cả VIEW (Oracle)",
-      "include_views_hint": "Crawl liệt kê thêm view mà tài khoản đọc được. View chỉ nạp được bằng batch (không CDC), được gắn nhãn VIEW khi chọn bảng. View INVALID không được thêm.",
       "sync_to_om": "Đồng bộ metadata sang Catalog",
       "sync_to_om_hint": "Sau mỗi lần crawl thành công, đẩy schema/bảng/cột lên OpenMetadata để hiện trong Catalog. Bảng nguồn được đánh dấu là \"chỉ đọc\" — mô tả/owner set ở Catalog sẽ được giữ, không bị đè."
     },
@@ -3124,7 +3119,8 @@
       "targetOwned": "Bảng đích đã thuộc pipeline khác. Hãy đổi tên đích hoặc mở pipeline hiện có.",
       "targetCheckRetry": "Chưa kiểm tra được bảng đích. Hãy thử lại trước khi lưu.",
       "freshnessSaveFailed": "Pipeline đã lưu, nhưng chưa đặt được cảnh báo nạp trễ: {{msg}}",
-      "errPatternIncomplete": "Vui lòng nhập đủ schema và mẫu tên bảng."
+      "errPatternIncomplete": "Vui lòng nhập đủ schema và mẫu tên bảng.",
+      "errConfigUnavailable": "Chưa tải được cấu hình database StarRocks. Hãy thử lại."
     },
     "step1": "Nguồn",
     "step2": "Ánh xạ cột",
@@ -3161,8 +3157,7 @@
     "colRows": "Ghi/Đọc",
     "syncMode": {
       "full_load": "Toàn bộ",
-      "incremental": "Tăng dần",
-      "cdc": "CDC"
+      "incremental": "Tăng dần"
     },
     "scheduleType": {
       "manual": "Thủ công",
@@ -3327,7 +3322,6 @@
     "fldCron": "Biểu thức cron",
     "fldRetryCount": "Số lần retry",
     "fldRetryInterval": "Khoảng cách (phút)",
-    "fldDbtModel": "dbt model",
     "selectConnection": "Chọn kết nối...",
     "noSourceConnections": "Chưa có kết nối nguồn nào — tạo ở trang Kết nối",
     "hintIncremental": "Tăng dần: cột watermark dùng để lọc bản ghi mới (vd: updated_at).",
@@ -3440,9 +3434,7 @@
         "modeFull": "Đầy đủ",
         "modeCol": "Loại",
         "cronLabel": "Lịch chạy đối soát",
-        "cronHint": "Chọn 'Mặc định' = theo cấu hình hệ thống (Batch: 5p sau mỗi pipeline run thành công; CDC: mỗi 15 phút). Chọn preset có sẵn hoặc 'Tùy chỉnh…' nếu muốn cron expression riêng.",
         "cronPresets": {
-          "default": "Mặc định (Batch: 5p sau pipeline run; CDC: mỗi 15p)",
           "every5m": "Mỗi 5 phút",
           "every15m": "Mỗi 15 phút",
           "every30m": "Mỗi 30 phút",
@@ -3484,7 +3476,7 @@
         "deleteConfirm": "Xóa quy tắc đối soát cho bảng này?",
         "deletedToast": "Đã xóa quy tắc.",
         "editTitle": "Chỉnh quy tắc đối soát — {{table}}",
-        "editHint": "Đổi giữa Tự động và Tùy chỉnh, hoặc override tolerance CDC riêng cho bảng này.",
+        "editHint": "Đổi giữa Tự động và Tùy chỉnh cho riêng bảng này.",
         "bulkEnableAll": "Bật tất cả ({{count}} bảng)",
         "bulkEnabledToast": "Đã bật rule cho {{count}} bảng",
         "bulkPartialToast": "Bật {{ok}} bảng OK, {{fail}} lỗi",
@@ -3526,7 +3518,6 @@
         "deleteRuleLabel": "Xóa quy tắc đối soát {{table}}",
         "statusObserved": "Chưa kết luận",
         "scheduleOff": "Lịch đối soát hằng ngày đang tắt. Kết quả dưới đây (nếu có) là các lần chạy trước đó.",
-        "scheduleOffCdc": "Lịch đối soát hằng ngày đang tắt. Kết quả dưới đây là các lần đối soát chạy tay.",
         "runNowNeedsEnable": "Bật đối soát và Lưu ở trên để tạo quy tắc theo bảng, sau đó mới chạy ngay được.",
         "contentDone": "Đối soát nội dung xong: {{matched}}/{{total}} bảng khớp. Chi tiết ở bảng dưới.",
         "modeContent": "Đối soát nội dung",
@@ -3543,7 +3534,7 @@
         "statusMatch": "Khớp",
         "statusUnmatch": "Lệch",
         "statusError": "Lỗi",
-        "modeColHint": "CÁCH ĐO ĐỐI SOÁT (không phải chế độ nạp). Có 3 cách:\n· Theo job — đọc bộ đếm SeaTunnel lúc chạy, không truy vấn CSDL\n· Theo offset — so vị trí đọc/ghi CDC\n· Đếm lại DB — SELECT COUNT(*) trên cả 2 CSDL, chậm nhất nhưng chính xác nhất\nKhông liên quan tới chế độ Đầy đủ / Nạp bù của pipeline.",
+        "modeColHint": "CÁCH ĐO ĐỐI SOÁT (không phải chế độ nạp). Có 2 cách:\n· Theo job — đọc bộ đếm SeaTunnel lúc chạy, không truy vấn CSDL\n· Đếm lại DB — SELECT COUNT(*) trên cả 2 CSDL, chậm hơn nhưng chính xác nhất\nKhông liên quan tới chế độ Đầy đủ / Nạp bù của pipeline.",
         "modeColV2": "Cách đo",
         "modeCaptureObservationHint": "Chỉ quan sát capture và vị trí đọc. Chưa đối chiếu dữ liệu nguồn với đích; không chứng minh dữ liệu khớp.",
         "modeLightV2": "Theo offset",
@@ -3575,8 +3566,6 @@
         "tablesCount": "{{n}} bảng",
         "schemaLabel": "schema: {{name}}",
         "retryLabel": "Retry {{count}} × {{interval}}m",
-        "dbtSubtitle": "Model biến đổi",
-        "noDbt": "Không có",
         "perfTuning": "Performance tuning: Batch {{batch}} · Parallelism {{parallelism}}",
         "manualRetryLabel": "Fail-fast · chạy lại có kiểm soát",
         "perfHint": "Đang đọc 1 luồng — bảng lớn sẽ lâu",
@@ -3692,7 +3681,6 @@
       }
     },
     "tabBatch": "Batch",
-    "tabCdc": "CDC",
     "tabReconciliation": "Đối soát",
     "recon": {
       "kpi": {
@@ -3709,8 +3697,7 @@
         "days30": "30 ngày",
         "days90": "90 ngày",
         "typeAll": "Tất cả",
-        "typeBatch": "Batch",
-        "typeCdc": "CDC"
+        "typeBatch": "Batch"
       },
       "totalRows": "{{count}} dòng",
       "emptyTitle": "Chưa có bản ghi đối soát",
@@ -3745,793 +3732,6 @@
       "emptyHint": "Khi mở wizard tạo pipeline và đóng dở, hệ thống sẽ tự lưu trạng thái vào đây để bạn tiếp tục.",
       "confirmBody": "Bạn sẽ không thể khôi phục trạng thái wizard đã lưu.",
       "tablesByPattern": "Theo mẫu tên bảng"
-    },
-    "cdc": {
-      "create": "Tạo CDC pipeline",
-      "delete": "Xóa",
-      "deleted": "Đã xóa pipeline CDC \"{{name}}\"",
-      "pause": "Tạm dừng",
-      "paused": "Đã tạm dừng \"{{name}}\"",
-      "resume": "Tiếp tục",
-      "resumed": "Đã tiếp tục \"{{name}}\"",
-      "redeploy": "Triển khai lại",
-      "redeployed": "Đã triển khai lại \"{{name}}\"",
-      "resetResync": "Reset & Resync",
-      "resetResynced": "Đã reset & resync",
-      "emptyTitle": "Chưa có CDC pipeline",
-      "emptyDescription": "Tạo CDC pipeline đầu tiên để stream dữ liệu real-time vào lakehouse.",
-      "col": {
-        "name": "Tên",
-        "status": "Trạng thái",
-        "sink": "Đích",
-        "jobId": "Mã job",
-        "updated": "Cập nhật",
-        "phase": "Giai đoạn",
-        "lag": "Tồn đọng",
-        "tables": "Bảng",
-        "backlogNone": "✓ 0",
-        "backlogEvents": "{{n}} sự kiện chờ",
-        "slotsTooltip": "Pipeline chia làm {{n}} tác vụ SeaTunnel (Kafka→Iceberg). Làm mới 1 bảng chỉ tạm dừng slot chứa bảng đó.",
-        "slotsBadge": "{{n}} slots"
-      },
-      "phase": {
-        "stream": "Đang đồng bộ",
-        "snapshot": "Đang nạp ban đầu",
-        "paused": "Tạm dừng",
-        "failed": "Lỗi",
-        "unknown": "Chưa xác minh",
-        "degraded": "Suy giảm một phần"
-      },
-      "statusBulkLoading": "Đang bulk load",
-      "bulkLoadingTooltip": "Đang bulk load AS-OF SCN — không thể tạm dừng (sẽ corrupt snapshot)",
-      "bulkPhase": {
-        "capturing": "Chụp SCN",
-        "flushing": "Đẩy archive log",
-        "provisioning": "Tạo bảng đích",
-        "loading": "Đang load",
-        "promoting": "Đang chuyển sang bảng mới",
-        "deploying_cdc": "Bật CDC",
-        "streaming": "Khởi động stream",
-        "done": "Hoàn tất",
-        "failed": "Lỗi"
-      },
-      "deleteConfirm": {
-        "title": "Xóa CDC pipeline \"{{name}}\"?",
-        "description": "Hành động này sẽ:",
-        "point1": "Dừng SeaTunnel job vĩnh viễn",
-        "point2": "Xóa replication slot ở source DB",
-        "point3": "Giữ nguyên dữ liệu đã sink vào Iceberg",
-        "confirm": "Xóa pipeline",
-        "typeName": "Nhập \"{{name}}\" để xác nhận"
-      },
-      "resetConfirm": {
-        "title": "Reset & resync pipeline?",
-        "description": "Hành động này sẽ:",
-        "point1": "Dừng job hiện tại",
-        "point2": "Xóa offset checkpoint",
-        "point3": "Chạy lại snapshot đầy đủ từ source",
-        "confirm": "Reset & resync",
-        "typeName": "Nhập tên pipeline để xác nhận"
-      },
-      "detail": {
-        "backToList": "Quay lại danh sách",
-        "notFound": "Không tìm thấy CDC pipeline",
-        "tabs": {
-          "overview": "Tổng quan",
-          "tables": "Bảng",
-          "metrics": "Chỉ số",
-          "drift": "Thay đổi cấu trúc",
-          "config": "Cấu hình",
-          "audit": "Nhật ký thao tác",
-          "logs": "Nhật ký chạy",
-          "health": "Nghiệm thu"
-        },
-        "overview": {
-          "summary": "Tóm tắt",
-          "liveStatus": "Trạng thái",
-          "phase": "Giai đoạn",
-          "jobId": "Mã job",
-          "sink": "Đích",
-          "snapshot": "Nạp ban đầu",
-          "captureMethod": "Cách bắt thay đổi",
-          "deleteHandling": "Xử lý DELETE",
-          "parallelism": "Số luồng",
-          "sourceLag": "Độ trễ nguồn",
-          "targetLag": "Độ trễ đích",
-          "lastEvent": "Sự kiện cuối",
-          "captureState": "Bắt thay đổi (Debezium)",
-          "queueState": "Hàng đợi (Kafka)",
-          "slotState": "Trạng thái",
-          "sinkState": "Ghi đích (Iceberg)",
-          "jobB": "Mã job B (Kafka → Iceberg)",
-          "slotsCount": "Số tác vụ ghi (slot)",
-          "slotsTitle": "Slot — tác vụ ghi (Kafka→Iceberg)",
-          "slotId": "Slot",
-          "slotJobId": "Job ID",
-          "slotTables": "Bảng",
-          "slotTablesList": "Bảng trong slot",
-          "slotsHint": "Mỗi slot là 1 tác vụ SeaTunnel độc lập đọc Kafka→Iceberg. Làm mới 1 bảng chỉ tạm dừng slot chứa bảng đó."
-        },
-        "tables": {
-          "source": "Bảng nguồn",
-          "sink": "Bảng đích",
-          "primaryKeys": "Primary key",
-          "rowsSynced": "Đã đồng bộ",
-          "lagSec": "Tồn đọng",
-          "ddlDrift": "Cấu trúc nguồn",
-          "partialNote": "Số dòng và thay đổi cấu trúc (schema) đã cập nhật; SeaTunnel chưa cung cấp độ trễ riêng từng bảng nên cột độ trễ có thể hiện —.",
-          "drift": {
-            "ok": "Không đổi",
-            "drifted": "Đã thay đổi"
-          },
-          "backfill": "Nạp lịch sử",
-          "backfillState": {
-            "not_applicable": "—",
-            "not_started": "Chưa nạp lịch sử",
-            "pending": "Chờ nạp lịch sử",
-            "active": "Đang nạp lịch sử",
-            "completed": "Đã nạp đủ",
-            "failed": "Nạp lịch sử lỗi",
-            "unsupported": "Không nạp được",
-            "target_changed": "Đích đã đổi"
-          },
-          "backfillHint": {
-            "not_started": "Đích chỉ chứa thay đổi từ lúc bật CDC, KHÔNG có dữ liệu lịch sử.",
-            "pending": "Đã yêu cầu nạp lịch sử, chưa bắt đầu.",
-            "active": "Đang nạp dữ liệu lịch sử vào đích.",
-            "completed": "Đích đã có dữ liệu lịch sử tính từ mốc nguồn đã ghi nhận.",
-            "failed": "Nạp lịch sử thất bại — đích đang thiếu dữ liệu.",
-            "unsupported": "Nguồn này chưa nạp được lịch sử cho bảng đó.",
-            "target_changed": "Dữ liệu lịch sử đã nạp vào một database đích khác với đích hiện tại."
-          },
-          "accepted": "đã chấp nhận",
-          "acceptAction": "Chấp nhận",
-          "acceptTitle": "Chấp nhận bảng chỉ nhận thay đổi mới",
-          "acceptBody": "Đích vẫn KHÔNG có dữ liệu lịch sử và cột trạng thái vẫn nói đúng như vậy. Việc chấp nhận chỉ để bảng này thôi làm cảnh báo chung luôn sáng, nhờ đó cảnh báo còn ý nghĩa khi có bảng khác mất lịch sử.",
-          "acceptReason": "Lý do (bắt buộc)",
-          "backfillAccepted": "Đã chấp nhận: {{reason}}",
-          "slot": "Slot",
-          "pendingEvents": "{{count}} sự kiện chờ"
-        },
-        "metrics": {
-          "range": "Khoảng thời gian",
-          "throughputTitle": "Lưu lượng",
-          "lagTitle": "Độ trễ",
-          "eventsPerSec": "Events/giây",
-          "sourceLag": "Source lag (giây)",
-          "targetLag": "Target lag (giây)",
-          "empty": "Chưa có dữ liệu metrics",
-          "loadError": "Không tải được số liệu."
-        },
-        "drift": {
-          "empty": "Chưa phát hiện schema drift",
-          "footnote": "Drift detector chạy mỗi 60 giây.",
-          "change": {
-            "add_column": "Thêm cột",
-            "drop_column": "Xóa cột",
-            "type_change": "Đổi kiểu"
-          },
-          "activity": {
-            "checking": "Đang kiểm tra drift…",
-            "lastChecked": "Cập nhật lần cuối {{when}}",
-            "idle": "Chờ chu kỳ kế tiếp"
-          },
-          "cols": {
-            "table": "Bảng",
-            "column": "Cột",
-            "change": "Thay đổi",
-            "type": "Loại",
-            "detectedAt": "Phát hiện lúc",
-            "status": "Trạng thái",
-            "actions": "Hành động"
-          },
-          "actions": {
-            "approve": "Duyệt",
-            "approveDisabled": "Drift này không thể auto-approve",
-            "reject": "Từ chối",
-            "ignore": "Bỏ qua"
-          },
-          "status": {
-            "pending": "Chờ duyệt",
-            "approved": "Đã duyệt",
-            "rejected": "Từ chối",
-            "ignored": "Bỏ qua",
-            "applied": "Đã áp dụng",
-            "failed": "Lỗi"
-          },
-          "toast": {
-            "approveSuccess": "Đã duyệt thay đổi schema",
-            "rejectSuccess": "Đã từ chối thay đổi",
-            "ignoreSuccess": "Đã bỏ qua thay đổi"
-          }
-        },
-        "config": {
-          "title": "Cấu hình pipeline",
-          "readonlyHint": "Cấu hình chỉ đọc. Thêm bảng bằng nút Thêm bảng ở tab Bảng; thay đổi schema xử lý ở tab Thay đổi cấu trúc. Nạp lại (Reset & Resync) chỉ nạp lại dữ liệu, không đổi cấu hình."
-        },
-        "audit": {
-          "empty": "Chưa có audit event",
-          "event": "Sự kiện",
-          "status": "Trạng thái",
-          "message": "Thông điệp",
-          "user": "Người thực hiện",
-          "when": "Thời điểm"
-        },
-        "logs": {
-          "deferred": "Logs sẽ có ở phiên bản sau."
-        },
-        "sourceSafety": {
-          "title": "An toàn nguồn CDC — {{engine}}",
-          "subtitle": "Kiểm tra chỉ-đọc theo loại nguồn; làm mới không chạy DDL hoặc cleanup.",
-          "loading": "Đang đọc…",
-          "failed": "Không đọc được trạng thái nguồn. Kiểm tra connection và quyền catalog.",
-          "cleanupPolicy": "Dọn archive log trên nguồn: chạy mỗi 15 phút, giữ tối thiểu 1 giờ. Chỉ xóa archive có NEXT_CHANGE# thấp hơn mốc SCN thấp nhất Debezium còn cần; mọi lỗi connector/Kafka/SSH/RMAN đều dừng dọn (an toàn)."
-        },
-        "completeness": {
-          "title": "Bản sao chưa đầy đủ",
-          "openTables": "Xem theo từng bảng"
-        },
-        "slotBalance": {
-          "title": "Cân bằng slot",
-          "spread": "Chênh lệch {{x}}×",
-          "notMeasured": "Chưa đo được",
-          "apply": "Chia lại slot",
-          "confirmTitle": "Chia lại slot theo tải đo được?",
-          "before": "Hiện tại",
-          "after": "Sau khi đổi",
-          "kept": "(giữ nguyên)",
-          "applied": "Đã chia lại slot",
-          "applyError": "Chia lại slot thất bại",
-          "loadError": "Chưa đọc được cân bằng slot.",
-          "adminOnly": "Chỉ quản trị viên mới chia lại slot được (thao tác này dừng rồi khởi chạy lại tác vụ ghi)",
-          "submitted": "Đã gửi yêu cầu chia lại slot. Tiến độ hiện ở cửa sổ thao tác và trên đầu trang.",
-          "dominant": "Slot {{slot}}: bảng {{table}} chiếm {{share}}% lưu lượng ({{rate}} sự kiện/phút), kéo chậm {{peers}} bảng cùng slot.",
-          "proposal": "Đề xuất đổi {{changed}} slot, giữ nguyên {{kept}} slot đang chạy (giảm {{gain}}% khối lượng phải xếp hàng).",
-          "confirmBody": "{{changed}} slot sẽ dừng và chạy lại. {{kept}} slot còn lại KHÔNG bị đụng tới. Mỗi bảng giữ nguyên vị trí đọc của mình nên không mất và không lặp dữ liệu."
-        },
-        "addTables": {
-          "open": "Thêm bảng",
-          "title": "Thêm bảng vào pipeline đang chạy",
-          "subtitle": "Bước 1/2 — Chọn bảng. Các bảng đang có giữ nguyên nhóm ghi của mình.",
-          "preview": "Xem tác động",
-          "apply": "Chạy thêm bảng",
-          "retry": "Chạy tiếp từ bước lỗi",
-          "impact": "Tác động lên capture",
-          "historyYes": "Bảng mới sẽ được YÊU CẦU nạp lịch sử (incremental snapshot). Chỉ ghi 'Đã nạp đủ lịch sử' khi đối soát nội dung xác nhận khớp.",
-          "historyNo": "Bảng mới CHỈ nhận thay đổi từ lúc thêm",
-          "alreadyPresent": "Đã có trong pipeline:",
-          "previewError": "Không xem trước được",
-          "applyError": "Thêm bảng thất bại",
-          "retryError": "Chạy tiếp thất bại",
-          "disabledCapture": "Capture của connection này không sửa được danh sách bảng bằng công cụ",
-          "adminOnly": "Chỉ quản trị viên mới thêm được bảng vào pipeline đang chạy",
-          "reviewSubtitle": "Bước 2/2 — Xem tác động trước khi chạy.",
-          "blockedTitle": "Chưa chạy được vì:",
-          "submitted": "Đã gửi yêu cầu thêm bảng. Tiến độ hiện ở cửa sổ thao tác và trên đầu trang.",
-          "scope": "Thêm {{n}} bảng. {{kept}} nhóm ghi hiện có KHÔNG bị đụng tới; {{created}} nhóm ghi mới được tạo."
-        },
-        "contentRecon": {
-          "run": "Đối soát nội dung",
-          "hint": "Đếm số dòng THẬT ở nguồn (2 lần) và đích (2 lần) lúc hàng đợi rỗng, xác nhận capture đã đọc tới mốc đếm, rồi so từng giá trị của 200 dòng mẫu ở hai đầu khóa. Đọc trực tiếp DB nguồn nên mất vài phút. Chạy cho toàn bộ pipeline.",
-          "result": "Kết quả đối soát nội dung",
-          "error": "Đối soát thất bại",
-          "running": "Đang đối soát… (vài phút)",
-          "status": {
-            "MATCH": "Khớp",
-            "UNMATCH": "Lệch",
-            "OBSERVED": "Chưa kết luận",
-            "ERROR": "Lỗi"
-          },
-          "captureOk": "Capture đã đọc tới mốc đếm nguồn (SCN {{scn}}, chờ {{waited}} giây).",
-          "captureUnknown": "Chưa xác nhận capture đã đọc tới mốc đếm: {{reason}}",
-          "more": "Xem đủ từng bảng ở tab Đối soát.",
-          "capabilityLimited": "Nguồn này chưa xác minh được vị trí capture nên đối soát nội dung chỉ cho kết quả \"Chưa kết luận\"."
-        },
-        "degraded": "Pipeline hoạt động không ổn định: kiểm tra trạng thái đọc thay đổi, Kafka và đích ghi bên dưới.",
-        "openDrift": "Mở thay đổi schema",
-        "viaKafkaHint": "CDC 2 tầng: Debezium ghi thay đổi vào Kafka, các job ghi (slot) đọc Kafka và ghi vào Iceberg",
-        "loadError": "Không tải được pipeline. Kiểm tra kết nối và thử lại.",
-        "statusError": "Không đọc được trạng thái hiện tại. Chưa thể xác nhận pipeline đang đồng bộ.",
-        "enabled": "Đã bật",
-        "backlog": "Sự kiện chờ xử lý",
-        "observedAt": "Lần kiểm tra"
-      },
-      "wizard": {
-        "title": "Tạo CDC pipeline",
-        "deploy": "Triển khai",
-        "deployed": "Đã triển khai pipeline CDC \"{{name}}\"",
-        "deployFailed": "Triển khai thất bại: {{msg}}",
-        "cancelTitle": "Hủy tạo CDC pipeline?",
-        "cancelDescription": "Các thiết lập trong wizard sẽ mất. Hành động này không thể hoàn tác.",
-        "cancelConfirm": "Vẫn hủy",
-        "cancelStay": "Tiếp tục chỉnh",
-        "steps": {
-          "source": "Nguồn & đích",
-          "tables": "Chọn bảng",
-          "config": "Cách đồng bộ",
-          "review": "Xem lại & tạo"
-        },
-        "err": {
-          "name": "Tên pipeline bắt buộc",
-          "source": "Vui lòng chọn nguồn",
-          "sink": "Vui lòng chọn đích",
-          "noTables": "Chọn ít nhất 1 bảng",
-          "missingPk": "Một số bảng chưa có khóa chính: {{sample}}",
-          "slotRequired": "Replication slot bắt buộc",
-          "pdbRequired": "Bắt buộc nhập tên PDB cho Oracle",
-          "serverIdRequired": "Server ID bắt buộc",
-          "unsupportedDb": "Loại DB này chưa hỗ trợ CDC",
-          "overCap": "Vượt cap {{cap}} bảng/pipeline (đang chọn {{count}}). Tách thành nhiều pipeline.",
-          "preflightChecking": "Đang kiểm tra nguồn — đợi xong rồi qua bước sau.",
-          "preflightBlocked": "Nguồn chưa sẵn sàng cho CDC ({{count}} lỗi, vd: {{first}}). Xem checklist bên trên để biết cách fix.",
-          "tableInUse": "{{count}} bảng đã được pipeline CDC khác giữ (vd: {{sample}} → {{pipeline}}). Bỏ chọn bảng trùng hoặc xóa pipeline cũ trước.",
-          "connectionInUse": "Kết nối này đã có pipeline CDC ({{pipelines}}). Mỗi kết nối chỉ hỗ trợ 1 pipeline CDC (connector Debezium dùng chung). Hãy sửa/xóa pipeline cũ, hoặc gộp các bảng vào 1 pipeline.",
-          "configUnavailable": "Chưa tải được cấu hình database StarRocks. Hãy thử lại.",
-          "cdbRequired": "Bắt buộc nhập service CDB/root cho Oracle LogMiner",
-          "preflightUnavailable": "Chưa xác minh được điều kiện CDC của nguồn. Hãy thử kiểm tra lại.",
-          "uncertifiedBulk": "Bulk-to-CDC chưa được chứng nhận an toàn. Chọn Debezium initial."
-        },
-        "preflight": {
-          "checking": "Đang kiểm tra prerequisites trên nguồn…",
-          "okTitle": "Nguồn sẵn sàng cho CDC ({{count}} kiểm tra)",
-          "warnTitle": "Nguồn dùng được nhưng có {{count}} cảnh báo",
-          "errTitle": "Nguồn CHƯA sẵn sàng — {{count}} điều kiện chưa đạt",
-          "failedTitle": "Không kiểm tra được prerequisites",
-          "failedDesc": "Test connection trước khi chạy preflight, hoặc xem log để biết chi tiết.",
-          "copyDdl": "Sao chép DDL sửa",
-          "copied": "Đã copy DDL",
-          "sourceSafety": {
-            "title": "An toàn nguồn CDC · {{engine}}",
-            "scopeBadge": "Không tự sửa nguồn",
-            "impactTitle": "Tác động redo & I/O",
-            "impactBody": "ALL COLUMNS làm redo/archive tăng vì mỗi UPDATE ghi thêm trạng thái các cột. Chỉ bật trên đúng bảng CDC; bảng rộng hoặc cập nhật nhiều cần theo dõi redo MB/giờ và log switch.",
-            "cleanupTitle": "Dọn archive log trên nguồn",
-            "cleanupBody": "Mục tiêu giữ tối thiểu 1 giờ, nhưng chỉ xóa file đã nằm trước low-watermark SCN của Debezium. SCN an toàn luôn ưu tiên hơn tuổi file.",
-            "retentionTitle": "Retention & cleanup",
-            "liveTitle": "Dung lượng hiện tại",
-            "notAvailable": "Chưa đọc được FRA/archive",
-            "details": "Xem nguyên tắc vận hành và điều kiện fail-safe",
-            "detailAllColumns": "ALL COLUMNS cung cấp before/after đầy đủ để upsert và audit chính xác; không bật ở cấp toàn database nếu chỉ capture một số bảng.",
-            "detailScn": "Archive chỉ đủ điều kiện xóa khi NEXT_CHANGE# nhỏ hơn low-watermark scn của connector và file đã cũ hơn 1 giờ.",
-            "detailFailClosed": "Kafka Connect lỗi, connector/task không RUNNING, thiếu offset SCN hoặc SSH/RMAN lỗi ⇒ không xóa file nào.",
-            "detailOwnership": "Platform chỉ kiểm tra và sinh hướng dẫn. Thay đổi logging/retention trên DB nguồn vẫn là thao tác DBA có kiểm soát.",
-            "engines": {
-              "oracle": {
-                "impact": "ALL COLUMNS làm redo/archive tăng theo DML. Chỉ bật trên đúng bảng CDC; bảng rộng hoặc cập nhật nhiều cần theo dõi redo MB/giờ và log switch.",
-                "retention": "Giữ archive log tối thiểu 1 giờ và chỉ xóa phần nằm trước mốc SCN thấp nhất Debezium còn cần.",
-                "detailLogging": "ALL COLUMNS cung cấp before/after đầy đủ cho upsert, delete và audit chính xác; không bật tràn lan toàn database.",
-                "detailRetention": "Archive chỉ đủ điều kiện xóa khi NEXT_CHANGE# nhỏ hơn low-watermark SCN và file đã cũ hơn 1 giờ."
-              },
-              "mysql": {
-                "impact": "ROW + FULL row image làm binlog tăng theo DML, rõ nhất ở bảng rộng và UPDATE nhiều.",
-                "retention": "Giữ binlog theo consumer lag/offset, không chỉ theo tuổi file.",
-                "detailLogging": "Theo dõi binlog bytes/giờ, disk và replica lag; chỉ capture đúng database/table cần thiết.",
-                "detailRetention": "Không purge binlog mới hơn offset thấp nhất mà connector còn cần để resume."
-              },
-              "postgresql": {
-                "impact": "wal_level=logical và logical decoding làm WAL/CPU tăng theo DML; transaction dài làm slot giữ WAL lâu.",
-                "retention": "Retention theo confirmed_flush_lsn/restart_lsn của replication slot, không chỉ theo tuổi file.",
-                "detailLogging": "Theo dõi pg_wal, slot lag và transaction dài trên từng nguồn; tránh tạo slot trùng.",
-                "detailRetention": "Slot lỗi hoặc consumer dừng có thể giữ WAL đến đầy disk; cần alert và cleanup có kiểm soát."
-              },
-              "sqlserver": {
-                "impact": "CDC đọc transaction log và ghi change table; nguồn ghi nhiều làm log và capture workload tăng.",
-                "retention": "SQL Server Agent cleanup job phải chạy và retention phải lớn hơn thời gian connector có thể gián đoạn.",
-                "detailLogging": "Theo dõi log reuse wait, CDC scan latency, change-table growth và SQL Server Agent.",
-                "detailRetention": "Không cleanup change rows mới hơn LSN mà connector còn cần để tiếp tục đọc."
-              },
-              "generic": {
-                "impact": "CDC làm tăng logging và I/O theo khối lượng thay đổi; chỉ capture đúng bảng cần thiết.",
-                "retention": "Retention phải bảo vệ offset thấp nhất mà connector cần để resume.",
-                "detailLogging": "Theo dõi lưu lượng, độ trễ nguồn và dung lượng log theo từng connection.",
-                "detailRetention": "Cleanup phải fail-closed khi không đọc được trạng thái connector hoặc offset."
-              }
-            }
-          }
-        },
-        "step1": {
-          "title": "Chọn nguồn và đích",
-          "subtitle": "Nguồn phải hỗ trợ CDC (PostgreSQL, MySQL, Oracle, SQL Server).",
-          "selectSource": "Chọn nguồn dữ liệu",
-          "source": "Nguồn",
-          "sink": "Đích dữ liệu",
-          "sinkHint": "Mặc định: lớp raw trên Iceberg (namespace {{database}}).",
-          "noSupported": "Chưa có connection nào hỗ trợ CDC. Tạo connection PostgreSQL / MySQL / Oracle / SQL Server trước."
-        },
-        "step2": {
-          "title": "Chọn bảng cần stream",
-          "subtitle": "Bảng phải có primary key. Chọn từng cột nếu cần.",
-          "searchPlaceholder": "Tìm bảng...",
-          "allSchemas": "Tất cả schema",
-          "available": "Bảng khả dụng",
-          "selected": "Đã chọn ({{count}})",
-          "emptySelected": "Chưa chọn bảng nào",
-          "noTables": "Không có bảng nào",
-          "columns": "Cột",
-          "missingPk": "Thiếu primary key ({{count}})",
-          "pickPkPrompt": "Chọn cột làm primary key",
-          "compositePkHint": "Composite PK — thứ tự click sẽ là thứ tự key Iceberg",
-          "softWarnTooltip": "Nhiều bảng có thể tăng tải nguồn và phạm vi ảnh hưởng khi xử lý sự cố. Cần đánh giá theo lưu lượng thực tế.",
-          "softWarn": "Nhiều bảng — cân nhắc tách pipeline ({{count}}/{{cap}})",
-          "hardErrorTooltip": "Vượt giới hạn {{cap}} bảng mỗi pipeline — hệ thống sẽ từ chối.",
-          "hardError": "Vượt giới hạn — tách thành nhiều pipeline ({{count}}/{{cap}})"
-        },
-        "step3": {
-          "title": "Cấu hình CDC",
-          "subtitle": "Snapshot mode, parallelism, delete handling.",
-          "snapshotMode": "Cách nạp ban đầu",
-          "snapshot": {
-            "initial": "Nạp toàn bộ rồi đồng bộ liên tục",
-            "schemaOnly": "Schema only (stream từ now)",
-            "never": "Never (stream từ now, không snapshot)",
-            "initialHint": "Copy toàn bộ dữ liệu hiện có một lần, sau đó stream thay đổi liên tục. Khuyến nghị cho lần đồng bộ đầu.",
-            "schema_onlyHint": "Bỏ qua nạp lịch sử — chỉ nhận các thay đổi kể từ bây giờ.",
-            "neverHint": "Không snapshot, đọc từ vị trí mới nhất; có thể bỏ sót thay đổi cũ."
-          },
-          "initialLoadStrategy": "Cách nạp dữ liệu lịch sử",
-          "strategy": {
-            "debeziumInitial": "Debezium initial (mặc định)",
-            "bulkThenCdc": "Bulk JDBC AS-OF SCN rồi mới CDC",
-            "noSnapshot": "Chỉ nhận thay đổi mới",
-            "debeziumInitialHint": "Nạp dữ liệu hiện có ở lần khởi tạo capture, sau đó nhận thay đổi liên tục. Thời gian nạp phụ thuộc kích thước, tải nguồn và thời gian giữ log.",
-            "bulkThenCdcHint": "Platform tự dump JDBC AS-OF 1 SCN cố định + parallel 8, rồi Debezium stream tiếp từ chính SCN đó. Zero-gap, dành cho bảng lớn (≥100k dòng).",
-            "noSnapshotHint": "Bỏ qua hoàn toàn dữ liệu lịch sử — chỉ bắt thay đổi từ đây trở đi. Dùng khi đã có quy trình khác load lịch sử."
-          },
-          "snapshotLockedByBulk": "Khóa schema_only — Debezium sẽ stream từ SCN đã capture, không tự snapshot.",
-          "captureHint": "Cách bắt thay đổi tự chọn theo loại CSDL ({{dbtype}} → {{method}}).",
-          "deleteHandling": "Xử lý DELETE",
-          "delete": {
-            "soft": "Soft delete (giữ row, đánh dấu __deleted)",
-            "hard": "Xóa hẳn (xóa dòng khỏi bảng đích)",
-            "softHint": "Dòng bị xóa ở nguồn vẫn giữ trong bảng đích và được gắn cờ __deleted — an toàn cho kiểm toán và khôi phục.",
-            "hardHint": "Dòng bị xóa ở nguồn được xóa hẳn khỏi bảng đích để giống hệt nguồn."
-          },
-          "parallelism": "Số luồng song song",
-          "parallelismHint": "Số task song song. Mặc định 1.",
-          "replicationSlot": "Replication slot",
-          "replicationSlotHint": "Tên slot trên PostgreSQL nguồn.",
-          "pdbName": "Pluggable database (PDB)",
-          "pdbNameHint": "Oracle CDB/PDB: tên PDB chứa bảng (vd ORCLPDB1). Debezium kết nối CDB và khai thác qua PDB.",
-          "serverId": "Server ID",
-          "serverIdHint": "Số duy nhất cho MySQL binlog reader.",
-          "serverIdAllocFailed": "Không cấp được Server ID, vui lòng nhập tay",
-          "serverIdPoolExhausted": "Đã hết Server ID khả dụng trong pool",
-          "serverIdPoolExhaustedHint": "Pool MySQL Server ID (5400–5499) đã cấp hết. Hãy xóa CDC pipeline cũ không dùng nữa hoặc nhập tay Server ID khác.",
-          "viaKafka": {
-            "label": "CDC qua Kafka buffer (2-tầng)",
-            "desc": "Khi bật: pipeline = Job A (DB-CDC → Kafka) + Job B (Kafka → Iceberg {{database}}). Kafka làm buffer chống burst, giảm áp lực nguồn khi ghi Iceberg chậm. Yêu cầu: catalog đã crawl (cần column metadata cho Job B) + admin đã cấu hình KAFKA_BOOTSTRAP_SERVERS.",
-            "warning": "Nếu bảng nào chưa có trong catalog (chưa crawl), Deploy sẽ báo lỗi với danh sách bảng thiếu. Bấm \"Refresh catalog\" ở Connection trước khi tạo."
-          },
-          "oracleDebeziumInfo": "Oracle CDC luôn đi qua Kafka bằng Debezium (Kafka Connect): nền tảng tự deploy connector, thêm bảng KHÔNG cần restart, và backfill dữ liệu cũ qua Kafka signal — KHÔNG bao giờ tạo/ghi bất kỳ object nào lên DB nguồn. Yêu cầu: catalog đã crawl (cần column metadata cho sink Iceberg).",
-          "sqlserverDebeziumInfo": "SQL Server CDC đi qua Kafka bằng Debezium (Kafka Connect): nền tảng tự deploy connector, thêm bảng KHÔNG cần restart, và tự snapshot dữ liệu hiện có. Prerequisite phía nguồn (DBA bật, chuẩn cho MỌI tool CDC): bật CDC trên database và từng bảng (sp_cdc_enable_db / sp_cdc_enable_table) + SQL Server Agent chạy. Yêu cầu: catalog đã crawl (cần column metadata cho sink Iceberg).",
-          "cdbName": "Service CDB/root",
-          "cdbNameHint": "Service của CDB root mà LogMiner kết nối (vd ORCLCDB), có thể khác service PDB dùng để quét danh mục.",
-          "additiveInitialBlocked": "Nguồn dùng chung connector với {{pipelines}}. Backfill bảng mới chưa được hỗ trợ an toàn. Chỉ chọn nhận thay đổi mới nếu không cần dữ liệu lịch sử."
-        },
-        "step4": {
-          "title": "Xem lại & triển khai",
-          "subtitle": "Kiểm tra cấu hình trước khi tạo job.",
-          "name": "Tên pipeline",
-          "namePlaceholder": "vd: orders_cdc_to_raw",
-          "description": "Mô tả",
-          "descPlaceholder": "Tùy chọn — mô tả ngắn",
-          "sinkDb": "Database đích",
-          "sinkSchema": "Schema đích",
-          "sink": "Đích",
-          "summary": {
-            "connection": "Kết nối",
-            "source": "Nguồn",
-            "sink": "Đích",
-            "tables": "Bảng",
-            "tablesCount": "{{count}} bảng",
-            "captureMethod": "Cách bắt thay đổi",
-            "snapshot": "Nạp ban đầu",
-            "initialLoadStrategy": "Chiến lược nạp lịch sử",
-            "delete": "Xử lý DELETE",
-            "parallelism": "Số luồng song song",
-            "slot": "Replication slot",
-            "serverId": "Server ID",
-            "runtime": "Môi trường chạy",
-            "rawTable": "Bảng raw (merged)",
-            "rawCdcEventTable": "Bảng raw CDC event log",
-            "namingNote": "Bảng raw merged = {{database}}.<connection>_<schema>_<table>; event log = {{database}}.cdc_<connection>_<schema>_<table>. Tên sinh tự động để đảm bảo nhất quán trên toàn nền tảng.",
-            "appendOnly": "chỉ ghi thêm"
-          },
-          "bulkWarning": "Bulk JDBC load sẽ chạy nền ngay sau khi tạo pipeline. Pipeline giữ trạng thái bulk_loading trong vài phút đến vài giờ tùy kích thước bảng (≥100k dòng). CDC streaming (Debezium) sẽ tự khởi động từ đúng SCN đó sau khi bulk xong — không mất sự kiện.",
-          "heuristic": {
-            "lagTitle": "Lag dự kiến",
-            "lagExpected": "p50 ≈ {{p50}}s · p95 ≈ {{p95}}s",
-            "lagDisclaimer": "Ước tính dựa trên phép đo nội bộ (chu kỳ commit 60 giây). Độ trễ thực tế phụ thuộc tải nguồn.",
-            "partitionTitle": "Iceberg partitioning",
-            "partitionRecommend": "Đề xuất ~{{count}} partition / table",
-            "partitionDisclaimer": "Tinh chỉnh sau khi pipeline chạy + có thống kê row-count thực tế.",
-            "runtimePathTitle": "Đường đi dữ liệu",
-            "runtimePath": "Oracle → Debezium → Kafka → StarRocks {{database}}",
-            "runtimePathHint": "Kafka tách tải đọc nguồn khỏi tốc độ ghi đích; UI theo dõi riêng độ trễ nguồn và độ trễ đích để khoanh vùng nghẽn."
-          },
-          "sinkLockedHint": "Đích do nền tảng quản lý tập trung, không đổi trong từng pipeline."
-        }
-      },
-      "deleteFailed": "Xóa CDC pipeline thất bại",
-      "pauseFailed": "Tạm dừng CDC thất bại",
-      "resumeFailed": "Tiếp tục CDC thất bại",
-      "redeployFailed": "Redeploy CDC thất bại",
-      "resetFailed": "Reset & re-sync CDC thất bại",
-      "drift": {
-        "approveFailed": "Duyệt thay đổi schema thất bại",
-        "rejectFailed": "Từ chối thay đổi schema thất bại",
-        "ignoreFailed": "Bỏ qua thay đổi schema thất bại",
-        "loading": "Đang tải thay đổi schema nguồn…",
-        "loadError": "Không đọc được danh sách thay đổi schema. Chưa có thao tác nào được thực hiện.",
-        "empty": "Không có thay đổi schema nào đang chờ xử lý.",
-        "refresh": "Làm mới danh sách",
-        "isolatedTitle": "Một hoặc nhiều nhóm ghi (slot) đang tạm cách ly",
-        "applied": "Đã áp dụng thay đổi schema và xác minh phát lại từ Kafka.",
-        "applyError": "Áp dụng chưa hoàn tất; slot vẫn giữ ở trạng thái an toàn",
-        "target": "Đích: {{table}}",
-        "slot": "Slot {{slot}}",
-        "slotUnknown": "đang xác định",
-        "recheck": "Kiểm tra lại",
-        "recheckError": "Kiểm tra lại thất bại; không áp dụng theo cấu trúc cũ.",
-        "baseline": "Cấu trúc đã chấp nhận",
-        "current": "Cấu trúc nguồn vừa kiểm",
-        "blocked": "Không tự áp dụng được",
-        "replay": "Phát lại Kafka:",
-        "replayReady": "sẵn sàng",
-        "replayChecking": "đang kiểm tra",
-        "applyNote": "Thêm cột cho phép NULL dùng ALTER ONLINE; xóa cột chỉ ngừng ghi cột đó, không xóa dữ liệu lịch sử.",
-        "fingerprintNote": "Chỉ áp dụng cho đúng cấu trúc đang hiển thị; nguồn đổi tiếp thì phải kiểm tra lại.",
-        "apply": "Xem lại & áp dụng an toàn",
-        "reading": "Đang đọc…",
-        "change": {
-          "add_column": "Thêm cột",
-          "drop_column": "Xóa cột",
-          "type_change": "Đổi kiểu dữ liệu",
-          "nullable_change": "Đổi cho phép NULL",
-          "primary_key_change": "Đổi khóa chính"
-        },
-        "stage": {
-          "detected": "Mới phát hiện",
-          "review": "Chờ duyệt",
-          "recheck": "Chờ kiểm tra lại",
-          "ddl_applied": "Đã sửa bảng đích",
-          "slot_prepared": "Đã chuẩn bị slot",
-          "offsets_reset": "Đã đặt lại vị trí đọc",
-          "verifying": "Đang xác minh",
-          "verified": "Đã xác minh",
-          "blocking": "Đang cách ly",
-          "schema_blocked": "Bị chặn do schema",
-          "stop_failed": "Dừng slot thất bại"
-        },
-        "isolatedBody": "Debezium vẫn ghi thay đổi vào Kafka nên không mất dữ liệu. Slot chỉ mở lại sau khi xác minh cấu trúc nguồn, thời hạn lưu Kafka và bảng Iceberg đích."
-      },
-      "createFirst": "Tạo pipeline đầu tiên",
-      "expansion": {
-        "title": "Mở rộng luồng CDC",
-        "checking": "Đang kiểm tra khả năng mở rộng…",
-        "model": "Một kết nối nguồn có thể phục vụ nhiều pipeline với các bảng khác nhau. Các pipeline dùng chung bộ đọc thay đổi từ nguồn.",
-        "pipelineCount": "{{count}} pipeline trên nguồn",
-        "tableCount": "{{count}} bảng đang được cấu hình",
-        "initial": "Dữ liệu hiện có + thay đổi mới",
-        "changes": "Chỉ thay đổi mới",
-        "available": "Có thể chọn",
-        "needsPreparation": "Cần chuẩn bị",
-        "reasons": {
-          "new_capture": "Chưa có capture cho nguồn này. Chọn nạp dữ liệu hiện có để tạo bản sao đầy đủ; chỉ thay đổi mới sẽ không lấy các dòng cũ chưa phát sinh thay đổi.",
-          "shared_capture": "Nguồn đã có capture. Nạp dữ liệu hiện có cho bảng bổ sung chưa được hỗ trợ an toàn. Chỉ chọn thay đổi mới khi không cần bản sao đầy đủ; thay đổi capture có thể làm các pipeline cùng nguồn gián đoạn ngắn.",
-          "schema_history_required": "Nguồn đang chỉ lưu cấu trúc của các bảng đã chọn. Cần chuẩn bị schema history cho bảng mới trước khi mở rộng, kể cả khi chỉ nhận thay đổi. Không xóa hoặc tạo lại pipeline hiện tại để vượt giới hạn này.",
-          "capture_unavailable": "Chưa kiểm tra được capture của nguồn. Hãy thử lại trước khi tạo pipeline.",
-          "capture_missing": "Nguồn đã có pipeline nhưng không tìm thấy capture tương ứng. Cần kiểm tra cấu hình và điểm tiếp tục trước khi mở rộng.",
-          "legacy": "Nguồn dùng chế độ CDC cũ, mỗi pipeline có bộ đọc riêng. Kiểm tra tài nguyên nguồn trước khi tạo thêm.",
-          "filter_review_required": "Bộ lọc nguồn hiện cần được kiểm tra để bảo đảm các bảng đang đồng bộ tiếp tục được đọc. Hãy nhờ quản trị viên xác minh phạm vi trước khi mở rộng."
-        },
-        "ownershipUnavailable": "Chưa xác minh được bảng nào đang được pipeline khác sử dụng. Hãy thử lại.",
-        "catalogUnavailable": "Không tải được danh sách bảng. Hãy thử lại; các bảng đã chọn vẫn được giữ.",
-        "tableConflict": "{{count}} bảng đã thuộc pipeline khác trên nguồn này. Mỗi bảng chỉ có một pipeline ghi vào đích để tránh ghi đè dữ liệu.",
-        "keepExisting": "Bỏ chọn bảng trùng và giữ nguyên pipeline đang đồng bộ.",
-        "page": "Trang {{page}} / {{pages}} · {{total}} bảng",
-        "previousPage": "Trang bảng trước",
-        "nextPage": "Trang bảng tiếp theo",
-        "savedNotRunning": "Đã lưu {{name}}, nhưng pipeline chưa chạy. Mở chi tiết để kiểm tra trước khi thử triển khai lại.",
-        "tableSetUnsupported": "Thêm bảng vào pipeline đang chạy được thực hiện như một thao tác có xem trước: nêu rõ capture bị tạm dừng bao lâu, bảng mới có nạp được dữ liệu lịch sử hay không, và giữ nguyên các nhóm ghi đang chạy.",
-        "searchTables": "Tìm bảng nguồn hoặc bảng đích",
-        "noMatchingTables": "Không có bảng khớp tìm kiếm.",
-        "tableMetricsUnavailable": "Chưa tải được trạng thái từng bảng. Số liệu hiện tại chưa được xác minh.",
-        "sourceNotReady": "Nguồn chưa sẵn sàng. Xem điều kiện mở rộng ở trên.",
-        "pipelineCount_one": "{{count}} pipeline trên nguồn này",
-        "pipelineCount_other": "{{count}} pipeline trên nguồn này"
-      },
-      "runtimeState": {
-        "running": "Đang chạy",
-        "snapshot": "Đang nạp ban đầu",
-        "paused": "Tạm dừng",
-        "failed": "Lỗi",
-        "unknown": "Chưa xác định",
-        "not_applicable": "Không áp dụng",
-        "available": "Đo được",
-        "stream": "Đang ghi",
-        "degraded": "Suy giảm",
-        "stopped": "Đã dừng"
-      },
-      "operations": {
-        "title": "Thao tác",
-        "kind": {
-          "add_tables": "Thêm bảng",
-          "rebalance": "Chia lại slot",
-          "resync": "Nạp lại bảng"
-        },
-        "status": {
-          "running": "Đang chạy",
-          "queued": "Chờ worker nhận",
-          "rollingBack": "Đang hoàn tác",
-          "orphaned": "Chờ worker tiếp quản",
-          "completed": "Hoàn tất",
-          "failed": "Dừng vì lỗi",
-          "rollbackFailed": "Hoàn tác dừng vì lỗi",
-          "rolled_back": "Đã hoàn tác",
-          "superseded": "Đã thay bằng lần nộp lại toàn bộ slot"
-        },
-        "stage": {
-          "planned": "Chờ worker nhận",
-          "validating": "Kiểm tra lại kế hoạch",
-          "capture_update": "Cập nhật capture",
-          "target_provision": "Tạo bảng đích",
-          "sink_deploy": "Nộp job ghi",
-          "verifying": "Xác minh job ghi",
-          "finishing": "Ghi nhận bảng mới",
-          "completed": "Đã xong",
-          "stopping": "Dừng slot cũ",
-          "submitting": "Nộp slot mới",
-          "rollback_sinks": "Dừng job ghi của bảng mới",
-          "rollback_capture": "Khôi phục danh sách bảng của capture",
-          "rollback_targets": "Xóa bảng đích đã tạo",
-          "rollback_stopping": "Dừng slot mới",
-          "rollback_submitting": "Nộp lại slot theo bố trí cũ",
-          "rollback_verifying": "Xác minh slot cũ",
-          "rolled_back": "Đã hoàn tác",
-          "reloading": "Nạp lại dữ liệu từ nguồn",
-          "resuming": "Chạy lại slot",
-          "rollback_resuming": "Chạy lại slot, bỏ qua bảng chưa nạp"
-        },
-        "itemState": {
-          "planned": "Chờ",
-          "target_ready": "Đã tạo bảng đích",
-          "sink_submitted": "Đã khởi chạy tác vụ ghi",
-          "running": "Đang ghi{{job, prefixJob}}",
-          "sink_stopped": "Đã dừng job ghi",
-          "rolled_back": "Đã hoàn tác",
-          "stopped": "Đã dừng",
-          "submitted": "Đã nộp (job {{job}})",
-          "removed": "Đã bỏ slot",
-          "loading": "Đang nạp lại (job {{job}})",
-          "published": "Đã nạp lại",
-          "loaded": "Đã nạp lại (bảng chưa có dữ liệu)",
-          "failed": "Không nạp lại được",
-          "skipped": "Bỏ qua — giữ dữ liệu cũ",
-          "left_stopped": "Để dừng (pipeline đã tạm dừng)"
-        },
-        "capture": {
-          "stopped": "Capture đã dừng",
-          "history_deleted": "Đã xóa schema history, chuẩn bị dựng lại",
-          "restarted": "Capture đã khởi động lại, đang dựng schema history",
-          "mode_restored": "Đã khôi phục snapshot.mode ban đầu",
-          "verified": "Capture chạy lại bình thường"
-        },
-        "event": {
-          "requested": "Đã nhận yêu cầu",
-          "stage": "Bắt đầu bước: {{stage}}",
-          "capture": "Capture: {{state}}",
-          "target_ready": "Đã tạo bảng đích cho {{table}}",
-          "sink_submitted": "Đã khởi chạy tác vụ ghi cho slot {{slot}}",
-          "slot_stopped": "Đã dừng slot {{slot}}",
-          "slot_submitted": "Đã khởi chạy slot {{slot}}",
-          "slot_removed": "Đã bỏ slot {{slot}}",
-          "stale_slot_removed": "Đã dừng slot {{slot}} còn sót từ lần chạy trước",
-          "history": "Nạp lịch sử: {{state}}",
-          "completed": "Hoàn tất",
-          "failed": "Dừng vì lỗi",
-          "rollback_failed": "Hoàn tác dừng vì lỗi",
-          "retry_requested": "Yêu cầu chạy tiếp",
-          "rollback_requested": "Yêu cầu hoàn tác",
-          "rolled_back": "Đã hoàn tác xong",
-          "superseded_by_resubmit": "Đã thay bằng lần nộp lại toàn bộ slot (Tiếp tục/Redeploy)",
-          "rollback_sinks_stopped": "Đã dừng job ghi của bảng mới",
-          "rollback_dropped": "Đã xóa bảng đích {{table}}",
-          "rollback_slot_stopped": "Đã dừng slot mới {{slot}}",
-          "rollback_slot_restored": "Đã nộp lại slot {{slot}} theo bố trí cũ",
-          "rollback_slot_removed": "Đã bỏ slot {{slot}}",
-          "slot_skipped": "Slot {{slot}} đã chạy từ trước, không nộp thêm",
-          "table_loading": "Bắt đầu nạp lại {{table}}",
-          "table_published": "Đã nạp lại và công bố {{table}}",
-          "table_failed": "Không nạp lại được {{table}} — bảng giữ nguyên",
-          "reload_aborted": "Dừng nạp lại giữa chừng; chạy lại slot",
-          "retry_rearmed": "Chuẩn bị nạp lại các bảng chưa xong",
-          "tables_skipped": "Bỏ qua các bảng chưa nạp (giữ dữ liệu cũ)"
-        },
-        "banner": {
-          "running": "{{kind}} ({{count}}) đang chạy — bước {{step}}/{{total}}: {{stage}}",
-          "rollingBack": "Đang hoàn tác {{kind}} — bước {{step}}/{{total}}: {{stage}}",
-          "failed": "{{kind}} dừng ở bước: {{stage}}",
-          "rollbackFailed": "Hoàn tác {{kind}} dừng ở bước: {{stage}}",
-          "completed": "{{kind}} ({{count}}) đã hoàn tất",
-          "rolledBack": "{{kind}} đã được hoàn tác",
-          "superseded": "{{kind}} đã được thay bằng lần nộp lại toàn bộ slot"
-        },
-        "viewDetails": "Xem chi tiết",
-        "dismiss": "Ẩn",
-        "workerHint": "Thao tác đang chờ worker nền nhận lại. Nếu kéo dài quá 5 phút, kiểm tra dịch vụ worker.",
-        "startedAt": "Bắt đầu {{at}} · đã chạy {{attempts}} lần",
-        "notFound": "Không tìm thấy thao tác này (có thể pipeline đã bị xóa).",
-        "loadError": "Chưa đọc được trạng thái thao tác.",
-        "steps": "Các bước",
-        "rollbackSteps": "Các bước hoàn tác",
-        "bySlot": "Theo slot",
-        "byTable": "Theo bảng",
-        "slotName": "Slot {{slot}}",
-        "timeline_one": "Nhật ký ({{count}} sự kiện)",
-        "timeline_other": "Nhật ký ({{count}} sự kiện)",
-        "error": "Lỗi",
-        "hint": {
-          "failed": "Chạy tiếp sẽ bắt đầu lại từ bước lỗi; các bước đã xong không chạy lại. Hoàn tác sẽ đưa mọi thứ về như trước khi thao tác.",
-          "rollbackFailed": "Chạy tiếp để hoàn tất việc hoàn tác từ bước lỗi.",
-          "failedByKind": {
-            "resync": "Các slot đã chạy lại. Chạy tiếp sẽ nạp lại các bảng chưa xong (bảng đã nạp xong không nạp lại). Hoàn tác sẽ kết thúc thao tác, giữ nguyên dữ liệu cũ của các bảng chưa nạp."
-          }
-        },
-        "retry": "Chạy tiếp từ bước lỗi",
-        "retryRollback": "Chạy tiếp việc hoàn tác",
-        "retryError": "Chưa chạy tiếp được",
-        "rollback": "Hoàn tác",
-        "rollbackError": "Chưa hoàn tác được",
-        "rollbackConfirmTitle": "Hoàn tác thao tác {{kind}}?",
-        "rollbackConfirm": {
-          "add_tables": "Dừng job ghi của các bảng mới, khôi phục danh sách bảng của capture (dựng lại schema history nếu thao tác đã đổi nó), rồi xóa các bảng đích do thao tác này tạo. Các bảng đang chạy khác giữ nguyên vị trí đọc; capture tạm dừng trong lúc khôi phục.",
-          "rebalance": "Dừng các job mới và nộp lại các slot đã đổi theo đúng cấu hình trước khi chia. Mỗi bảng giữ vị trí đọc riêng nên không mất và không lặp dữ liệu; các slot không đổi không bị đụng tới.",
-          "resync": "Kết thúc thao tác: dừng các lần nạp lại còn dở, bỏ qua các bảng chưa nạp được (giữ nguyên dữ liệu cũ) và bảo đảm các slot chạy lại. Các bảng đã nạp lại xong giữ dữ liệu mới."
-        },
-        "adminOnly": "Chỉ quản trị viên mới chạy tiếp hoặc hoàn tác được.",
-        "lifecycleBusy": "Đang {{kind}} (bước: {{stage}}) — đợi thao tác xong rồi thử lại",
-        "stageByKind": {
-          "resync": {
-            "validating": "Kiểm tra điều kiện nạp lại",
-            "stopping": "Tạm dừng slot chứa bảng",
-            "verifying": "Xác minh slot đã chạy lại",
-            "rollback_verifying": "Xác minh slot đã chạy lại"
-          }
-        },
-        "timeline": "Diễn biến ({{count}})"
-      },
-      "resync": {
-        "menuItem": "Nạp lại toàn bộ bảng (Reset & Resync)",
-        "tableButton": "Nạp lại",
-        "tableButtonTitle": "Nạp lại bảng này từ nguồn",
-        "tableButtonAria": "Nạp lại {{table}} từ nguồn",
-        "actionsColumn": "Thao tác",
-        "confirmAllTitle": "Nạp lại toàn bộ {{count}} bảng từ nguồn?",
-        "confirmTableTitle": "Nạp lại {{table}} từ nguồn?",
-        "confirmBody": "Slot chứa bảng sẽ tạm dừng. Mỗi bảng được đọc lại toàn bộ từ nguồn vào một nhánh riêng và chỉ thay dữ liệu đang phục vụ sau khi đã kiểm đủ số dòng — người đọc vẫn thấy dữ liệu cũ tới lúc đó, cấu trúc bảng giữ nguyên. Sau đó slot chạy lại và phát lại thay đổi từ Kafka nên không mất thay đổi nào. Nguồn chịu một lần đọc toàn bảng.",
-        "confirm": "Nạp lại",
-        "started": "Đã bắt đầu nạp lại — theo dõi tiến độ trong cửa sổ thao tác",
-        "failed": "Không bắt đầu được việc nạp lại",
-        "notActive": "Chỉ nạp lại khi pipeline đang chạy",
-        "typeName": "Gõ {{name}} để xác nhận",
-        "tablesFootnote": "Nạp lại tạm dừng slot chứa bảng, đọc lại toàn bộ bảng từ nguồn vào một nhánh riêng và chỉ thay dữ liệu đang phục vụ sau khi kiểm đủ số dòng; cấu trúc bảng giữ nguyên, các slot khác vẫn chạy. Thay đổi schema được xử lý ở tab Thay đổi cấu trúc. Thêm bảng dùng nút ở trên: thao tác có xem trước tác động và không đụng tới các nhóm ghi đang chạy."
-      },
-      "confirmPauseTitle": "Tạm dừng CDC \"{{name}}\"?",
-      "confirmPauseBody": "Ngừng đọc thay đổi từ nguồn cho tới khi bấm Tiếp tục. Dữ liệu đích sẽ chậm dần theo thời gian tạm dừng.",
-      "confirmRedeployTitle": "Triển khai lại CDC \"{{name}}\"?",
-      "confirmRedeployBody": "Mọi tác vụ đọc/ghi của pipeline sẽ dừng rồi khởi chạy lại từ cấu hình hiện tại. Đích có thể trễ vài phút.",
-      "health": {
-        "runFailed": "Kiểm tra sức khỏe thất bại",
-        "title": "Nghiệm thu CDC",
-        "subtitle": "Bấm nút để kiểm tra connector, offset, Kafka lag, bảng đích Iceberg và kết quả đối soát nguồn–đích.",
-        "running": "Đang chạy…",
-        "run": "Chạy kiểm tra sức khỏe",
-        "empty": "Chưa có kết quả — bấm \"Chạy kiểm tra sức khỏe\" để nghiệm thu.",
-        "overall": "Tổng quát",
-        "ranAt": "Chạy lúc {{at}} ({{ago}})",
-        "detail": "Chi tiết"
-      }
     },
     "tablesCount": "{{count}} bảng",
     "triggerFailed": "Chạy pipeline thất bại",
@@ -5571,33 +4771,6 @@
       "notConnected": "Chưa kết nối",
       "remediation": "Khắc phục"
     },
-    "cdc": {
-      "title": "Pipeline dữ liệu CDC",
-      "brokers": "{{n}} broker",
-      "runningJobs": "{{n}} job",
-      "notConfigured": "n/a",
-      "streaming": "đang stream",
-      "snapshot": "snapshot",
-      "stalled": "nghẽn",
-      "failed": "lỗi",
-      "paused": "tạm dừng",
-      "pendingDrifts": "{{n}} thay đổi schema chờ xử lý",
-      "noPipelines": "Chưa có pipeline CDC nào.",
-      "errors": "{{n}} lỗi",
-      "retryTooltip": "Đã tự khởi động lại {{n}} lần (backoff lũy thừa)",
-      "sampleStale": "Không có mẫu mới trong {{n}}s — bộ thu thập metrics có thể đang trễ hoặc đã dừng.",
-      "state": {
-        "streaming": "Đang stream",
-        "snapshot": "Snapshot",
-        "stalled": "Nghẽn",
-        "failed": "Lỗi",
-        "paused": "Tạm dừng",
-        "idle": "Nghỉ",
-        "unknown": "Chưa xác minh",
-        "degraded": "Suy giảm",
-        "stale": "Số liệu đã cũ"
-      }
-    },
     "minio": {
       "cardTitle": "MinIO — Lưu trữ đối tượng",
       "online": "Đang hoạt động",
@@ -5609,7 +4782,6 @@
       "purpose": {
         "iceberg": "Bảng lakehouse (Iceberg)",
         "warehouse": "Warehouse (Iceberg)",
-        "checkpoints": "CDC checkpoints",
         "rawdata": "Dữ liệu thô",
         "starrocks": "Lưu trữ StarRocks",
         "assets": "Tài nguyên nền tảng"
@@ -5821,47 +4993,9 @@
           }
         ]
       },
-      "cdc": {
-        "title": "Pipeline dữ liệu CDC",
-        "intro": "CDC (Change Data Capture) = bắt thay đổi dữ liệu từ nguồn (Oracle) theo thời gian thực và đẩy vào lakehouse. Card này theo dõi sức khỏe luồng Oracle→Kafka→SeaTunnel→Iceberg.",
-        "terms": [
-          {
-            "k": "Kafka",
-            "v": "Hàng đợi message phân tán — đệm dữ liệu thay đổi giữa nguồn và đích, cho phép phát lại (replay) khi sự cố. 'broker' = một node Kafka."
-          },
-          {
-            "k": "SeaTunnel",
-            "v": "Công cụ đồng bộ dữ liệu — đọc từ Kafka, ghi (upsert) vào bảng Iceberg. 'jobs' = số luồng đang chạy."
-          },
-          {
-            "k": "streaming / snapshot",
-            "v": "snapshot = đang sao chép toàn bộ dữ liệu ban đầu. streaming = đã xong, đang theo dõi thay đổi liên tục (trạng thái bình thường)."
-          },
-          {
-            "k": "stalled (nghẽn)",
-            "v": "Job còn sống nhưng dữ liệu KHÔNG chảy vào lake dù nguồn vẫn đẩy — kẹt trước đích. Cần xem ngay."
-          },
-          {
-            "k": "failed / paused",
-            "v": "failed = lỗi, đã dừng. paused = tạm dừng (thường do tự khởi động lại quá 3 lần)."
-          },
-          {
-            "k": "events/s",
-            "v": "Số dòng thay đổi ghi vào lake mỗi giây — thông lượng."
-          },
-          {
-            "k": "retry (↻)",
-            "v": "Số lần hệ thống tự khởi động lại job sau lỗi (backoff lũy thừa)."
-          },
-          {
-            "k": "schema drift",
-            "v": "Nguồn đổi cấu trúc bảng (thêm/xóa cột). 'pending' = thay đổi chờ admin duyệt áp dụng."
-          }
-        ]
-      },
       "iceberg": {
         "title": "Bảo trì Iceberg",
-        "intro": "Apache Iceberg là định dạng bảng của lakehouse. CDC ghi liên tục tạo RẤT nhiều file nhỏ + snapshot → query chậm dần và tốn dung lượng nếu không dọn. 3 job này dọn định kỳ ban đêm qua Dagster.",
+        "intro": "Apache Iceberg là định dạng bảng của lakehouse. Mỗi lần nạp tạo thêm file + snapshot → query chậm dần và tốn dung lượng nếu không dọn. 3 job này dọn định kỳ ban đêm qua Dagster.",
         "terms": [
           {
             "k": "Expire snapshots",
@@ -5982,9 +5116,6 @@
     "clone": "Nhân bản",
     "delete": "Xóa",
     "allTypes": "Tất cả loại",
-    "cdcStreamingTitle": "CDC pipeline là streaming — không có \"run\" theo lịch",
-    "cdcStreamingDesc": "Biểu đồ này đếm pipeline runs (batch), không áp dụng cho CDC. Mở trang chi tiết của một CDC pipeline để xem throughput, lag và lỗi theo thời gian.",
-    "openFirstCdc": "Mở CDC pipeline đầu tiên →",
     "nameAndPromqlRequired": "Tên + PromQL bắt buộc",
     "ruleUpdated": "Đã cập nhật rule",
     "ruleCreated": "Đã tạo rule mới",
@@ -6110,7 +5241,6 @@
     "colRunNumber": "Lượt #",
     "colStarted": "Bắt đầu",
     "colOpenRun": "Chi tiết",
-    "cdcStreamingHint": "CDC pipeline là streaming — không có \"run\" theo lịch. Xem throughput / lag trong trang chi tiết của từng CDC pipeline (Pipelines → chọn CDC).",
     "noRunsMatchFilter": "Không có lượt chạy nào khớp bộ lọc.",
     "noRunsYet": "Chưa có lượt chạy nào.",
     "details": "Chi tiết",
@@ -6814,7 +5944,6 @@
   },
   "addNewTables": {
     "errorNoTables": "Chọn ít nhất một bảng để thêm",
-    "errorCdcMissingPk": "Các bảng sau chưa có Primary Key trong catalog: {{names}}. Vui lòng mở wizard CDC để chỉ định.",
     "success": "Đã thêm {{count}} bảng vào pipeline \"{{name}}\"",
     "errorPatch": "Thêm thất bại: {{msg}}",
     "title": "Thêm bảng mới vào pipeline",
@@ -6822,12 +5951,11 @@
     "sectionTables": "Bảng mới",
     "sectionPipeline": "Thêm vào pipeline",
     "autoPatternTitle": "{{count}} pipeline pattern-mode tự pick up không cần thao tác:",
-    "emptySelectable": "Không có pipeline explicit/CDC nào dùng connection này.",
+    "emptySelectable": "Không có pipeline nào chọn bảng cụ thể từ connection này.",
     "createNew": "Tạo pipeline mới",
     "later": "Để sau",
     "submit": "Thêm {{count}} bảng",
-    "tableCount": "{{count}} bảng",
-    "errorCdcView": "CDC không bắt được thay đổi trên view: {{names}}. Bỏ chọn các view này, hoặc thêm chúng vào một pipeline batch."
+    "tableCount": "{{count}} bảng"
   },
   "schemaChangeReview": {
     "title": "Thay đổi cấu trúc cột nguồn",
@@ -7454,14 +6582,6 @@
       "run": "Trạng thái chạy",
       "runHint": "Đang chạy · Lỗi · Thành công · Chưa chạy"
     },
-    "cdc": {
-      "source": "Kết nối nguồn",
-      "sourceHint": "Một luồng gắn cứng vào một CSDL",
-      "dbType": "Loại cơ sở dữ liệu",
-      "dbTypeHint": "Oracle · SQL Server · MySQL…",
-      "stage": "Giai đoạn",
-      "stageHint": "Nạp ban đầu · Đang đồng bộ · Tạm dừng"
-    },
     "transform": {
       "subject": "Chuyên đề",
       "subjectHint": "Nhóm nghiệp vụ sở hữu model",
@@ -7489,8 +6609,6 @@
     "metrics": "Chỉ số vận hành",
     "batchRunning": "Run batch đang chạy",
     "batchDescription": "{{waiting}} run đang chờ · {{enabled}} cấu hình batch được bật.",
-    "cdcEnabled": "Cấu hình CDC được bật",
-    "cdcDescription": "Số cấu hình đang bật; chưa phản ánh độ trễ luồng CDC.",
     "issueCount": "Lỗi cần kiểm tra",
     "issueDescription": "Lỗi ở lần chạy mới nhất của từng bảng và pipeline.",
     "reviewIssues": "Xem danh sách lỗi",
@@ -7538,7 +6656,6 @@
     "target": "Bảng đích",
     "recordedError": "Trích thông báo lỗi",
     "nextAction": "Kiểm tra thông báo và log của run, xác định nguyên nhân trước khi quyết định chạy lại.",
-    "openCdc": "Mở pipeline CDC",
     "openRun": "Mở đúng run",
     "resultCount": "Hiển thị {{shown}} / {{total}} lỗi",
     "previous": "Trước",
@@ -7567,8 +6684,6 @@
     "sync_mode": "Chế độ nạp của pipeline",
     "schedule_type": "Cách kích hoạt",
     "allSystems": "Tất cả hệ thống",
-    "allTypes": "Batch và CDC",
-    "allDbTypes": "Tất cả loại nguồn",
     "period": "Hoạt động gần nhất",
     "latest": "Không giới hạn ngày",
     "last30d": "30 ngày qua",
@@ -7586,7 +6701,6 @@
     "definitions": "Định nghĩa số liệu và phạm vi",
     "counting": "Mỗi pipeline chỉ đếm một lần theo run gần nhất. Bảng được đếm theo cấu hình pipeline + nguồn + đích; cùng bảng nguồn được nạp qua hai pipeline tạo hai cấu hình. “Nạp thành công” là trạng thái hoàn tất đã ghi nhận, không mặc nhiên đồng nghĩa đã đối soát đúng. Bảng đang chờ bước hoàn tất/publish không được tính thành công.",
     "periodHelp": "Khoảng thời gian kiểm tra thời điểm kết thúc/quan sát của lần thử mới nhất, không cộng dồn retry. Đối tượng có kết quả cũ hơn kỳ được xếp “Không hoạt động trong kỳ”; mẫu số vẫn là toàn bộ cấu hình trong bộ lọc. Đang chạy/chờ tiếp tục được hiển thị dù bắt đầu trước kỳ.",
-    "cdcHelp": "CDC được thống kê cấu hình riêng; chưa có chứng cứ đồng bộ liên tục theo từng bảng trong báo cáo này nên không cộng CDC đang bật vào số nạp thành công. Mở pipeline CDC để kiểm tra trạng thái và độ trễ.",
     "systemHelp": "Nhãn hệ thống lấy từ tiền tố hệ thống đã cấu hình trên kết nối, không suy đoán từ tên pipeline. Nhóm theo kết nối giữ riêng từng nguồn vật lý. Chế độ “mixed” nghĩa là pipeline có nhiều chế độ nạp ở các bảng.",
     "breakdown": "Phân tích đa chiều",
     "groupBy": "Nhóm theo",
@@ -7609,8 +6723,7 @@
       "canceled": "Đã hủy",
       "not_run": "Chưa có lần chạy bảng/run tương ứng",
       "no_activity": "Không hoạt động trong kỳ",
-      "unknown": "Chưa xác định",
-      "cdc_configured": "CDC · chỉ có cấu hình trong báo cáo"
+      "unknown": "Chưa xác định"
     },
     "verifiedBadge": "Đối soát MATCH",
     "pipelineLevel": "Pipeline",

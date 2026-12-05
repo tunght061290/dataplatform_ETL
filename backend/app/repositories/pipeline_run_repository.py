@@ -211,7 +211,7 @@ class PipelineRunRepository:
         có new runs chèn vào lúc user đang scroll. Trả tuple
         `(PipelineRun, pipeline_name, pipeline_type)` để FE render mà không
         cần thêm round-trip fetch pipeline. Dùng index `idx_runs_created_at_id`
-        (migration 020). [M14] pipeline_type cho Batch/CDC filter.
+        (migration 020).
 
         - `limit` đã hard-cap ở service (1..200), repo không re-validate.
         - `statuses` rỗng/None → không filter (tất cả status).

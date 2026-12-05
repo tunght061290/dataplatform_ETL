@@ -70,14 +70,9 @@ _EVENT_ROUTES: dict[str, tuple[str, str]] = {
     "DQ_OWNER_ALERT": ("dq", "failure"),
     # Schema drift
     "SCHEMA_CHANGE": ("drift", "failure"),
-    "CDC_DRIFT_STALE": ("drift", "failure"),
     # Reconciliation
     "RECONCILIATION_UNMATCH": ("reconcile", "failure"),
     "RECONCILIATION_ERROR": ("reconcile", "failure"),
-    # CDC streaming
-    "CDC_LAG_WARNING": ("cdc", "failure"),
-    "CDC_LAG_ERROR": ("cdc", "failure"),
-    "CDC_PIPELINE_FAILED": ("cdc", "failure"),
     # Platform infrastructure. `sensor_watchdog` and `health_checker` have
     # raised ALERT_FIRING for months with no route to map it onto, which is
     # why an OOM-stalled daemon never reached Telegram.
@@ -97,7 +92,6 @@ ROUTE_KEYS: tuple[str, ...] = (
     "dq",
     "drift",
     "reconcile",
-    "cdc",
     "infra",
     "snapshot_ssh",
     "catalog",

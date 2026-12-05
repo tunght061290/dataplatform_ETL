@@ -318,7 +318,7 @@ def _notification_advisories(notifications: Iterable[Any]) -> list[dict[str, Any
         meta = _json(row.get("event_metadata"))
         kind = meta.get("kind")
         if kind not in {"new_tables_detected", "schema_columns_changed"}:
-            # Batch/CDC schema changes are read from their own history.
+            # Batch schema changes are read from their own history.
             continue
         resource = str(meta.get("connection_id") or row.get("resource_id") or "")
         diff = {key: meta.get(key) for key in ("new_tables", "changes", "totals", "count", "truncated") if key in meta}
@@ -354,7 +354,7 @@ def normalize_digest_snapshot(
     window_start: datetime, window_end: datetime, now: datetime | None = None,
     revisions: Iterable[Any] = (), publish_intents: Iterable[Any] = (),
     snapshot_instances: Iterable[Any] = (), snapshot_files: Iterable[Any] = (),
-    cdc_metrics: Iterable[Any] = (), schema_drifts: Iterable[Any] = (), notifications: Iterable[Any] = (),
+    schema_drifts: Iterable[Any] = (), notifications: Iterable[Any] = (),
     readiness_checks: Iterable[Any] = (),
     timezone_name: str = "Asia/Ho_Chi_Minh",
 ) -> dict[str, Any]:
@@ -580,27 +580,6 @@ def normalize_digest_snapshot(
                     result["status"] = "waiting_source"
         output_runs.append(output)
 
-    latest_metrics: dict[str, dict[str, Any]] = {}
-    for row in cdc_metrics:
-        metric = _record(row)
-        pid = str(metric["pipeline_id"])
-        observed = _time(metric.get("observed_at"))
-        if observed and observed <= now and (pid not in latest_metrics or observed > _time(latest_metrics[pid].get("observed_at"))):
-            latest_metrics[pid] = metric
-    cdc = []
-    for pipe in pipes:
-        if pipe.get("pipeline_type") != "cdc" or pipe.get("status") != "active":
-            continue
-        metric = latest_metrics.get(str(pipe["id"]))
-        state = "unknown"
-        if metric and (now - _time(metric["observed_at"])).total_seconds() <= 900:
-            if metric.get("error_count") or metric.get("last_error"):
-                state = "failed"
-            elif metric.get("phase") == "stream" and metric.get("source_lag_ms") is not None and metric.get("target_lag_ms") is not None:
-                state = "streaming" if max(metric["source_lag_ms"], metric["target_lag_ms"]) <= 300000 else "delayed"
-            else:
-                state = "initializing"
-        cdc.append({"pipeline_id": str(pipe["id"]), "pipeline_name": pipe.get("name"), "status": state, "metric": metric})
     advisories = []
     for row in schema_drifts:
         drift = _record(row)
@@ -615,7 +594,7 @@ def normalize_digest_snapshot(
     advisories.extend(_notification_advisories(notifications))
     return {"pipelines": output_pipes, "runs": output_runs, "observed_at": now,
             "window_start": window_start, "window_end": window_end,
-            "schema_advisories": advisories, "cdc": cdc, "warnings": []}
+            "schema_advisories": advisories, "warnings": []}
 
 
 async def collect_digest_snapshot(db: Any, *, window_start: datetime, window_end: datetime,
@@ -662,7 +641,6 @@ async def collect_digest_snapshot(db: Any, *, window_start: datetime, window_end
     snapshots = list((await db.scalars(select(SnapshotInstance).where(SnapshotInstance.observed_at >= since))).all())
     snapshot_ids = [s.id for s in snapshots]
     files = list((await db.scalars(select(SnapshotFile).where(SnapshotFile.snapshot_id.in_(snapshot_ids)))).all()) if snapshot_ids else []
-    metrics: list[Any] = []  # no CDC streams in the batch platform
     drifts = list((await db.scalars(select(BatchSchemaDrift).where(BatchSchemaDrift.detected_at >= window_start, BatchSchemaDrift.detected_at < window_end))).all())
     notifications = (await db.execute(select(
         Notification.event_type, Notification.severity, Notification.resource_id,
@@ -684,6 +662,6 @@ async def collect_digest_snapshot(db: Any, *, window_start: datetime, window_end
     ).join(Connection, Connection.id == PipelineReadinessCheck.connection_id))).mappings().all()
     return normalize_digest_snapshot(pipes, tables, runs, table_runs, window_start=window_start,
         window_end=window_end, now=now, revisions=revisions, publish_intents=intents,
-        snapshot_instances=snapshots, snapshot_files=files, cdc_metrics=metrics,
+        snapshot_instances=snapshots, snapshot_files=files,
         schema_drifts=drifts, notifications=notifications, readiness_checks=readiness_checks,
         timezone_name=timezone_name)

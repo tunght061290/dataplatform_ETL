@@ -94,7 +94,6 @@ async def activity(session, hours=24):
     # Current stock and historical flow are explicit and independently named.
     stocks = (await session.execute(select(
         func.count().filter(Pipeline.pipeline_type == 'batch').label('batch_enabled'),
-        func.count().filter(Pipeline.pipeline_type == 'cdc').label('cdc_enabled'),
     ).where(Pipeline.status == 'active'))).mappings().one()
     runs = (await session.execute(select(
         func.count().filter(PipelineRun.status == 'running').label('batch_running'),

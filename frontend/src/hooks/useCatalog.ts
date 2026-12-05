@@ -28,7 +28,7 @@ const qkFreshness = (id: string, ttl: number) =>
 export interface TablesParams {
   schema?: string;
   search?: string;
-  // CDC pickers pass 'TABLE' — LogMiner cannot capture a view.
+  // Pickers may restrict to tables or views.
   object_type?: 'TABLE' | 'VIEW';
   page?: number;
   page_size?: number;

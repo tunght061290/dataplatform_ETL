@@ -468,7 +468,7 @@ def test_hourly_scheduler_serves_a_source_on_its_own_hours() -> None:
 
 
 def test_scheduler_ignores_pipelines_that_are_not_direct_snapshot() -> None:
-    assert windows_due_now({"kind": "cdc", "operating_mode": "direct"}, "12") == []
+    assert windows_due_now({"kind": "other", "operating_mode": "direct"}, "12") == []
     assert windows_due_now({"kind": "snapshot_ssh", "operating_mode": "shadow"}, "12") == []
     assert windows_due_now(None, "12") == []
 

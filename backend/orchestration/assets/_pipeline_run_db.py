@@ -1011,9 +1011,8 @@ async def ensure_sink_namespace(pipeline_id: str) -> None:
 
     SeaTunnel Iceberg connector chỉ `createTable` chứ KHÔNG `createNamespace`
     → nếu namespace bị xoá / chưa bootstrap thì submit-job fail với
-    `NoSuchNamespaceException` (Handle save mode failed). CDC service đã
-    `ensure_namespace` (cdc_oracle.pipeline_service); batch trước đây ngầm dựa vào
-    bootstrap `init-starrocks.sh` nên fragile. Self-heal cho parity với CDC.
+    `NoSuchNamespaceException` (Handle save mode failed). Trước đây batch ngầm
+    dựa vào bootstrap `init-starrocks.sh` nên fragile; giờ tự tạo namespace.
     Idempotent — `ensure_namespace` swallow AlreadyExists. (audit 2026-05-31)
     """
     conn = await asyncpg.connect(asyncpg_dsn())

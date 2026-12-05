@@ -42,7 +42,7 @@ async def get_pipe(db, pid, lock=False):
     pipe = await db.scalar(statement)
     if pipe is None:
         raise NotFoundException("Pipeline không tồn tại.")
-    if pipe.pipeline_type == "cdc" or pipe.snapshot_config is not None:
+    if pipe.snapshot_config is not None:
         raise ValidationException("Chức năng này dành cho batch ingestion.")
     return pipe
 

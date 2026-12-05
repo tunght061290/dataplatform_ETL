@@ -1469,16 +1469,6 @@ class PipelineRunService:
         pipe = await self.pipe_repo.get_by_id(pipeline_id)
         if not pipe:
             raise NotFoundException(f"Pipeline {pipeline_id} không tồn tại")
-        # A CDC pipeline has no batch run to enqueue: its writers are long
-        # lived and controlled by pause/resume/redeploy. Queueing one here
-        # would generate a batch HOCON against a target a stream already owns.
-        # The UI never offers this, but the route did.
-        ptype = (pipe.pipeline_type or "batch").strip().lower()
-        if ptype != "batch":
-            raise ValidationException(
-                f"Pipeline {pipe.name!r} thuộc loại {ptype!r}; không chạy được "
-                "như một run batch. Dùng điều khiển riêng của luồng đó."
-            )
         if pipe.snapshot_config is not None:
             raise ValidationException(
                 "HRM Snapshot SSH dùng nút 'Đồng bộ ngay' riêng để worker .97 "
@@ -3141,7 +3131,7 @@ class PipelineRunService:
 
         Returns (items, next_cursor). `next_cursor=None` when feed is
         exhausted. Items shape `(PipelineRun, pipeline_name, pipeline_type)` —
-        denormalized in the SQL join. [M14] pipeline_type for Batch/CDC filter.
+        denormalized in the SQL join.
         """
         decoded = _decode_cursor(cursor) if cursor else None
         # Fetch limit+1 so we can tell whether there's a next page without

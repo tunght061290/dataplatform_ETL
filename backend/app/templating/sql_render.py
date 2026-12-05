@@ -252,7 +252,7 @@ def _make_builtins(ctx: RenderContext, var_lookup) -> dict[str, Any]:
         days: int = 0, months: int = 0, years: int = 0,
         hours: int = 0, minutes: int = 0, seconds: int = 0,
     ) -> datetime:
-        """Datetime offset — hỗ trợ batch hourly/CDC."""
+        """Datetime offset — hỗ trợ batch theo giờ."""
         if d is None:
             base = run_datetime
         elif isinstance(d, datetime):

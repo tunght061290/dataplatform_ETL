@@ -126,8 +126,6 @@ def _scheduled_times(pipe, day, tz, by_pipeline, seen=None):
     if pid in seen:
         return None, "dependency_cycle"
     seen.add(pid)
-    if pipe.get("pipeline_type", "batch") == "cdc":
-        return None, "cdc"
     if pipe.get("status", "active") != "active":
         return None, "inactive"
     if _T0.search(str(pipe.get("name") or "")):

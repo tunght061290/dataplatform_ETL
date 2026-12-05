@@ -34,11 +34,7 @@ import {
   useRunPipelineReconciliation,
   useUpdatePipeline,
 } from '@/hooks/usePipelines';
-import type {
-  Pipeline,
-  ReconciliationLogItem,
-  ReconciliationStatus,
-} from '@/types/pipeline';
+import type { Pipeline, ReconciliationStatus } from '@/types/pipeline';
 import { cn } from '@/lib/utils';
 import { formatAppDateTime } from '@/lib/formatters';
 
@@ -260,9 +256,8 @@ function ReconciliationHistoryCard({ pipe, enabled }: HistoryProps) {
   const { t } = useTranslation();
   const runMu = useRunPipelineReconciliation();
   // Always fetched. The toggle controls the *daily schedule*, not whether
-  // results exist: on-demand runs write the same log, and on the CDC canary
-  // 162 content-reconciliation results sat here invisible because the
-  // schedule was off.
+  // results exist: on-demand runs write the same log, and results stayed
+  // invisible while the schedule was off.
   const { data, isLoading, error } = usePipelineReconciliationLogs(
     pipe.id,
     30,
@@ -431,7 +426,7 @@ function ReconciliationHistoryCard({ pipe, enabled }: HistoryProps) {
                       className="inline-flex items-center gap-1"
                       title={t('pipelines.detail.recon.modeColHint', {
                         defaultValue:
-                          'CÁCH ĐO ĐỐI SOÁT (không phải sync mode). Có 3 cách:\n· Theo job — đọc bộ đếm SeaTunnel runtime, không query DB\n· Theo offset — so vị trí đọc/ghi CDC\n· Đếm lại DB — SELECT COUNT(*) trên cả 2 DB, chậm nhất nhưng chính xác nhất\nKhông liên quan tới chế độ Đầy đủ / Nạp bù ở pipeline.',
+                          'CÁCH ĐO ĐỐI SOÁT (không phải sync mode). Có 2 cách:\n· Theo job — đọc bộ đếm SeaTunnel runtime, không query DB\n· Đếm lại DB — SELECT COUNT(*) trên cả 2 DB, chậm hơn nhưng chính xác nhất\nKhông liên quan tới chế độ Đầy đủ / Nạp bù ở pipeline.',
                       })}
                     >
                       {t('pipelines.detail.recon.modeColV2', {
@@ -487,33 +482,10 @@ function ReconciliationHistoryCard({ pipe, enabled }: HistoryProps) {
                       </TableCell>
                       <TableCell>
                         {/* Comparison mode — dịch cụ thể theo cơ chế:
-                            - light_offset: so vị trí đọc/ghi CDC, nhanh nhất
                             - transport_count: đọc bộ đếm SeaTunnel đã ghi
                               lúc chạy, không query lại DB
                             - count (mặc định): SELECT COUNT(*) trên cả 2 DB */}
-                        {row.comparison_mode === 'light_offset' ? (
-                          <span
-                            className="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-700"
-                            title={t('pipelines.detail.recon.modeCaptureObservationHint', {
-                              defaultValue: 'Chỉ quan sát capture và vị trí đọc. Chưa đối chiếu dữ liệu nguồn với đích; không chứng minh dữ liệu khớp.',
-                            })}
-                          >
-                            {t('pipelines.detail.recon.modeLightV2', { defaultValue: 'Theo offset' })}
-                          </span>
-                        ) : row.comparison_mode === 'cdc_content_count' ? (
-                          <span className="inline-flex flex-col items-start gap-0.5">
-                            <span
-                              className="inline-flex items-center rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
-                              title={t('pipelines.detail.recon.modeContentHint', {
-                                defaultValue:
-                                  'Đếm nguồn 2 lần và đích 2 lần lúc hàng đợi rỗng, xác nhận capture đã đọc tới mốc đếm, rồi so từng giá trị của các dòng mẫu ở hai đầu khóa.',
-                              })}
-                            >
-                              {t('pipelines.detail.recon.modeContent', { defaultValue: 'Đối soát nội dung' })}
-                            </span>
-                            <ContentEvidence row={row} />
-                          </span>
-                        ) : row.comparison_mode === 'transport_count' ? (
+                        {row.comparison_mode === 'transport_count' ? (
                           <span
                             className="inline-flex items-center rounded border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[11px] text-cyan-700"
                             title={t('pipelines.detail.recon.modeTransportHintV2', {
@@ -596,39 +568,3 @@ function ReconciliationHistoryCard({ pipe, enabled }: HistoryProps) {
 /** What a content reconciliation actually measured: sample coverage and
  * whether the capture had read up to the moment of the count. A MATCH over
  * 200 rows of a large table is a narrower claim than the badge alone says. */
-function ContentEvidence({ row }: { row: ReconciliationLogItem }) {
-  const { t } = useTranslation();
-  const ev = row.evidence;
-  if (!ev) return null;
-  const sample = ev.sample ?? {};
-  const capture = ev.capture;
-  const parts: string[] = [];
-  if (sample.reason === 'empty') {
-    parts.push(t('pipelines.detail.recon.evidence.empty', { defaultValue: 'bảng rỗng cả hai đầu' }));
-  } else if (sample.checked) {
-    parts.push(
-      t('pipelines.detail.recon.evidence.sample', {
-        defaultValue: 'mẫu {{checked}} dòng ≈ {{coverage}}%',
-        checked: sample.checked,
-        coverage:
-          ev.coverage_percent == null
-            ? '?'
-            : Number(ev.coverage_percent).toLocaleString('vi-VN', { maximumSignificantDigits: 3 }),
-      }),
-    );
-  }
-  if (capture?.caught_up === true) {
-    parts.push(t('pipelines.detail.recon.evidence.captureOk', { defaultValue: 'capture đã đọc tới mốc đếm' }));
-  } else if (capture) {
-    parts.push(t('pipelines.detail.recon.evidence.captureUnknown', { defaultValue: 'chưa xác nhận vị trí capture' }));
-  }
-  if (!parts.length) return null;
-  return (
-    <span
-      className="text-[10px] leading-tight text-muted-foreground"
-      title={capture?.reason ?? undefined}
-    >
-      {parts.join(' · ')}
-    </span>
-  );
-}

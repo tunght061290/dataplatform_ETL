@@ -179,7 +179,7 @@ def conn_params_from_connection(conn) -> dict[str, Any]:
 
 def _connect_oracle_sync(params: dict[str, Any]) -> Any:
     """Sync oracledb connection (thick mode) — chạy trong to_thread.
-    Cùng pattern catalog_crawler._oracle_open_db / cdc drift_service."""
+    Cùng pattern catalog_crawler._oracle_open_db / source_schema_reader."""
     import oracledb
 
     from app.core.oracle_client import ensure_thick_mode

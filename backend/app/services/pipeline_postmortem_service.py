@@ -396,7 +396,7 @@ class PipelinePostmortemService:
             #
             # So a stale/missing snapshot only counts as a real failure when the
             # TABLE is full_load (MUST be rewritten) OR the SeaTunnel job itself
-            # failed (fallback_error set). Otherwise (incremental/CDC table +
+            # failed (fallback_error set). Otherwise (incremental table +
             # job OK) → success rows_written=0 ("không có dữ liệu mới").
             # Granularity is PER-TABLE (pipeline_tables.sync_mode); pipeline-
             # level sync_mode is only a fallback for legacy rows. ⚠️ Dùng
@@ -545,7 +545,7 @@ class PipelinePostmortemService:
                     and r["sync_mode"] != "full_load"
                     and not row_fallback_error
                 ):
-                    # Incremental/CDC TABLE + job OK + snapshot CŨ (bảng ĐÃ từng
+                    # Incremental TABLE + job OK + snapshot CŨ (bảng ĐÃ từng
                     # commit, chỉ là không có dữ liệu mới lần này) → success 0 rows.
                     # ⚠️ CHỈ 'stale_snapshot' (bảng tồn tại + có snapshot cũ) mới
                     # lenient. 'no_snapshot' (NoSuchTable / chưa có snapshot nào)

@@ -12,8 +12,8 @@ export interface CatalogColumnInfo {
   data_type: string;
   nullable?: boolean;
   is_pii?: boolean;
-  // [Module4 P1-10 / 2026-05-19] PK flag from catalog crawler — used by CDC
-  // wizard Step 2 to pre-select PK columns from information_schema instead of
+  // [Module4 P1-10 / 2026-05-19] PK flag from catalog crawler — lets the
+  // wizard pre-select key columns from information_schema instead of
   // guessing by name. Optional because legacy cache rows pre catalog_crawler
   // update (2026-05-14) lack the field; consumers must treat missing as false.
   is_primary_key?: boolean;
@@ -29,7 +29,7 @@ export interface SourceTableCache {
   columns: CatalogColumnInfo[];
   last_crawled_at: string;
   // [2026-10-13] Oracle views are cached too (crawl_filter.include_views or a
-  // lookup by name). Batch reads them; CDC cannot capture a view.
+  // lookup by name).
   object_type?: 'TABLE' | 'VIEW';
   source_object_status?: string | null;
 }

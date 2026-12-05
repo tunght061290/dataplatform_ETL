@@ -5,7 +5,6 @@ Runs source vs dest comparison(s) for a pipeline and writes one row per
 rule into `reconciliation_log`. Called by:
 - `reconciliation_trigger_sensor` (event-driven after ingest succeeds,
   with grace delay for late-arriving rows)
-- `cdc_reconciliation_schedule_sensor` (T+1 cadence for CDC)
 - UI "Run now" endpoint (manual, sets flag_scheduled=False)
 
 Per-table rules (migration 061)
@@ -1035,22 +1034,6 @@ def _classify_full(
     """
     # Count axis first.
     counts_match = src.count == dest.count
-    if not counts_match and pipeline.pipeline_type == "cdc":
-        # A live stream counted at two moments differs by the events in flight,
-        # so a small gap is not evidence of loss. Nor is it evidence of a match:
-        # this used to return MATCH for anything within the tolerance, and the
-        # tolerance — stored in a `*_seconds` column but compared against a row
-        # difference — defaulted to 300 rows, which on a 2,000-row table let
-        # 15% of it go missing under a green "Khớp". Within tolerance is now
-        # OBSERVED: not alarmed, not vouched for. Only equal counts MATCH; the
-        # quiet-window content reconciliation is what proves a CDC target.
-        tol = (
-            (rule.tolerance_seconds if rule is not None else None)
-            or pipeline.cdc_tolerance_seconds
-            or 0
-        )
-        if abs(src.count - dest.count) <= tol:
-            return "OBSERVED"
     if not counts_match:
         return "UNMATCH"
 

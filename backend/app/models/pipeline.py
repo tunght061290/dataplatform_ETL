@@ -1,7 +1,7 @@
 """Pipeline model — M2 Ingestion.
 
 Schema theo docs/02_DATABASE_SCHEMA.md mục pipelines.
-sync_mode: full_load | incremental | cdc (CDC defer v2.0 — D-022)
+sync_mode: full_load | incremental
 status:    draft | active | inactive
 """
 import uuid
@@ -110,14 +110,8 @@ class Pipeline(Base):
     )
 
     # Generated artifacts
-    dbt_model_name: Mapped[Optional[str]] = mapped_column(String(255))
     seatunnel_job_config: Mapped[Optional[str]] = mapped_column(Text)
     seatunnel_job_id: Mapped[Optional[str]] = mapped_column(String(100))
-    # [CDC 2-tầng qua Kafka — mig 080 / 2026-06-04] Job B (Kafka→Iceberg) chỉ
-    # populate khi cdc_config.via_kafka=True. NULL = pipeline 1-job (legacy
-    # CDC trực tiếp hoặc batch).
-    seatunnel_job_id_b: Mapped[Optional[str]] = mapped_column(String(100))
-    seatunnel_job_config_b: Mapped[Optional[str]] = mapped_column(Text)
 
     # [FIX-3] Incremental sync state
     last_sync_state: Mapped[Optional[dict[str, Any]]] = mapped_column(
@@ -152,33 +146,10 @@ class Pipeline(Base):
         server_default=text("""'{"mode": "explicit"}'::jsonb"""),
     )
 
-    # [M1 POC / D-121] CDC support — type discriminator + cdc-only config blob.
-    # cdc_config JSONB shape (when pipeline_type='cdc'):
-    # {
-    #   "capture_method": "binlog"|"wal"|"logminer",
-    #   "server_id": int,                  -- MySQL only
-    #   "replication_slot": str,           -- PG only
-    #   "snapshot_mode": "initial"|"schema_only"|"never",
-    #   "snapshot_parallel": int,
-    #   "commit_interval_ms": int,
-    #   "iceberg_format_version": 2,
-    #   "delete_handling": "soft"|"hard",
-    #   "schema_drift_policy": "manual"|"auto_additive"|"ignore",
-    #   "checkpoint_state": { ... runtime, updated by SeaTunnel }
-    # }
+    # Always 'batch' (snapshot/source-set pipelines are batch pipelines with
+    # their own config blob); kept as a column for API/filter compatibility.
     pipeline_type: Mapped[str] = mapped_column(
         String(16), nullable=False, default="batch", server_default="batch"
-    )
-    cdc_config: Mapped[Optional[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=True
-    )
-
-    # [Proposal 004 / mig 091] Bulk-snapshot AS-OF SCN runtime state.
-    # NULL = pipeline KHÔNG dùng `bulk_then_cdc` strategy (legacy initial /
-    # no_data). Khi populated, state machine driven bởi BulkSnapshotService.
-    # Shape: xem migration 091 docstring.
-    bulk_state: Mapped[Optional[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=True
     )
 
     # [I2 Ingest Reconciliation v1.1 — mig 048] Camp B (verify) opt-in
@@ -189,25 +160,12 @@ class Pipeline(Base):
     # - count_condition: text appended to dest count query
     # - reconciliation_cron: separate cadence from ingest schedule (e.g.
     #   T+1 reconciliation of yesterday's ingest)
-    # - cdc_tolerance_seconds: only meaningful for pipeline_type='cdc';
-    #   diff_count <= tolerance still classified MATCH (CDC eventual
-    #   consistency window).
     reconciliation_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
     count_source_sql: Mapped[Optional[str]] = mapped_column(Text)
     count_condition: Mapped[Optional[str]] = mapped_column(Text)
     reconciliation_cron: Mapped[Optional[str]] = mapped_column(String(100))
-    cdc_tolerance_seconds: Mapped[Optional[int]] = mapped_column(Integer)
-    # [Mig 055 / 2026-05-20] Last successful reconciliation timestamp.
-    # NULL = never reconciled. Updated by `cdc_reconciliation_schedule_sensor`
-    # after each tick that runs reconciliation for this pipeline. Used as
-    # watermark to decide "is this CDC pipeline due for reconciliation?"
-    # (default cadence 24h). Batch pipelines don't read this — they are
-    # event-driven from pipeline_runs.status='success'.
-    last_reconciled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
 
     # Status
     status: Mapped[str] = mapped_column(
@@ -235,7 +193,6 @@ class PipelineReadinessCheck(Base):
 
     Khai báo điều kiện SQL phải pass trước khi pipeline batch pull dữ liệu.
     AND-only: nhiều check enabled → tất cả phải return ≥1 row (RC-1).
-    Chỉ batch (RC-4) — CDC ẩn UI tab này hoàn toàn.
     """
 
     __tablename__ = "pipeline_readiness_checks"

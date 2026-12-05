@@ -1,7 +1,7 @@
 import {useQuery} from '@tanstack/react-query';
 import api from '@/lib/api';
 
-export const portfolioStates = ['success', 'failed', 'partial_success', 'running', 'waiting', 'finalizing', 'canceled', 'not_run', 'no_activity', 'unknown', 'cdc_configured'] as const;
+export const portfolioStates = ['success', 'failed', 'partial_success', 'running', 'waiting', 'finalizing', 'canceled', 'not_run', 'no_activity', 'unknown'] as const;
 export type PortfolioState = typeof portfolioStates[number];
 export type PortfolioEntity = 'pipeline' | 'table';
 export type PortfolioDimension = 'system' | 'connection' | 'db_type' | 'pipeline_type' | 'sync_mode' | 'schedule_type';

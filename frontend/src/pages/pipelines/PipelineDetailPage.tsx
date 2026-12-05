@@ -795,8 +795,7 @@ export default function PipelineDetailPage() {
 
           <SourceSetStatus pipe={pipe} />
 
-          {/* M1a Source Readiness — collapsible "Điều kiện bắt đầu".
-              Ẩn cho CDC (RC-4) trong component. */}
+          {/* M1a Source Readiness — collapsible "Điều kiện bắt đầu". */}
           <ReadinessChecksSection
             pipelineId={pipe.id}
             pipelineType={pipe.pipeline_type}

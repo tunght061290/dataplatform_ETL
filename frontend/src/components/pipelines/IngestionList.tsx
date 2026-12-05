@@ -251,7 +251,7 @@ function StatusBadge({ status }: { status: PipelineStatus }) {
   return <Badge variant="secondary">{t('pipelines.statusDraft')}</Badge>;
 }
 
-// [B1 2026-05-18] KPI tile — mirrors the CDC list strip. Click toggles
+// [B1 2026-05-18] KPI tile. Click toggles
 // status filter; the tile becomes the single source of status state.
 function KpiTile({
   label,

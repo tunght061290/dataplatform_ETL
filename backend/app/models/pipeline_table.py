@@ -152,51 +152,6 @@ class PipelineTable(Base):
     last_success_run_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
-    # [123 / 2026-09-18] Whether the CDC target actually holds this table's
-    # history, and from which source position. A stream into an empty target is
-    # a legitimate configuration, but it is not a complete replica, and until
-    # this column existed no surface could tell the two apart: the live DB60
-    # pipeline reported `phase=stream` with `conditions: []` while every target
-    # table was missing its entire pre-cutover baseline.
-    #
-    # States follow Google Datastream's per-object backfill job states, which
-    # AWS DMS mirrors as its per-table load states:
-    #   not_applicable — not a CDC table
-    #   not_started    — changes-only; the target never received history
-    #   pending        — history requested, not started yet
-    #   active         — history loading now
-    #   completed      — history loaded up to `backfill_source_position`
-    #   failed         — history load failed; the target is short
-    #   unsupported    — the table cannot be backfilled on this source
-    #   target_changed — loaded into a different target than the one resolved
-    #                    now, so the recorded completeness no longer applies
-    backfill_state: Mapped[str] = mapped_column(
-        String(20),
-        nullable=False,
-        default="not_applicable",
-        server_default="not_applicable",
-    )
-    backfill_state_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    backfill_source_position: Mapped[Optional[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=True
-    )
-    backfill_target_fingerprint: Mapped[Optional[str]] = mapped_column(
-        String(32), nullable=True
-    )
-    # [125 / 2026-09-18] An operator accepting that this table is deliberately
-    # changes-only. The state stays `not_started` and the per-table column
-    # still says the target holds no history; the waiver only stops it
-    # counting toward the pipeline-level `target_incomplete` condition, so a
-    # permanent, known gap cannot drown out a new one.
-    backfill_waived_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    backfill_waived_by: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    backfill_waived_reason: Mapped[Optional[str]] = mapped_column(Text)
 
 
 class PipelineTableRun(Base):

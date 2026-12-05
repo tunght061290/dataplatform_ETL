@@ -1,6 +1,6 @@
 // Phase M1a Source Readiness — "Điều kiện bắt đầu" section.
 //
-// RC-4: chỉ batch pipeline; CDC ẩn hoàn toàn. Component nhận `pipelineId` +
+// Component nhận `pipelineId` +
 // `pipelineType` từ caller (PipelineDetailPage) và tự fetch danh sách check.
 // Render trong card collapsible (state local — không persist sang server).
 import { useEffect, useRef, useState } from 'react';
@@ -111,8 +111,6 @@ export default function ReadinessChecksSection({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ReadinessCheck | null>(null);
 
-  // RC-4: hide for CDC. Return null AFTER hook calls to keep hook order
-  // consistent across renders (linter rule).
   const checksQ = useReadinessChecks(pipelineId, pipelineType === 'batch');
   const connsQ = useConnections({ role: 'source', page_size: 100 });
   const createMu = useCreateReadinessCheck(pipelineId);
@@ -148,8 +146,6 @@ export default function ReadinessChecksSection({
       window.clearTimeout(timer);
     };
   }, [dlgOpen, form.check_sql, form.pipeline_table_id, validateSql, t]);
-
-  if (pipelineType === 'cdc') return null;
 
   const checks = checksQ.data ?? [];
   const tableById = new Map(tables.map((t) => [t.id, t]));

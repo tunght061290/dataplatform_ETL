@@ -164,7 +164,7 @@ export function usePromRange({
 
 // ── Dashboard prebuilt ───────────────────────────────────────────────────
 
-// Dashboard home — calendar-day KPIs + batch/cdc split (P0-1/P1-8).
+// Dashboard home — calendar-day KPIs (P0-1/P1-8).
 export function useOverviewToday(refetchMs: number | false = 30_000) {
   return useQuery({
     queryKey: [...QK, 'overview-today'],
@@ -235,7 +235,6 @@ export function useAggregateTimeline(
   days = 7,
   pipelineId?: string,
   refetchMs: number | false = false,
-  pipelineType?: 'batch' | 'cdc',
 ) {
   // [M1] refetchMs param — RefreshIndicator on PipelineMonitoringPage wires
   // this. Default false (timeline is 7d aggregate, doesn't need auto-poll).
@@ -245,12 +244,10 @@ export function useAggregateTimeline(
       'aggregate-timeline',
       days,
       pipelineId ?? 'all',
-      pipelineType ?? 'all',
     ],
     queryFn: async () => {
       const params: Record<string, unknown> = { days };
       if (pipelineId) params.pipeline_id = pipelineId;
-      if (pipelineType) params.pipeline_type = pipelineType;
       const { data } = await api.get<TimelineDay[]>(
         '/monitoring/dashboard/timeline',
         { params },

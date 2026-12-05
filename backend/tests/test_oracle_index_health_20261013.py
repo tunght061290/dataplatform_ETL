@@ -268,7 +268,7 @@ async def test_wizard_probes_only_tables_never_verified(db_session, ora, monkeyp
 
 @pytest.mark.asyncio
 async def test_crawl_scope_is_the_batch_pipeline_tables(db_session, ora):
-    for ptype, table in (("batch", "db_kh"), ("cdc", "CDC_ONLY")):
+    for ptype, table in (("batch", "db_kh"),):
         pipe = Pipeline(
             name=f"p-{uuid.uuid4().hex[:8]}", source_connection_id=ora.id,
             source_schema="bcss", source_table=table, sink_database="raw", sink_schema="raw",

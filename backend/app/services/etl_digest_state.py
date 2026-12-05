@@ -122,8 +122,6 @@ def _expected(pipeline: dict, start: datetime, end: datetime, tz: ZoneInfo):
     for lo, hi, config in _versions(pipeline, start, end):
         if lo >= hi or config.get("status", "active") != "active":
             continue
-        if config.get("pipeline_type", "batch") == "cdc":
-            continue
         explicit = config.get("occurrences")
         if explicit is not None:
             for entry in explicit:

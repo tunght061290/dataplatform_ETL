@@ -12,7 +12,7 @@ import { create } from 'zustand';
 export interface NewTableEntry {
   schema: string;
   table: string;
-  // [2026-10-13] 'VIEW' for an Oracle view — never added to a CDC pipeline.
+  // [2026-10-13] 'VIEW' for an Oracle view.
   object_type?: 'TABLE' | 'VIEW';
 }
 

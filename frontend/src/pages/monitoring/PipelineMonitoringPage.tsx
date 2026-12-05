@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Bar,
@@ -20,13 +20,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import RefreshIndicator from '@/components/monitoring/RefreshIndicator';
-import { PipelineTypeBadge } from '@/components/monitoring/PipelineTypeBadge';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import { useAggregateTimeline } from '@/hooks/useMonitoring';
 import { usePipelines } from '@/hooks/usePipelines';
-import type { PipelineType } from '@/types/pipeline';
 
-type TypeFilter = 'all' | PipelineType;
 
 export default function PipelineMonitoringPage() {
   const { t } = useTranslation();
@@ -34,7 +31,6 @@ export default function PipelineMonitoringPage() {
   const [rangeIdx, setRangeIdx] = useState(1);
   const [selectedPid, setSelectedPid] = useState<string>('');
   // Type filter — narrows the pipeline picker by pipeline type.
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
 
   const DAYS_OPTIONS = [
     { label: t('monitoring.days7'), days: 7 },
@@ -49,18 +45,10 @@ export default function PipelineMonitoringPage() {
     range.days,
     selectedPid || undefined,
     refetchMs,
-    typeFilter === 'all' ? undefined : typeFilter,
   );
   const pipelines = usePipelines({ page_size: 200 });
 
-  // [M14] Apply type filter to pipeline picker. If the currently-selected
-  // pipeline no longer matches the filter, clear the selection (the chart
-  // falls back to "All pipelines" so the operator isn't stuck).
-  const filteredPipelines = useMemo(() => {
-    const items = pipelines.data?.items ?? [];
-    if (typeFilter === 'all') return items;
-    return items.filter((p) => p.pipeline_type === typeFilter);
-  }, [pipelines.data, typeFilter]);
+  const pipelineItems = pipelines.data?.items ?? [];
 
   const onRefreshNow = () => {
     timeline.refetch();
@@ -104,30 +92,6 @@ export default function PipelineMonitoringPage() {
           </SelectContent>
         </Select>
 
-        {/* Pipeline type filter. */}
-        <Select
-          value={typeFilter}
-          onValueChange={(v) => {
-            const next = v as TypeFilter;
-            setTypeFilter(next);
-            // Clear selected pipeline if it no longer matches the new filter.
-            if (next !== 'all' && selectedPid) {
-              const sel = (pipelines.data?.items ?? []).find(
-                (p) => p.id === selectedPid,
-              );
-              if (sel && sel.pipeline_type !== next) setSelectedPid('');
-            }
-          }}
-        >
-          <SelectTrigger className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('monitoring.allTypes')}</SelectItem>
-            <SelectItem value="batch">Batch</SelectItem>
-          </SelectContent>
-        </Select>
-
         <Select
           value={selectedPid || 'all'}
           onValueChange={(v) => setSelectedPid(v === 'all' ? '' : v)}
@@ -137,12 +101,9 @@ export default function PipelineMonitoringPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t('monitoring.allPipelines')}</SelectItem>
-            {filteredPipelines.map((p) => (
+            {pipelineItems.map((p) => (
               <SelectItem key={p.id} value={p.id}>
-                <span className="flex items-center gap-2">
-                  <PipelineTypeBadge type={p.pipeline_type} />
-                  <span>{p.name}</span>
-                </span>
+                {p.name}
               </SelectItem>
             ))}
           </SelectContent>

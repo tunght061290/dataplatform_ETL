@@ -227,8 +227,8 @@ class CrawlFilter(BaseModel):
     # thường (crawl tay off-peak). Phải set tường minh — default False.
     auto_crawl_disabled: bool = False
     # [2026-10-13] Oracle: crawl VIEW objects too (labelled VIEW in the
-    # picker, batch only — CDC cannot capture a view). Opt-in per connection:
-    # a source can hold thousands of views (BSS 9,083; db60 14,466 INVALID).
+    # picker). Opt-in per connection: a large Oracle source can hold
+    # thousands of views, many of them INVALID.
     include_views: bool = False
 
 

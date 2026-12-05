@@ -1,7 +1,6 @@
 // Match backend app/schemas/pipeline.py (M2 Phase 3.1).
-// [M14] CDC pipeline_type fully supported (M1 POC PASSED 2026-05-17).
 
-export const PIPELINE_TYPES = ['batch', 'cdc'] as const;
+export const PIPELINE_TYPES = ['batch'] as const;
 export type PipelineType = (typeof PIPELINE_TYPES)[number];
 
 export const SYNC_MODES_SUPPORTED = ['full_load', 'incremental'] as const;
@@ -616,7 +615,7 @@ export interface Pipeline {
   // [D-033] Lazy: sink_table=null (per-table derived at trigger).
   sink_table: string | null;
 
-  // [M14] "batch" | "cdc" — UI badge + filter trên Pipelines/Runs.
+  // Always 'batch'; kept for API compatibility.
   pipeline_type: PipelineType;
 
   // [D-033] Lazy selector — always present (backfill {"mode":"explicit"}).
@@ -636,7 +635,6 @@ export interface Pipeline {
   cron_expression: string | null;
   depends_on_pipeline_id: string | null;
 
-  dbt_model_name: string | null;
   seatunnel_job_config: string | null;
   seatunnel_job_id: string | null;
 
@@ -660,13 +658,11 @@ export interface Pipeline {
   snapshot_config: SnapshotPipelineConfig | null;
 
   // [I2 Reconciliation v1.1 / 2026-05-19] Per-pipeline Camp B verify config.
-  // `false` default — pipeline opts in via Đối soát tab. cdc_tolerance only
-  // meaningful when pipeline_type='cdc'; UI hides otherwise but BE accepts.
+  // `false` default — pipeline opts in via Đối soát tab.
   reconciliation_enabled: boolean;
   count_source_sql: string | null;
   count_condition: string | null;
   reconciliation_cron: string | null;
-  cdc_tolerance_seconds: number | null;
 }
 
 export interface PipelineListResponse {
@@ -716,7 +712,6 @@ export type PipelineUpdatePayload = Partial<PipelineCreatePayload> & {
   count_source_sql?: string | null;
   count_condition?: string | null;
   reconciliation_cron?: string | null;
-  cdc_tolerance_seconds?: number | null;
 };
 
 // ─── Runs / Logs (M2-D) ──────────────────────────────────────────────────
@@ -830,7 +825,7 @@ export interface PipelineRunListResponse {
 // `next_cursor=null` means end of feed.
 export interface GlobalRunItem extends PipelineRun {
   pipeline_name: string;
-  // [M14] Denormalized pipeline_type — RecentRunsPage filter Batch vs CDC.
+  // Denormalized pipeline_type (always 'batch').
   pipeline_type: PipelineType;
 }
 
@@ -922,9 +917,9 @@ export interface ReconciliationLogItem {
   flag_scheduled: boolean;
   flag_backfill: boolean;
   duration_ms: number | null;
-  // [2026-06-16] Mode: 'light_offset' = zero-source-touch (sensor 15p mặc định);
-  // các giá trị khác = full check (count/checksum/sampled_checksum).
-  comparison_mode?: ReconComparisonMode | 'cdc_content_count' | null;
+  // 'transport_count' = counters SeaTunnel recorded during the job; the
+  // others re-count both sides (count/checksum/sampled_checksum).
+  comparison_mode?: ReconComparisonMode | null;
   // Mig 127 — how much of the table the value comparison covered, and the
   // measurement protocol behind the verdict (content reconciliation only).
   sample_percent?: number | string | null;
@@ -967,13 +962,12 @@ export interface ReconciliationEvidence {
 // - 'checksum'          → COUNT(*) + md5 row-hash aggregate over chosen cols.
 // - 'sampled_checksum'  → same but predicate-sampled at sample_percent.
 export type ReconRuleMode = 'auto' | 'custom';
-// [2026-06-16] 'light_offset' = Light tier — zero source impact (KC offset +
-// Iceberg COUNT only); 'count'/'checksum'/'sampled_checksum' = Full tier.
+// 'transport_count' = job counters only; 'count'/'checksum'/'sampled_checksum'
+// re-count source and destination.
 export type ReconComparisonMode =
   | 'count'
   | 'checksum'
   | 'sampled_checksum'
-  | 'light_offset'
   | 'transport_count';
 
 export interface ReconRule {
@@ -995,7 +989,6 @@ export interface ReconRule {
   checksum_columns: string[] | null;
   count_source_sql: string | null;
   count_condition: string | null;
-  tolerance_seconds: number | null;
   enabled: boolean;
   // Auto-mode preview rendered at fetch time. Null when mode='custom'.
   resolved_source_sql: string | null;
@@ -1016,7 +1009,6 @@ export interface ReconRuleCreatePayload {
   checksum_columns?: string[] | null;
   count_source_sql?: string | null;
   count_condition?: string | null;
-  tolerance_seconds?: number | null;
   enabled?: boolean;
 }
 
@@ -1027,7 +1019,6 @@ export type ReconRuleUpdatePayload = Partial<{
   checksum_columns: string[] | null;
   count_source_sql: string | null;
   count_condition: string | null;
-  tolerance_seconds: number | null;
   enabled: boolean;
 }>;
 
@@ -1061,8 +1052,6 @@ export interface ReconciliationLogListResponse {
 export interface ReconciliationLogGlobalItem extends ReconciliationLogItem {
   pipeline_id: string;
   pipeline_name: string;
-  // 2026-05-20: 'batch' | 'cdc' — FE renders a badge inline so user can tell
-  // CDC reconciliation rows (T+1 schedule) apart from batch (event-driven).
   pipeline_type: string;
 }
 

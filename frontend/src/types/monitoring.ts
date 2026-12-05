@@ -150,69 +150,7 @@ export interface HostHealth {
   load_15m: number;
 }
 
-// [2026-06-09] CDC data-pipeline health — derived từ cdc_stream_metrics +
-// pipelines.cdc_config (đã thu thập sẵn bởi sensor cdc_metrics_poller).
-export type CdcPipelineState =
-  | 'streaming'
-  | 'snapshot'
-  | 'stalled'
-  | 'failed'
-  | 'paused'
-  | 'idle'
-  // A pipeline whose capture or queue could not be observed is not healthy and
-  // not broken — it is unmeasured, and saying so is the point. `degraded` is a
-  // sink that still streams behind a failed capture; `stale` is a sample too
-  // old to describe the pipeline now.
-  | 'unknown'
-  | 'degraded'
-  | 'stale';
-
-export interface CdcPipelineHealth {
-  id: string;
-  name: string;
-  pipeline_status: string;
-  state: CdcPipelineState;
-  phase: string;
-  via_kafka: boolean;
-  events_per_sec: number | null;
-  error_count: number;
-  last_error: string | null;
-  rows_read_total: number | null;
-  rows_written_total: number | null;
-  retry_count: number;
-  stall_count: number;
-  observed_at: string | null;
-  sample_age_seconds: number | null;
-  sample_stale: boolean;
-}
-
-export interface CdcHealthSummary {
-  unknown: number;
-  degraded: number;
-  stale: number;
-  total: number;
-  streaming: number;
-  snapshot: number;
-  stalled: number;
-  failed: number;
-  paused: number;
-  idle: number;
-}
-
-export interface CdcHealth {
-  summary: CdcHealthSummary;
-  pipelines: CdcPipelineHealth[];
-  pending_drifts: number;
-}
-
-// Kafka broker liveness (cụm nền tảng .49) — null khi chưa cấu hình.
-export interface KafkaHealth {
-  status: 'up' | 'down';
-  broker_count: number | null;
-  bootstrap: string | null;
-}
-
-// SeaTunnel Zeta cluster liveness (.96) — null khi chưa cấu hình.
+// SeaTunnel Zeta cluster liveness — null khi chưa cấu hình.
 export interface SeaTunnelHealth {
   status: 'up' | 'down';
   running_jobs: number | null;
@@ -328,8 +266,6 @@ export interface SystemHealth {
   starrocks: StarRocksHealth | null;
   dagster: DagsterHealth | null;
   host: HostHealth | null;
-  cdc: CdcHealth | null;
-  kafka: KafkaHealth | null;
   seatunnel: SeaTunnelHealth | null;
   iceberg_maintenance: IcebergMaintenance | null;
   nodes: NodesHealth | null;
@@ -358,10 +294,9 @@ export interface OverviewKpis {
   rows_synced_24h: number | null;
 }
 
-// Dashboard home (P0-1/P1-8 — 2026-05-19): calendar-day variant, batch/cdc split.
+// Dashboard home (P0-1/P1-8 — 2026-05-19): calendar-day variant.
 export interface OverviewToday {
   active_batch: number;
-  active_cdc: number;
   pipelines_success_today: number;
   pipelines_failed_today: number;
 }

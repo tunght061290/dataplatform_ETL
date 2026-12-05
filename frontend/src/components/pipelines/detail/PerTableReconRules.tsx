@@ -85,7 +85,7 @@ function fmtClockTime(d: Date): string {
 }
 
 // Reverse-lookup: pipeline_table_id → rule. Faster than nested .find() per
-// table when there are many tables (multi-table CDC pipelines easily hit 20+).
+// table when there are many tables (multi-table pipelines easily hit 20+).
 function indexByTable(rules: ReconRule[]): Map<string, ReconRule> {
   const m = new Map<string, ReconRule>();
   for (const r of rules) m.set(r.pipeline_table_id, r);

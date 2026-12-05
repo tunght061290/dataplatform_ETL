@@ -160,7 +160,7 @@ async def list_tables(
     connection_id: UUID,
     schema: str | None = Query(None, max_length=255),
     search: str | None = Query(None, max_length=100),
-    # CDC pickers ask for TABLE only — LogMiner cannot capture a view.
+    # Pickers may ask for TABLE or VIEW only.
     object_type: Literal["TABLE", "VIEW"] | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),

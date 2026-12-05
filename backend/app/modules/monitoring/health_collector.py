@@ -70,9 +70,6 @@ async def collect_health_metrics(db: AsyncSession | None = None) -> dict:
     )
     metrics["nodes"] = results[5] if not isinstance(results[5], BaseException) else None
     metrics["minio_capacity"] = results[6] if not isinstance(results[6], BaseException) else None
-    # Not part of the batch platform; kept as keys so API clients see a stable shape.
-    metrics["kafka"] = None
-    metrics["cdc"] = None
     metrics["iceberg_maintenance"] = None
 
     # Cần chạy SAU gather (đọc metrics["nodes"]/dagster/om/seatunnel đã có).
@@ -336,16 +333,14 @@ async def _collect_redis(metrics: dict) -> None:
         metrics["redis_detail"] = None
 
 
-# ── Kafka / SeaTunnel liveness — light probe, KHÔNG đụng nguồn ────────────
+# ── SeaTunnel liveness — light probe, KHÔNG đụng nguồn ─────────────────────
 
 
 async def _seatunnel_liveness() -> dict | None:
     """SeaTunnel Zeta cluster reachability + số job đang chạy.
 
-    GET /hazelcast/rest/maps/running-jobs (rẻ, trả mảng job). Chỉ probe khi
-    có cấu hình CDC-via-Kafka HOẶC có pipeline CDC (suy ra từ việc app dùng
-    SeaTunnel). Để đơn giản + an toàn: luôn probe nếu SEATUNNEL_API_URL set,
-    nhưng timeout chặt 4s và degrade êm.
+    GET /hazelcast/rest/maps/running-jobs (rẻ, trả mảng job). Luôn probe nếu
+    SEATUNNEL_API_URL set, timeout chặt 4s và degrade êm.
     """
     import httpx
 
@@ -357,9 +352,9 @@ async def _seatunnel_liveness() -> dict | None:
     try:
         async with httpx.AsyncClient(timeout=4) as client:
             resp = await client.get(url)
-            # [2026-06-24] Cluster member-count: Zeta .96+.94 là 2-node; nếu 1
-            # node rời cluster (crash/network) thì submit vào .96 vẫn "up" nhưng
-            # mất nửa compute (CDC+batch chạy chậm/đói slot) — KHÔNG ai biết.
+            # Cluster member-count: in a multi-node Zeta cluster a node that
+            # left (crash/network) still leaves submit "up" but loses compute
+            # (batch loads slow down / starve for slots) — nobody would know.
             # /hazelcast/rest/cluster trả member-list → đếm + cảnh báo degraded.
             members, member_addrs = await _seatunnel_cluster_members(client, base)
         # [2026-06-09] BẤT KỲ HTTP response nào = REST server sống = cluster up.

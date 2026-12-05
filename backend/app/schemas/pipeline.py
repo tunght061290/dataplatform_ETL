@@ -4,8 +4,7 @@ Khớp model `app.models.pipeline.Pipeline` + endpoint contract `docs/03_RBAC_VA
 M2 Pipelines.
 
 QUY TẮC:
-- M2-B chỉ làm CRUD record. Side-effect Generate SeaTunnel/dbt sẽ thêm ở M2-C.
-- D-022: `sync_mode='cdc'` → API 400 (defer v2.0).
+- Codegen (SeaTunnel HOCON) chạy trong PipelineService, không ở schema.
 """
 from datetime import datetime
 from decimal import Decimal
@@ -19,8 +18,8 @@ from app.schemas.snapshot import SnapshotPipelineConfig
 from app.services.batch_schedule import validate_cron
 
 # ─── Enums (raw set — Pydantic v2 Literal cũng dùng được, dùng set để dễ extend) ──
-SYNC_MODES_SUPPORTED = {"full_load", "incremental"}  # 'cdc' defer v2.0 (D-022)
-SYNC_MODES_ALL = {"full_load", "incremental", "cdc"}
+SYNC_MODES_SUPPORTED = {"full_load", "incremental"}
+SYNC_MODES_ALL = SYNC_MODES_SUPPORTED
 # [D-056 Phase 2 / 2026-05-14] Delete handling enum.
 # - none: bỏ qua signal delete.
 # - soft: propagate cột is_deleted/deleted_at sang sink (giữ row, flag).
@@ -556,8 +555,7 @@ class PipelineCreate(BaseModel):
     # [P0-A / 2026-05-28] ADR-014 medallion 2-layer (mig 072 / 2026-05-27):
     # bronze+silver+gold ĐÃ DROP, namespace duy nhất cho batch ingest = `raw`.
     # Trước đây default "bronze" → user không set sink_database sẽ vào
-    # namespace không tồn tại trong Lakekeeper. Khớp với CdcPipelineCreate
-    # (cdc.py:74) cùng namespace.
+    # namespace không tồn tại trong Lakekeeper.
     # 2026-09-27: the default follows LAKE_INGEST_NAMESPACE (`raw_daily`
     # on the Lake) instead of the literal `raw`.
     sink_database: str = Field(default_factory=_ingest_namespace, max_length=255)
@@ -615,12 +613,8 @@ class PipelineCreate(BaseModel):
     @field_validator("sync_mode")
     @classmethod
     def _check_sync_mode(cls, v: str) -> str:
-        # D-022: 'cdc' khai báo trong schema nhưng API trả 422 ngay tại Pydantic
-        # để FE thấy rõ "chưa hỗ trợ" thay vì 400 generic.
         if v not in SYNC_MODES_ALL:
             raise ValueError(f"sync_mode phải thuộc {sorted(SYNC_MODES_ALL)}")
-        if v == "cdc":
-            raise ValueError("sync_mode='cdc' chưa hỗ trợ — defer v2.0 (D-022)")
         return v
 
     @field_validator("error_handling")
@@ -743,16 +737,10 @@ class PipelineUpdate(BaseModel):
     count_condition: Optional[str] = Field(None, max_length=2000)
     # [2026-06-16 DEPRECATED] reconciliation_cron — field giữ trong DB +
     # schema cho back-compat (rows cũ có thể đã set). UI đã ẨN field,
-    # sensor IGNORE giá trị. CDC dùng cadence GLOBAL duy nhất
-    # (`settings.CDC_RECON_CADENCE_MINUTES`); Batch event-driven 5p. Học
-    # theo Fivetran/Airbyte/DMS — cadence ở mức platform, không per-pipeline.
+    # sensor IGNORE giá trị. Đối soát batch chạy theo sự kiện (sau mỗi lượt
+    # nạp thành công) — cadence ở mức platform, không per-pipeline.
     # Validator vẫn giữ để API PATCH cũ không phá hỏng client cũ.
     reconciliation_cron: Optional[str] = Field(None, max_length=100)
-    # [2026-06-16] Tên field giữ `_seconds` cho backward compatibility với
-    # rows DB cũ. Thực chất so sánh SỐ DÒNG chênh (xem
-    # reconciliation_service._classify_full: `abs(src.count - dest.count) <= tol`).
-    # UI label đã đổi thành "số dòng" để match implementation.
-    cdc_tolerance_seconds: Optional[int] = Field(None, ge=0, le=86400)
 
     @field_validator("parallelism")
     @classmethod
@@ -785,8 +773,6 @@ class PipelineUpdate(BaseModel):
             return v
         if v not in SYNC_MODES_ALL:
             raise ValueError(f"sync_mode phải thuộc {sorted(SYNC_MODES_ALL)}")
-        if v == "cdc":
-            raise ValueError("sync_mode='cdc' chưa hỗ trợ — defer v2.0 (D-022)")
         return v
 
     @field_validator("error_handling")
@@ -872,8 +858,7 @@ class PipelineResponse(BaseModel):
     # [D-033] NULL khi source_selector.mode != 'explicit'.
     sink_table: Optional[str] = None
 
-    # [D-121 / M14] "batch" | "cdc" — UI dùng để hiển thị badge + filter trên
-    # Pipelines/Runs page (streaming uptime ≠ scheduled execution count).
+    # Always "batch"; kept in the response for API compatibility.
     pipeline_type: str = "batch"
 
     sync_mode: str
@@ -890,7 +875,6 @@ class PipelineResponse(BaseModel):
     cron_expression: Optional[str] = None
     depends_on_pipeline_id: Optional[UUID] = None
 
-    dbt_model_name: Optional[str] = None
     seatunnel_job_config: Optional[str] = None
     seatunnel_job_id: Optional[str] = None
 
@@ -935,7 +919,6 @@ class PipelineResponse(BaseModel):
     count_source_sql: Optional[str] = None
     count_condition: Optional[str] = None
     reconciliation_cron: Optional[str] = None
-    cdc_tolerance_seconds: Optional[int] = None
 
 
 class PipelineListResponse(BaseModel):
@@ -1066,7 +1049,7 @@ class PipelineRunListResponse(BaseModel):
 class GlobalRunItem(PipelineRunResponse):
     """PipelineRunResponse + denormalized pipeline_name (saves a round-trip
     on the firehose page — operator needs the pipeline label to scan rows).
-    [M14] pipeline_type denormalized too — RecentRunsPage filters Batch vs CDC.
+    pipeline_type denormalized too (always "batch"; kept for API compatibility).
     """
 
     pipeline_name: str
@@ -1526,8 +1509,8 @@ class ReconciliationLogItem(BaseModel):
     flag_scheduled: bool = False
     flag_backfill: bool = False
     duration_ms: Optional[int] = None
-    # [2026-06-16] Mode: 'light_offset' = zero-source-touch (CDC sensor 15p);
-    # 'count'/'checksum'/'sampled_checksum' = full check. Null trên legacy rows.
+    # 'light_offset' = zero-source-touch probe; 'count'/'checksum'/
+    # 'sampled_checksum' = full check. Null trên legacy rows.
     comparison_mode: Optional[str] = None
     # Mig 127 — how much of the table the value comparison covered, and the
     # measurement protocol behind the verdict (see ReconciliationLog.evidence).
@@ -1554,8 +1537,7 @@ class ReconciliationLogGlobalItem(ReconciliationLogItem):
     the global grid (Pipelines → tab Đối soát) can render the row without a
     second fetch. `pipeline_name` denormalized at query time via JOIN.
 
-    `pipeline_type` added 2026-05-20 so FE can render a CDC/Batch badge
-    inline (CDC reconciliation triggers on T+1 cadence vs batch event-driven).
+    `pipeline_type` is always "batch" (kept for API compatibility).
     """
 
     pipeline_id: UUID
@@ -1579,7 +1561,7 @@ class ReconciliationSummary(BaseModel):
 class ReconciliationLogGlobalListResponse(BaseModel):
     """Paginated cross-pipeline reconciliation log list + summary counters.
 
-    Single round trip (vs. CDC pattern of 4 page_size=1 fetches) — recon
+    Single round trip (instead of 4 page_size=1 fetches) — recon
     rows are far fewer (≤1/day/pipeline) so a GROUP BY status COUNT(*) on
     the same filter window is cheap and avoids client-side mismatch
     between the table and the tiles.
@@ -1623,11 +1605,6 @@ class ReconRuleBase(BaseModel):
     )
     count_source_sql: Optional[str] = None
     count_condition: Optional[str] = None
-    tolerance_seconds: Optional[int] = Field(
-        default=None,
-        ge=0,
-        description="CDC per-rule override; NULL → pipeline default → 300s",
-    )
     enabled: bool = True
 
 
@@ -1650,7 +1627,6 @@ class ReconRuleUpdate(BaseModel):
     checksum_columns: Optional[list[str]] = None
     count_source_sql: Optional[str] = None
     count_condition: Optional[str] = None
-    tolerance_seconds: Optional[int] = Field(default=None, ge=0)
     enabled: Optional[bool] = None
 
 
@@ -1679,7 +1655,6 @@ class ReconRuleOut(BaseModel):
     checksum_columns: Optional[list[str]] = None
     count_source_sql: Optional[str] = None
     count_condition: Optional[str] = None
-    tolerance_seconds: Optional[int] = None
     enabled: bool
     # Auto-mode preview — empty string when mode='custom' (UI hides preview).
     resolved_source_sql: Optional[str] = None

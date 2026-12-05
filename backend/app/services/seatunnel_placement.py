@@ -1,13 +1,11 @@
 """Where a SeaTunnel job that opens source connections may run.
 
-A job reading a source over JDBC — batch, CDC table reload, bulk snapshot —
-opens its connections from whichever Zeta worker holds its reader slots. On
-the Lake cluster node .94 has no route to most Oracle sources (25/09), so such
-jobs are pinned (``env.tag_filter``) to the workers carrying the attributes in
-``SEATUNNEL_BATCH_TAG_FILTER``. CDC Job B reads Kafka and is never pinned.
-
-A CDC reload without the pin had every reader placed on .94 fail with "The
-Network Adapter could not establish the connection" (DB60, 30/09).
+A batch job reading a source over JDBC opens its connections from whichever
+Zeta worker holds its reader slots. When some workers have no network route to
+a source, such jobs are pinned (``env.tag_filter``) to the workers carrying the
+attributes in ``SEATUNNEL_BATCH_TAG_FILTER``. Without the pin, readers placed
+on a worker without a route fail with "The Network Adapter could not establish
+the connection".
 """
 from __future__ import annotations
 

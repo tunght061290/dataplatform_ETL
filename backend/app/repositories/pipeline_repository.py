@@ -109,7 +109,7 @@ class PipelineRepository:
         run_state: str | None = None,
     ) -> tuple[list[Pipeline], int]:
         """List với filter: status, sync_mode, source_connection_id (exact),
-        pipeline_type ('batch'|'cdc'), run_state (lượt chạy gần nhất, xem
+        pipeline_type ('batch'), run_state (lượt chạy gần nhất, xem
         RUN_STATE_STATUSES) và search (ILIKE tên pipeline hoặc tên bảng nguồn/đích). Pattern khớp
         Connection list endpoint — thêm filter mới chỉ AND vào WHERE, không
         đổi shape response."""

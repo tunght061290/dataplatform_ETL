@@ -46,8 +46,8 @@ def is_valid_slug(s: str) -> bool:
 def effective_sink_table_prefix(connection: object) -> str:
     """Return the business sink prefix, falling back for legacy/test objects.
 
-    ``slug`` remains the unique operational identity used by connectors and
-    Kafka topics. ``sink_table_prefix`` is allowed to be shared by multiple
+    ``slug`` remains the unique operational identity of a connection.
+    ``sink_table_prefix`` is allowed to be shared by multiple
     connections from the same business system.
     """
     prefix = getattr(connection, "sink_table_prefix", None)

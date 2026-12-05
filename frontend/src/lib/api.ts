@@ -76,7 +76,7 @@ function handleSessionExpired() {
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api/v1',
   timeout: 30_000,
-  // Per-request overrides live at the call site. A few CDC operations read the
+  // Per-request overrides live at the call site. A few operations read the
   // SOURCE database and legitimately run for minutes; 30s aborts them in the
   // browser while the backend completes fine, which looks exactly like a
   // server error to the operator.
