@@ -37,7 +37,8 @@ echo "=== Packaging dataplatform_ETL v${VERSION} (offline bundle) ==="
 
 echo "[1/5] Building production backend & web images..."
 docker build --target production -t "${BACKEND_IMAGE}" "${ROOT_DIR}/backend"
-docker build --target production -t "${WEB_IMAGE}" "${ROOT_DIR}/frontend"
+docker build --target production --build-context nginxconf="${ROOT_DIR}/nginx" \
+  -t "${WEB_IMAGE}" "${ROOT_DIR}/frontend"
 
 if [ "${INCLUDE_SEATUNNEL}" = "1" ]; then
   echo "[1b/5] Building SeaTunnel image..."

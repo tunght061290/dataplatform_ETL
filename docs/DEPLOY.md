@@ -171,19 +171,58 @@ khởi động lại container mất healthcheck (cần quyền Docker socket).
 
 ### 6.1. Bật HTTPS / TLS (khuyến nghị cho môi trường thật)
 
-Có hai cách triển khai TLS:
+**Cách 1 — TLS ở Load Balancer / HAProxy đứng trước (khuyến nghị khi có HA).**
+LB nhận HTTPS :443 và chuyển tiếp tới `http://<app-node>:<HTTP_PORT>` kèm
+`X-Forwarded-Proto: https`. Nginx tự gửi HSTS khi thấy header này.
 
-1. **Terminate TLS tại Load Balancer / HAProxy đứng trước (khuyến nghị cho HA)**:
-   - Cho LB chuyển tiếp HTTPS :443 → `http://<app-node>:<HTTP_PORT>` kèm header
-     `X-Forwarded-For` và `X-Forwarded-Proto: https`.
-   - Thêm IP/CIDR của LB vào `TRUSTED_PROXIES` và `FORWARDED_ALLOW_IPS` trong `.env`.
-2. **Bật TLS trực tiếp tại container `nginx`**:
-   - Mount chứng chỉ (`./certs/fullchain.pem`, `./certs/privkey.pem`) vào
-     `/etc/nginx/certs:ro` và mở thêm cổng `443:443` cho dịch vụ `nginx`.
-   - Trong `nginx/nginx.conf`, thêm server block `listen 443 ssl http2;` trỏ tới
-     `/etc/nginx/certs/fullchain.pem` & `privkey.pem`, thêm header
-     `Strict-Transport-Security "max-age=31536000; includeSubDomains" always;` và
-     chuyển hướng HTTP :80 → HTTPS :443.
+```haproxy
+frontend etl_https
+    bind :443 ssl crt /etc/haproxy/certs/etl.pem
+    http-request set-header X-Forwarded-Proto https
+    http-request deny if { path /ready }        # chỉ giám sát nội bộ gọi /ready
+    default_backend etl_app
+backend etl_app
+    option httpchk GET /nginx-health
+    server app1 <app-node-1>:80 check
+    server app2 <app-node-2>:80 check
+```
+
+Để log và audit ghi đúng IP người dùng thay vì IP của LB, thêm vào khối
+`server` trong `nginx/nginx.conf` (đổi CIDR theo LB thật):
+
+```nginx
+set_real_ip_from <LB-CIDR>;
+real_ip_header   X-Forwarded-For;
+```
+
+**Cách 2 — TLS ngay tại container `nginx`.** Đặt chứng chỉ vào `./certs/`,
+thêm vào dịch vụ `nginx` trong `docker-compose.yml`:
+`ports: ["443:443"]` và `volumes: ["./certs:/etc/nginx/certs:ro"]`. Trong
+`nginx/nginx.conf`, đổi khối `server { listen 80; ... }` hiện có thành
+`listen 443 ssl;` rồi thêm khối chuyển hướng từ :80:
+
+```nginx
+server {
+    listen 80;
+    server_name _;
+    location = /nginx-health { return 200 "ok\n"; }   # healthcheck container
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;                      # nginx ≥ 1.25: không dùng "listen ... http2"
+    server_name <domain>;
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    # ... giữ nguyên toàn bộ header và các location của khối server cũ ...
+}
+```
+
+HSTS (`Strict-Transport-Security`) đã có sẵn trong cấu hình và tự bật khi
+truy cập qua HTTPS. Healthcheck của container gọi `http://127.0.0.1/nginx-health`
+nên khối :80 phải giữ location đó.
 
 Với cả hai cách, đặt trong `.env` rồi `docker compose --env-file .env up -d`:
 
@@ -192,6 +231,11 @@ AUTH_COOKIE_SECURE=true
 CORS_ORIGINS=https://<domain>
 APP_BASE_URL=https://<domain>
 ```
+
+**Endpoint giám sát.** `/nginx-health` và `/livez` mở cho mọi nguồn (dùng cho
+health check của LB). `/ready` liệt kê thành phần nội bộ kèm lỗi, nên nginx
+chỉ cho phép dải IP nội bộ (127.0.0.1, 10/8, 172.16/12, 192.168/16). Nếu LB
+chuyển tiếp traffic từ internet thì chặn thêm `/ready` ngay tại LB như mẫu trên.
 
 ## 7. Sau khi lên
 

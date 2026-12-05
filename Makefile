@@ -15,7 +15,7 @@ help:
 	@echo "  make logs             Follow logs for all services"
 	@echo "  make up-dev           Start dev stack (live code mount + pytest image)"
 	@echo "  make test-backend     Run pytest suite inside dev app-api container"
-	@echo "  make lint-frontend    Run ESLint in frontend (via node:24-alpine)"
+	@echo "  make lint-frontend    Run ESLint in frontend (via node:24-slim)"
 	@echo "  make package-offline  Build offline air-gap bundle in dist/"
 
 build:
@@ -49,10 +49,10 @@ test-backend:
 	$(COMPOSE_DEV) exec -T app-api pytest
 
 lint-frontend:
-	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$$(pwd)/frontend:/app" -w /app node:24-slim sh -c "npm ci && npm run lint"
+	docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$$(pwd)/frontend:/app" -w /app node:24.23.0-slim sh -c "npm ci && npm run lint"
 
 build-frontend:
-	docker build --target production -t dataplatform-etl-web:$(APP_VERSION) ./frontend
+	docker build --target production --build-context nginxconf=./nginx -t dataplatform-etl-web:$(APP_VERSION) ./frontend
 
 package-offline:
 	./scripts/package-release.sh $(APP_VERSION)

@@ -70,3 +70,30 @@ def test_retention_days_defaults_to_prod_in_production(monkeypatch):
 
     monkeypatch.setenv("RETENTION_PROFILE", "prod")
     assert retention._retention_days(30, 365) == 365
+
+
+def test_compute_logs_cleanup_prunes_artifacts_per_run(tmp_path, monkeypatch):
+    """`artifacts/` holds a single `storage/` dir; runs live one level below."""
+    import os
+    import time
+
+    from dagster import build_op_context
+
+    storage = tmp_path / "artifacts" / "storage"
+    old_run = storage / "run-old" / "ingest_pipeline"
+    fresh_run = storage / "run-fresh" / "ingest_pipeline"
+    for d in (old_run, fresh_run):
+        d.mkdir(parents=True)
+        (d / "result").write_text("pickle")
+    old_ts = time.time() - 40 * 86400
+    os.utime(old_run / "result", (old_ts, old_ts))
+    (tmp_path / "logs").mkdir()
+
+    monkeypatch.setattr(retention.settings, "DAGSTER_HOME", str(tmp_path))
+    monkeypatch.setenv("RETENTION_PROFILE", "prod")
+    summary = retention.dagster_compute_logs_cleanup_op(build_op_context())
+
+    assert not (storage / "run-old").exists()
+    assert (storage / "run-fresh").exists()
+    assert storage.exists()
+    assert summary["artifacts"]["dirs_removed"] == 1

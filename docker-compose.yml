@@ -236,12 +236,18 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: production
+      additional_contexts:
+        nginxconf: ./nginx
       args:
         VITE_API_URL: /api/v1
         VITE_APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
     container_name: ${STACK_PREFIX:-etl}_nginx
     ports:
       - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
+    # The image carries nginx/nginx.conf from build time; this mount lets
+    # operators edit it (TLS, allowlists) without a rebuild. Remove it to run
+    # exactly what was built.
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:

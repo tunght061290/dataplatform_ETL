@@ -47,7 +47,8 @@ def iceberg_expire_snapshots_op(context) -> dict:
     `_iceberg_gc.RETAIN_DAYS` and the files only they referenced, and failed
     writes past the grace period (`orchestration/assets/_iceberg_gc.py`).
     Reclaimed files wait `QUARANTINE_DAYS` in `_gc_quarantine/` before they
-    are deleted. Tables other writers own (Spark copies, CDC) are not touched.
+    are deleted. Tables other writers own (other systems sharing the catalog)
+    are not touched.
 
     Until 02/10/2026 this op ran `ExpireSnapshots` alone over every table of
     every namespace: metadata only, protected by tags that never expired, and
@@ -429,8 +430,9 @@ def expired_pats_cleanup_schedule(context: ScheduleEvaluationContext):
 
 # ─── Dagster local compute logs & artifacts cleanup ─────────────────────────
 # LocalComputeLogManager writes stdout/stderr per run under
-# `$DAGSTER_HOME/logs/<run_id>/`. Without pruning, long-running production
-# deployments accumulate gigabytes of stale run logs on disk.
+# `$DAGSTER_HOME/logs/<run_id>/`; LocalArtifactStorage writes op outputs under
+# `$DAGSTER_HOME/artifacts/storage/<run_id>/`. Without pruning, long-running
+# production deployments accumulate gigabytes of stale run logs on disk.
 
 
 def _prune_old_dagster_files(base_dir: str, days: int) -> dict[str, int]:
@@ -511,7 +513,11 @@ def dagster_compute_logs_cleanup_op(context) -> dict:
     days = _retention_days(7, 30)
     dagster_home = settings.DAGSTER_HOME
     logs_stats = _prune_old_dagster_files(os.path.join(dagster_home, "logs"), days)
-    artifacts_stats = _prune_old_dagster_files(os.path.join(dagster_home, "artifacts"), days)
+    # LocalArtifactStorage keeps one directory per run under `storage/`; prune
+    # at that level (the `artifacts/` root holds only `storage/` itself).
+    artifacts_stats = _prune_old_dagster_files(
+        os.path.join(dagster_home, "artifacts", "storage"), days
+    )
     summary = {
         "retention_days": days,
         "logs": logs_stats,

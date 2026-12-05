@@ -117,8 +117,10 @@ và bị bộ quét dừng sau đó.
 Giám sát → Sức khoẻ hệ thống: PostgreSQL, Redis, Dagster (daemon, sensor), StarRocks
 (FE/CN còn sống), object store, cụm SeaTunnel (số member so với
 `SEATUNNEL_CLUSTER_EXPECTED_MEMBERS`), nhịp tim API/worker/Dagster, bộ nhớ cgroup.
-Nginx mở sẵn hai probe `/livez` (cho Load Balancer) và `/ready` (trả trạng thái từng
-phụ thuộc, hỗ trợ cả MinIO lẫn S3 tương thích như SeaweedFS/Ceph, dùng cho giám sát ngoài).
+Nginx mở sẵn `/nginx-health` và `/livez` (cho Load Balancer, mọi nguồn gọi được) và
+`/ready` (trạng thái từng phụ thuộc, hỗ trợ cả MinIO lẫn S3 tương thích như
+SeaweedFS/Ceph). `/ready` chỉ trả lời dải IP nội bộ (127.0.0.1, 10/8, 172.16/12,
+192.168/16); hệ thống giám sát phải gọi từ mạng nội bộ.
 
 ## Lỗi thường gặp
 
