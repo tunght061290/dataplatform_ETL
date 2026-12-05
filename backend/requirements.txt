@@ -30,9 +30,12 @@ dagster-graphql==1.13.31
 croniter==7.0.0
 
 # ─── SECURITY ───────────────────────────────────────────────────────────────
-PyJWT[crypto]>=2.10,<3
-pwdlib[bcrypt]>=0.2,<1
-cryptography>=46,<51
+# Pinned: a floating range pulled bcrypt 5 (raises on >72-byte passwords)
+# into a rebuild unnoticed. Bump deliberately and run tests/test_password_*.
+PyJWT[crypto]==2.15.*
+pwdlib[bcrypt]==0.4.*
+bcrypt==5.1.*
+cryptography==50.0.*
 
 # ─── UTILS / IO ─────────────────────────────────────────────────────────────
 httpx>=0.28,<0.29

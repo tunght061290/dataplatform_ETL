@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import jwt
 from jwt.exceptions import PyJWTError as JWTError
 from pwdlib import PasswordHash
-from pwdlib.exceptions import UnknownHashError
+from pwdlib.exceptions import PwdlibError
 from pwdlib.hashers.bcrypt import BcryptHasher
 
 from app.core.config import settings
@@ -19,15 +19,27 @@ from app.core.exceptions import ValidationException
 # ─── Bcrypt for user passwords ────────────────────────────────────────────
 _password_hash = PasswordHash((BcryptHasher(rounds=settings.BCRYPT_ROUNDS),))
 
+# bcrypt only ever reads the first 72 bytes of a password. passlib + bcrypt<5
+# truncated silently; bcrypt>=5 raises instead, which turned a long password
+# at login into an unhandled 500. Truncating here keeps every hash written by
+# the old stack verifiable; new passwords are capped by
+# validate_password_strength so nothing is silently ignored going forward.
+BCRYPT_MAX_PASSWORD_BYTES = 72
+
+
+def _bcrypt_input(password: str) -> bytes:
+    return password.encode("utf-8")[:BCRYPT_MAX_PASSWORD_BYTES]
+
 
 def hash_password(password: str) -> str:
-    return _password_hash.hash(password)
+    return _password_hash.hash(_bcrypt_input(password))
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """False for a wrong password or an unusable stored hash — never raises."""
     try:
-        return _password_hash.verify(plain, hashed)
-    except (UnknownHashError, ValueError):
+        return _password_hash.verify(_bcrypt_input(plain), hashed)
+    except (PwdlibError, ValueError, TypeError):
         return False
 
 
@@ -42,7 +54,7 @@ def validate_password_strength(password: str) -> None:
     """Raise ValidationException nếu password không đủ mạnh.
 
     Yêu cầu:
-    - ≥ 8 ký tự
+    - ≥ 8 ký tự, ≤ 72 byte UTF-8 (giới hạn của bcrypt)
     - ≥ 1 chữ hoa
     - ≥ 1 chữ thường
     - ≥ 1 chữ số
@@ -51,6 +63,8 @@ def validate_password_strength(password: str) -> None:
     errors = []
     if len(password) < _PWD_MIN_LEN:
         errors.append(f"≥{_PWD_MIN_LEN} ký tự")
+    if len(password.encode("utf-8")) > BCRYPT_MAX_PASSWORD_BYTES:
+        errors.append(f"≤{BCRYPT_MAX_PASSWORD_BYTES} byte (chữ có dấu tính 2–3 byte)")
     if not re.search(r"[A-Z]", password):
         errors.append("≥1 chữ hoa (A-Z)")
     if not re.search(r"[a-z]", password):
