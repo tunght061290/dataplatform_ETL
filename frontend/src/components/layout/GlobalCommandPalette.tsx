@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   Clock,
-  Code2,
   Database,
   FileCode2,
   Loader2,
@@ -41,7 +40,6 @@ type RecentItemKind =
   | 'asset'
   | 'pipeline'
   | 'connection'
-  | 'transform'
   | 'saved_query'
   | 'glossary'
   | 'action';
@@ -81,7 +79,6 @@ const KIND_ICON: Record<RecentItemKind, typeof Database> = {
   asset: Database,
   pipeline: Workflow,
   connection: Plug,
-  transform: Code2,
   saved_query: FileCode2,
   glossary: BookOpen,
   action: Terminal,

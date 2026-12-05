@@ -8,8 +8,7 @@ no Dagster sensor watched the table to actually trigger
 `dataplatform_pipeline_job`. Result: scheduled batch pipelines never
 ran without manual intervention.
 
-This sensor mirrors `transform_scheduler` (mig 034) for the pipelines
-table:
+This sensor polls the pipelines table:
 
 1. Poll every 30s for `pipelines WHERE schedule_type='cron' AND
    status='active' AND cron_expression IS NOT NULL`.

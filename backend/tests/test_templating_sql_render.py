@@ -151,7 +151,9 @@ def test_legacy_and_modern_can_mix():
 def test_missing_var_raises_with_vietnamese_message():
     with pytest.raises(SqlRenderError) as ei:
         render_sql("WHERE r = {{ var('KHONG_CO') }}", _ctx())
-    assert "KHONG_CO" in str(ei.value) and "Variables" in str(ei.value)
+    # No Variables page exists any more: the message points at params.
+    assert "KHONG_CO" in str(ei.value) and "params" in str(ei.value)
+    assert "Variables" not in str(ei.value)
 
 
 def test_cycle_detected():

@@ -8,8 +8,9 @@ DYNAMIC_SYSTEMVAR cũ (formula SQL TO_CHAR(ADD_MONTHS(...))) bằng Jinja2 — c
 pháp industry-standard (dbt / Airflow / Dataform).
 
 Context lúc render:
-  - `var('NAME')`          → lookup `transform_variables` table (value_type='expression'
-                              được render đệ quy với cùng context — depth cap=10)
+  - `var('NAME')`          → giá trị từ `params`, rồi `db_vars` do caller truyền
+                              (value_type='expression' được render đệ quy với
+                              cùng context — depth cap=10)
   - `params.NAME`          → per-run override (FE truyền vào body Run /
                               schedule default_params); ưu tiên hơn var()
   - `run_date`             → ngày chạy (date). Mặc định hôm nay (APP_TIMEZONE),
@@ -102,9 +103,9 @@ def uses_is_incremental(sql: str | None) -> bool:
 class RenderContext:
     """Tham số đầu vào cho `render_sql()`.
 
-    `db_vars` map name→(value_type, value). Caller load 1 lần từ transform_
-    variables (TransformVariablesService) rồi truyền vào — render KHÔNG tự
-    query DB (giữ pure function, dễ test).
+    `db_vars` map name→(value_type, value) do caller truyền vào (các caller
+    hiện tại truyền `{}`) — render KHÔNG tự query DB (giữ pure function, dễ
+    test).
     """
     db_vars: dict[str, tuple[str, str]]
     params: dict[str, Any] = None
@@ -510,8 +511,8 @@ def _var_lookup_factory(
         rec = ctx.db_vars.get(name)
         if rec is None:
             raise SqlRenderError(
-                f"Biến '{name}' chưa được khai báo trong Settings → "
-                "Variables. Tạo biến này hoặc truyền params khi Run."
+                f"Biến '{name}' chưa có giá trị. Truyền biến này qua params "
+                "khi chạy."
             )
         value_type, value = rec
         if value_type == "expression":

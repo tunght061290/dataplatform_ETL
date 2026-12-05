@@ -62,12 +62,6 @@ _EVENT_ROUTES: dict[str, tuple[str, str]] = {
     "PIPELINE_PARTIAL_SUCCESS": ("batch", "failure"),
     "PIPELINE_SUCCESS": ("batch", "success"),
     "PIPELINE_FRESHNESS_LATE": ("batch", "failure"),
-    # Transform
-    "TRANSFORM_FAILED": ("transform", "failure"),
-    # Data quality — previously in-app only, so a failing rule reached nobody
-    # who was not already looking at the inbox.
-    "DQ_FAILED": ("dq", "failure"),
-    "DQ_OWNER_ALERT": ("dq", "failure"),
     # Schema drift
     "SCHEMA_CHANGE": ("drift", "failure"),
     # Reconciliation
@@ -88,8 +82,6 @@ _DEDUPE_PREFIX = "dp:telegram:sent:"
 
 ROUTE_KEYS: tuple[str, ...] = (
     "batch",
-    "transform",
-    "dq",
     "drift",
     "reconcile",
     "infra",

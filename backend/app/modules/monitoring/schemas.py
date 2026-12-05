@@ -15,7 +15,6 @@ AlertType = Literal[
     "row_anomaly",
     "no_data",
     "system_resource",
-    "dq_drop",
     "custom_promql",
 ]
 

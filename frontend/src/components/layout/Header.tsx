@@ -31,8 +31,7 @@ const NON_ROUTABLE_PATHS: ReadonlySet<string> = new Set([
 
 // [round 4 2026-05-21] Synthetic section crumb so top-level routes show the
 // same sidebar grouping as routes whose URL already encodes the section
-// (e.g. /governance/lineage already renders "Quản trị dữ liệu / Lineage";
-// /dq used to render just "Chất lượng" → inconsistent). Maps URL root
+// (otherwise /monitoring would render just its own label). Maps URL root
 // segment → i18n key for the section label. When the URL already starts
 // with a known section path (e.g. `governance`), we skip the synthetic
 // prefix to avoid duplicate labels.
@@ -144,9 +143,8 @@ function useBreadcrumb() {
   // ("Pipelines / Ingestion" cả 2 link cùng đích). Breadcrumb gọn: chỉ
   // "Pipelines / <name>".
 
-  // [round 4 2026-05-21] Prepend synthetic section crumb so /dq, /monitoring,
-  // /pipelines etc. show the same sidebar grouping that /governance/lineage
-  // gets "for free" because its URL encodes the section. Skip when the URL
+  // [round 4 2026-05-21] Prepend synthetic section crumb so /monitoring,
+  // /pipelines etc. show the same sidebar grouping as the sidebar. Skip when the URL
   // root already IS a section segment (avoids "Governance / Governance /
   // Lineage" duplication).
   const root = segments[0];

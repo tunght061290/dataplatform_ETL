@@ -2,7 +2,7 @@
 
 PostgreSQL only: pipelines, connections and saved queries. Each category is
 fail-soft, and the response keeps the shape of the earlier federated search
-(assets, transforms, columns, users empty) so the palette's contract holds.
+(assets, columns, users empty) so the palette's contract holds.
 """
 from unittest.mock import AsyncMock
 
@@ -28,7 +28,7 @@ async def _get_admin_token(client: AsyncClient) -> str:
 async def test_empty_query_returns_every_category_empty(db_session: AsyncSession):
     out = await GlobalSearchService(db=db_session).search("   ")
     assert out == GlobalSearchResponse(
-        assets=[], pipelines=[], connections=[], transforms=[],
+        assets=[], pipelines=[], connections=[],
         saved_queries=[], columns=[], users=[],
     )
 
@@ -40,7 +40,7 @@ async def test_a_failing_category_returns_empty_not_an_error(db_session: AsyncSe
     monkeypatch.setattr(svc, "_search_connections", AsyncMock(return_value=[]))
     monkeypatch.setattr(svc, "_search_saved_queries", AsyncMock(return_value=[]))
     out = await svc.search("orders")
-    assert out.pipelines == [] and out.assets == [] and out.transforms == []
+    assert out.pipelines == [] and out.assets == []
 
 
 @pytest.mark.asyncio
@@ -54,8 +54,9 @@ async def test_search_endpoint_answers_with_the_palette_shape(
     )
     assert res.status_code == 200, res.text
     body = res.json()
-    assert set(body) >= {"assets", "pipelines", "connections", "transforms", "saved_queries"}
-    assert body["assets"] == [] and body["transforms"] == []
+    assert set(body) >= {"assets", "pipelines", "connections", "saved_queries"}
+    assert "transforms" not in body
+    assert body["assets"] == []
 
 
 @pytest.mark.asyncio

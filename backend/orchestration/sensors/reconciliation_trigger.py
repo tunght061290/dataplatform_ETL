@@ -18,9 +18,8 @@ has `reconciliation_enabled=True`:
    failure.
 
 Cursor = `pipeline_runs.finished_at` ISO string. We pick rows with
-`status='success' AND finished_at > cursor`. Mirror of
-`dq_after_pipeline_sensor` — same memory `feedback_dagster_sensor_engine_per_tick.md`
-applies (fresh engine per tick).
+`status='success' AND finished_at > cursor`. A fresh engine is created per
+tick (Dagster recycles the sensor's event loop).
 
 QUY TẮC:
 - KHÔNG `from __future__ import annotations` — Dagster strict.

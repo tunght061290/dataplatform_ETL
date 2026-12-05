@@ -8,8 +8,6 @@ const VARIANT: Record<string, React.ComponentProps<typeof Badge>['variant']> = {
   ALERT_RESOLVED: 'success',
   PIPELINE_FAILED: 'danger',
   PIPELINE_SUCCESS: 'success',
-  DQ_FAILED: 'warning',
-  TRANSFORM_FAILED: 'warning',
   SCHEMA_CHANGE: 'info',
 };
 
@@ -19,8 +17,6 @@ const LABEL_KEYS: Record<string, string> = {
   ALERT_RESOLVED: 'notifications.eventType.ALERT_RESOLVED',
   PIPELINE_FAILED: 'notifications.eventType.PIPELINE_FAILED',
   PIPELINE_SUCCESS: 'notifications.eventType.PIPELINE_SUCCESS',
-  DQ_FAILED: 'notifications.eventType.DQ_FAILED',
-  TRANSFORM_FAILED: 'notifications.eventType.TRANSFORM_FAILED',
   SCHEMA_CHANGE: 'notifications.eventType.SCHEMA_CHANGE',
 };
 

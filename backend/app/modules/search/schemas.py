@@ -29,15 +29,6 @@ class ConnectionHit(BaseModel):
     db_type: str
 
 
-class TransformModelHit(BaseModel):
-    """T1.9 (2026-05-16): transform model search hit."""
-
-    id: str
-    name: str
-    sink_namespace: str | None = None
-    sink_table: str | None = None
-
-
 class SavedQueryHit(BaseModel):
     """T1.9 (2026-05-16): saved SQL workspace query."""
 
@@ -71,7 +62,6 @@ class GlobalSearchResponse(BaseModel):
     pipelines: list[PipelineHit]
     connections: list[ConnectionHit]
     # T1.9 extension — Universal Search Cmd+K
-    transforms: list[TransformModelHit] = []
     saved_queries: list[SavedQueryHit] = []
     # T1.9 extension (2026-05-17) — columns + users
     columns: list[ColumnHit] = []

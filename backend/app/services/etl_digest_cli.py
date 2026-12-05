@@ -38,7 +38,7 @@ async def configure(db, payload):
     if before is None:
         await service.upsert_section("etl_digest", {"routing_before_v1": telegram.get("routing", {})})
     routing = dict(telegram.get("routing") or {})
-    for route in ("batch", "snapshot_ssh", "dq", "drift", "reconcile", "transform"):
+    for route in ("batch", "snapshot_ssh", "drift", "reconcile"):
         previous = dict(routing.get(route) or {})
         outcomes = {key: {"success": False, "failure": False}
                     for key in previous.get("outcomes", {})}

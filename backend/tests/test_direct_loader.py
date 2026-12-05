@@ -358,7 +358,7 @@ async def test_unconfigured_route_still_resolves_a_destination(
         fake_load,
     )
 
-    for route_key in ("snapshot_ssh", "batch", "transform"):
+    for route_key in ("snapshot_ssh", "batch", "drift"):
         _token, _base, destinations = await resolve_telegram_route(None, route_key)
         assert [item.chat_id for item in destinations] == ["-10009"], route_key
         assert await telegram_route_enabled(None, route_key, "failure") is True

@@ -61,8 +61,6 @@ const EVENT_TYPES = [
   { value: 'ALERT_RESOLVED', labelKey: 'notifications.eventType.ALERT_RESOLVED' },
   { value: 'PIPELINE_FAILED', labelKey: 'notifications.eventType.PIPELINE_FAILED' },
   { value: 'PIPELINE_SUCCESS', labelKey: 'notifications.eventType.PIPELINE_SUCCESS' },
-  { value: 'DQ_FAILED', labelKey: 'notifications.eventType.DQ_FAILED' },
-  { value: 'TRANSFORM_FAILED', labelKey: 'notifications.eventType.TRANSFORM_FAILED' },
   { value: 'SCHEMA_CHANGE', labelKey: 'notifications.eventType.SCHEMA_CHANGE' },
 ];
 

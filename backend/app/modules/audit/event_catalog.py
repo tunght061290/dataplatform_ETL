@@ -39,22 +39,6 @@ DATA_EXPORT = AuditEventDef("DATA_EXPORT", "data", "warning", "Xuất dữ liệ
 DATA_IMPORT = AuditEventDef("DATA_IMPORT", "data", "info", "Nhập dữ liệu")
 PIPELINE_RUN_START = AuditEventDef("PIPELINE_RUN_START", "data", "info", "Bắt đầu pipeline")
 PIPELINE_RUN_END = AuditEventDef("PIPELINE_RUN_END", "data", "info", "Kết thúc pipeline")
-TRANSFORM_RUN = AuditEventDef("TRANSFORM_RUN", "data", "info", "Chạy transform")
-# [Module5 P0-4 / 2026-05-19] NHNN TT09 compliance — DDL-like ops (model
-# create/update/delete + schedule) must persist to audit_logs.
-TRANSFORM_CREATE = AuditEventDef("TRANSFORM_CREATE", "data", "info", "Tạo transform model")
-TRANSFORM_UPDATE = AuditEventDef("TRANSFORM_UPDATE", "data", "info", "Cập nhật transform model")
-TRANSFORM_DELETE = AuditEventDef("TRANSFORM_DELETE", "data", "warning", "Xoá transform model")
-TRANSFORM_SCHEDULE = AuditEventDef("TRANSFORM_SCHEDULE", "data", "info", "Đổi lịch chạy transform")
-# 3-tier scheduling M0 (mig 056) — constants reserved for M1 user-driven
-# actions. Auto-classification runs on every model save but does NOT emit
-# audit events (too noisy). Only fire when user clicks Switch / Keep cron
-# from the inline hint banner — wired up in M1.
-TRANSFORM_TIER_CLASSIFIED = AuditEventDef("TRANSFORM_TIER_CLASSIFIED", "data", "info", "Phân loại tier transform")
-TRANSFORM_TIER_MIGRATE = AuditEventDef("TRANSFORM_TIER_MIGRATE", "data", "info", "Chuyển transform sang tự động (cascade)")
-TRANSFORM_TIER_KEEP_CRON_INTENT = AuditEventDef("TRANSFORM_TIER_KEEP_CRON_INTENT", "data", "info", "Giữ cron transform có chủ đích")
-TRANSFORM_PUBLICATION_RECONCILED = AuditEventDef("TRANSFORM_PUBLICATION_RECONCILED", "data", "warning", "Đối soát xuất bản transform chưa rõ kết quả")
-
 
 # [2026-05-28] Batch schema drift — detect tại trigger time (so snapshot
 # với source columns hiện tại) + áp dụng policy mapping_rules.schema.
@@ -118,7 +102,7 @@ CATALOG_SCHEMA_CHANGED = AuditEventDef(
     "Phát hiện thay đổi cấu trúc cột ở bảng đã có sau khi crawl catalog",
 )
 
-# GOVERNANCE (17) — Gap fix 2026-05-17: cover Catalog/Glossary/DQ/Pipeline ops
+# GOVERNANCE — Gap fix 2026-05-17: cover Catalog/Glossary/Pipeline ops
 ASSET_DESCRIPTION_CHANGE = AuditEventDef("ASSET_DESCRIPTION_CHANGE", "data", "info", "Cập nhật mô tả asset")
 ASSET_TIER_CHANGE = AuditEventDef("ASSET_TIER_CHANGE", "data", "warning", "Đổi tier asset")
 ASSET_OWNER_CHANGE = AuditEventDef("ASSET_OWNER_CHANGE", "data", "warning", "Đổi owner asset")
@@ -139,11 +123,6 @@ METADATA_ACCESS_REQUESTED = AuditEventDef("METADATA_ACCESS_REQUESTED", "security
 METADATA_ACCESS_GRANTED = AuditEventDef("METADATA_ACCESS_GRANTED", "security", "warning", "Cấp quyền truy cập metadata (ABAC)")
 METADATA_ACCESS_REJECTED = AuditEventDef("METADATA_ACCESS_REJECTED", "security", "info", "Từ chối yêu cầu cấp quyền metadata")
 METADATA_ACCESS_REVOKED = AuditEventDef("METADATA_ACCESS_REVOKED", "security", "warning", "Thu hồi quyền truy cập metadata")
-DQ_RULE_CREATE = AuditEventDef("DQ_RULE_CREATE", "data", "info", "Tạo DQ rule")
-DQ_RULE_UPDATE = AuditEventDef("DQ_RULE_UPDATE", "data", "info", "Cập nhật DQ rule")
-DQ_RULE_DELETE = AuditEventDef("DQ_RULE_DELETE", "data", "warning", "Xoá DQ rule")
-DQ_RULE_TOGGLE = AuditEventDef("DQ_RULE_TOGGLE", "data", "info", "Bật/tắt DQ rule")
-DQ_RULE_RUN = AuditEventDef("DQ_RULE_RUN", "data", "info", "Chạy DQ rule")
 PIPELINE_CREATE = AuditEventDef("PIPELINE_CREATE", "data", "info", "Tạo pipeline")
 PIPELINE_UPDATE = AuditEventDef("PIPELINE_UPDATE", "data", "info", "Cập nhật pipeline")
 PIPELINE_CONFIG_RESTORE = AuditEventDef("PIPELINE_CONFIG_RESTORE", "data", "warning", "Khôi phục cấu hình pipeline")
@@ -225,24 +204,6 @@ APPROVAL_SELF_OVERRIDE = AuditEventDef("APPROVAL_SELF_OVERRIDE", "data", "warnin
 APPROVAL_CANCELLED = AuditEventDef("APPROVAL_CANCELLED", "data", "info", "Người đề xuất rút yêu cầu")
 APPROVAL_GATE_CHANGED = AuditEventDef("APPROVAL_GATE_CHANGED", "admin", "warning", "Đổi chính sách kiểm soát thay đổi")
 
-# NAMED JOBS (6) — M2 3-tier scheduling Tier 3 (mig 058).
-# Admin-curated reusable model bundles. CRUD + trigger + run lifecycle.
-NAMED_JOB_CREATE = AuditEventDef("NAMED_JOB_CREATE", "admin", "info", "Tạo tác vụ định danh")
-NAMED_JOB_UPDATE = AuditEventDef("NAMED_JOB_UPDATE", "admin", "info", "Cập nhật tác vụ định danh")
-NAMED_JOB_DELETE = AuditEventDef("NAMED_JOB_DELETE", "admin", "warning", "Xoá tác vụ định danh")
-NAMED_JOB_TRIGGER = AuditEventDef("NAMED_JOB_TRIGGER", "admin", "info", "Trigger tác vụ định danh")
-NAMED_JOB_RUN_START = AuditEventDef("NAMED_JOB_RUN_START", "data", "info", "Bắt đầu chạy tác vụ định danh")
-NAMED_JOB_RUN_END = AuditEventDef("NAMED_JOB_RUN_END", "data", "info", "Kết thúc tác vụ định danh")
-
-# TRANSFORM SUBJECTS (5) — mig 059 (Chuyên đề). Admin CRUD + per-model
-# assign + bulk re-tag. Push sang OpenMetadata Domain là best-effort, KHÔNG
-# audit (system event, log structlog là đủ).
-TRANSFORM_SUBJECT_CREATE = AuditEventDef("TRANSFORM_SUBJECT_CREATE", "admin", "info", "Tạo chuyên đề")
-TRANSFORM_SUBJECT_UPDATE = AuditEventDef("TRANSFORM_SUBJECT_UPDATE", "admin", "info", "Cập nhật chuyên đề")
-TRANSFORM_SUBJECT_DELETE = AuditEventDef("TRANSFORM_SUBJECT_DELETE", "admin", "warning", "Xoá chuyên đề")
-TRANSFORM_MODEL_SUBJECT_ASSIGN = AuditEventDef("TRANSFORM_MODEL_SUBJECT_ASSIGN", "data", "info", "Gán chuyên đề cho model")
-TRANSFORM_MODEL_SUBJECT_BULK_ASSIGN = AuditEventDef("TRANSFORM_MODEL_SUBJECT_BULK_ASSIGN", "data", "info", "Gán chuyên đề hàng loạt")
-
 # READINESS (4) — M1a Source Readiness Check (mig 057).
 # RC-3: timeout không retry → operator phải biết check nào fail.
 READINESS_CHECK_CREATE = AuditEventDef("READINESS_CHECK_CREATE", "data", "info", "Tạo điều kiện bắt đầu")
@@ -280,9 +241,6 @@ ALL_EVENTS: list[AuditEventDef] = [
     AUTH_LDAP_LOGIN, AUTH_LDAP_LOGIN_FAILED,
     DATA_CREATE, DATA_UPDATE, DATA_DELETE, DATA_EXPORT, DATA_IMPORT,
     PIPELINE_RUN_START, PIPELINE_RUN_END,
-    TRANSFORM_RUN, TRANSFORM_CREATE, TRANSFORM_UPDATE, TRANSFORM_DELETE, TRANSFORM_SCHEDULE,
-    TRANSFORM_TIER_CLASSIFIED, TRANSFORM_TIER_MIGRATE, TRANSFORM_TIER_KEEP_CRON_INTENT,
-    TRANSFORM_PUBLICATION_RECONCILED,
     BATCH_DRIFT_DETECTED, BATCH_DRIFT_AUTO_APPLIED, BATCH_DRIFT_BLOCKED,
     BATCH_DRIFT_VERSION_BUMPED,
     QUERY_EXECUTE, QUERY_EXECUTE_FAILED, QUERY_EXECUTE_UNSAFE_NO_LIMIT, QUERY_EXPORT_RESULT,
@@ -297,7 +255,6 @@ ALL_EVENTS: list[AuditEventDef] = [
     METADATA_WORKFLOW_CREATED, METADATA_WORKFLOW_TRANSITION,
     METADATA_ACCESS_REQUESTED, METADATA_ACCESS_GRANTED,
     METADATA_ACCESS_REJECTED, METADATA_ACCESS_REVOKED,
-    DQ_RULE_CREATE, DQ_RULE_UPDATE, DQ_RULE_DELETE, DQ_RULE_TOGGLE, DQ_RULE_RUN,
     PIPELINE_CREATE, PIPELINE_UPDATE, PIPELINE_DELETE,
     PIPELINE_CONFIG_RESTORE, PIPELINE_FRESHNESS_POLICY,
     PIPELINE_BACKFILL_CREATE, PIPELINE_BACKFILL_PAUSE,
@@ -317,10 +274,6 @@ ALL_EVENTS: list[AuditEventDef] = [
     APPROVAL_CANCELLED, APPROVAL_GATE_CHANGED,
     READINESS_CHECK_CREATE, READINESS_CHECK_UPDATE, READINESS_CHECK_DELETE,
     READINESS_TIMEOUT,
-    NAMED_JOB_CREATE, NAMED_JOB_UPDATE, NAMED_JOB_DELETE,
-    NAMED_JOB_TRIGGER, NAMED_JOB_RUN_START, NAMED_JOB_RUN_END,
-    TRANSFORM_SUBJECT_CREATE, TRANSFORM_SUBJECT_UPDATE, TRANSFORM_SUBJECT_DELETE,
-    TRANSFORM_MODEL_SUBJECT_ASSIGN, TRANSFORM_MODEL_SUBJECT_BULK_ASSIGN,
     SYSTEM_STARTUP, SYSTEM_SHUTDOWN, SYSTEM_ERROR,
     OM_TABLE_AUTO_SOFT_DELETED, OM_TABLE_AUTO_RESTORED,
     CATALOG_NEW_TABLES_DETECTED, CATALOG_SCHEMA_CHANGED,

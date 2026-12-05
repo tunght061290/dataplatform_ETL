@@ -113,8 +113,8 @@ class AlertEvaluator:
         """Evaluate platform-owned alert types without Prometheus.
 
         The company stack does not require Prometheus for application alerts.
-        Infrastructure/custom PromQL rules still use Prometheus, while run and
-        DQ alerts read their authoritative Postgres records directly.
+        Infrastructure/custom PromQL rules still use Prometheus, while run
+        alerts read their authoritative Postgres records directly.
         """
         from datetime import timedelta
 
@@ -123,10 +123,6 @@ class AlertEvaluator:
         cutoff = now - timedelta(seconds=_evaluation_window_seconds(rule))
         labels = {"source": "postgres"}
         scope = rule.scope or {}
-
-        if rule.alert_type == "dq_drop":
-            # Data quality rules are not part of the batch platform.
-            return []
 
         run_timestamp = func.coalesce(
             PipelineRun.started_at, PipelineRun.created_at

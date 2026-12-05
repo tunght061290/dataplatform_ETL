@@ -1244,8 +1244,7 @@ class MetricsNextRun(BaseModel):
     """Lần chạy kế tiếp dự kiến.
 
     [2026-05-22] `next_run_at` is the concrete next fire time computed in
-    APP_TIMEZONE via croniter (already a transitive dep, used by transform
-    scheduler + named jobs). When None: schedule is manual/event, or cron
+    APP_TIMEZONE via croniter. When None: schedule is manual/event, or cron
     failed to parse — FE falls back to rendering `cron` text.
     """
 

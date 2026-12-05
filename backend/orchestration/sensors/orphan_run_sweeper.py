@@ -77,7 +77,7 @@ from app.core.config import settings
 
 logger = structlog.get_logger(__name__)
 
-# Platform terminal statuses across pipeline_runs + transform_runs. If a
+# Platform terminal statuses of pipeline_runs. If a
 # Dagster run still shows in-progress but its backing platform row is one
 # of these, the Dagster run is a definite zombie holding a coordinator slot.
 _TERMINAL_PLATFORM_STATUSES = frozenset(
@@ -303,29 +303,6 @@ _SNAPSHOT_TABLES_PRESENT_SQL = text(
 )
 
 
-# Transform runs (`transform_runs`) mirror pipeline_runs: the
-# `transform_run_op` flips them running → terminal via raw asyncpg. A hard
-# kill (OOM/container restart) leaves them stuck 'running' forever → endless
-# UI spinner + success metrics never resolve. No 'waiting_source' state, no
-# per-table rows. Modern frozen runs need publication-aware recovery;
-# elapsed age alone cannot prove their worker or a publish request has stopped.
-_SWEEP_TRANSFORM_SQL = """
-UPDATE transform_runs
-SET status = 'failed',
-    finished_at = NOW(),
-    duration_seconds = EXTRACT(EPOCH FROM (NOW() - started_at))::int,
-    error_message = COALESCE(NULLIF(error_message, ''), '')
-        || CASE WHEN COALESCE(error_message, '') = '' THEN '' ELSE E'\\n' END
-        || 'Orphaned by sweeper (status=running, no terminal status after '
-        || :thr || ' min — transform op likely died before terminal write).'
-WHERE status = 'running'
-  AND started_at < NOW() - make_interval(mins => :thr)
-  AND COALESCE(config_snapshot->>'snapshot_version', '1') <> '2'
-  AND config_snapshot->'publication' IS NULL
-RETURNING id, dagster_run_id
-"""
-
-
 def _merge_platform_status(current, incoming):
     """Any live child/parent keeps its shared Dagster job alive."""
     if current is not None and current not in _TERMINAL_PLATFORM_STATUSES:
@@ -335,8 +312,8 @@ def _merge_platform_status(current, incoming):
 
 async def _classify_dagster_runs(run_ids: list) -> dict:
     """Map each Dagster run_id → its backing platform run status (from
-    pipeline_runs ∪ transform_runs). run_ids absent from both tables are
-    simply not in the returned dict. Fresh engine per call (Dagster sensor
+    pipeline_runs). run_ids absent from the table are simply not in the
+    returned dict. Fresh engine per call (Dagster sensor
     loop recycling — see module docstring)."""
     if not run_ids:
         return {}
@@ -350,15 +327,6 @@ async def _classify_dagster_runs(run_ids: list) -> dict:
             """
             SELECT dagster_run_id, status FROM pipeline_runs
               WHERE dagster_run_id IN :ids
-            UNION ALL
-            SELECT dagster_run_id, status FROM transform_runs
-              WHERE dagster_run_id IN :ids
-            UNION ALL
-            SELECT DISTINCT tr.dagster_run_id, parent.status
-              FROM transform_runs tr
-              JOIN named_job_runs parent
-                ON parent.model_run_ids @> jsonb_build_array(tr.id::text)
-              WHERE tr.dagster_run_id IN :ids
             """
         ).bindparams(bindparam("ids", expanding=True))
         async with Session() as session:
@@ -444,7 +412,6 @@ async def _sweep_once() -> dict[str, int]:
         "tables_reconciled": 0,
         "snapshot_files_reconciled": 0,
         "snapshots_reconciled": 0,
-        "transform_orphans": 0,
         "jobs_stopped": 0,
         "errors": 0,
     }
@@ -534,20 +501,6 @@ async def _sweep_once() -> dict[str, int]:
                             waiting_threshold_min=WAITING_SOURCE_THRESHOLD_MIN,
                         )
 
-                # Transform runs — same last-resort reconciliation.
-                tf_res = await session.execute(
-                    text(_SWEEP_TRANSFORM_SQL),
-                    {"thr": ORPHAN_THRESHOLD_MIN},
-                )
-                tf_ids = [row[0] for row in tf_res.fetchall()]
-                summary["transform_orphans"] = len(tf_ids)
-                for rid in tf_ids:
-                    logger.warning(
-                        "transform_run_swept",
-                        run_id=str(rid),
-                        running_threshold_min=ORPHAN_THRESHOLD_MIN,
-                    )
-
                 await session.commit()
             except Exception as exc:  # noqa: BLE001
                 summary["errors"] += 1
@@ -569,7 +522,7 @@ def _reap_dagster_zombies(context: SensorEvaluationContext) -> int:
     forever and permanently occupies one of the N concurrency slots —
     once all slots are zombies, ALL scheduling silently halts (2026-05-29
     11h outage). We reap an in-progress Dagster run when:
-      * its backing platform row (pipeline_runs/transform_runs, matched by
+      * its backing platform row (pipeline_runs, matched by
         dagster_run_id) is already TERMINAL — unambiguous zombie; OR
       * it has NO non-terminal backing row AND is older than
         DAGSTER_ZOMBIE_NO_BACKING_MIN.
@@ -670,13 +623,11 @@ def orphan_run_sweeper(context: SensorEvaluationContext):
         f"tables_reconciled={summary['tables_reconciled']} "
         f"snapshot_files_reconciled={summary['snapshot_files_reconciled']} "
         f"snapshots_reconciled={summary['snapshots_reconciled']} "
-        f"transform_orphans={summary['transform_orphans']} "
         f"jobs_stopped={summary.get('jobs_stopped', 0)} "
         f"dagster_reaped={summary['dagster_reaped']} "
         f"errors={summary['errors']}"
     )
     return SkipReason(
         f"orphans={summary['orphans_found']} "
-        f"transform_orphans={summary['transform_orphans']} "
         f"dagster_reaped={summary['dagster_reaped']}"
     )

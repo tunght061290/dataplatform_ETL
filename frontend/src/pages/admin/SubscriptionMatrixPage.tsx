@@ -41,8 +41,6 @@ const EVENT_TYPES = [
   'ALERT_RESOLVED',
   'PIPELINE_FAILED',
   'PIPELINE_SUCCESS',
-  'DQ_FAILED',
-  'TRANSFORM_FAILED',
   'SCHEMA_CHANGE',
 ];
 
@@ -51,8 +49,6 @@ const EVENT_LABEL_KEYS: Record<string, string> = {
   ALERT_RESOLVED: 'admin.subscriptionMatrix.eventAlertResolved',
   PIPELINE_FAILED: 'admin.subscriptionMatrix.eventPipelineFailed',
   PIPELINE_SUCCESS: 'admin.subscriptionMatrix.eventPipelineSuccess',
-  DQ_FAILED: 'admin.subscriptionMatrix.eventDqFailed',
-  TRANSFORM_FAILED: 'admin.subscriptionMatrix.eventTransformFailed',
   SCHEMA_CHANGE: 'admin.subscriptionMatrix.eventSchemaChange',
 };
 

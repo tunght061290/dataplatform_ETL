@@ -21,7 +21,7 @@ redis_memory_used_bytes = Gauge(
 starrocks_query_latency_seconds = Histogram(
     "dataplatform_starrocks_query_latency_seconds",
     "StarRocks query latency in seconds",
-    labelnames=["query_type"],  # transform | dq | preview | interactive
+    labelnames=["query_type"],  # preview | interactive
     buckets=(0.1, 0.5, 1, 2, 5, 10, 30, 60),
 )
 

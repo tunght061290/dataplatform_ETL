@@ -296,10 +296,10 @@ def notifications_cleanup_schedule(context: ScheduleEvaluationContext):
     )
 
 
-# ─── 4-table cleanup (deep re-audit CROSS-RETENTION-1, 2026-05-19) ─────────
-# Audit found pipeline_runs, dq_run_results, query_history, expired PATs have
+# ─── Operational table cleanup (deep re-audit CROSS-RETENTION-1, 2026-05-19)
+# Audit found pipeline_runs, query_history and expired PATs had
 # no purge cron — at banking ingest cadence they each grow 10k–100k rows/day.
-# Constant 90-day window for the three operational tables (auditors get
+# Constant 90-day window for the operational tables (auditors get
 # bounded "last 90d" view) + immediate purge of PATs past expires_at (token
 # rows past expiry have no value but DO expand attack surface). Each op is
 # self-contained with structlog warning on missing-table so a fresh install

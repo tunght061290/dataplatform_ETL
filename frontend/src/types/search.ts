@@ -26,13 +26,6 @@ export interface ConnectionHit {
 }
 
 // T1.9 — Universal Search (2026-05-16) — additional entity types
-export interface TransformModelHit {
-  id: string;
-  name: string;
-  sink_namespace: string | null;
-  sink_table: string | null;
-}
-
 export interface SavedQueryHit {
   id: string;
   name: string;
@@ -60,7 +53,6 @@ export interface GlobalSearchResponse {
   assets: AssetHit[];
   pipelines: PipelineHit[];
   connections: ConnectionHit[];
-  transforms: TransformModelHit[];
   saved_queries: SavedQueryHit[];
   columns: ColumnHit[];
   users: UserHit[];

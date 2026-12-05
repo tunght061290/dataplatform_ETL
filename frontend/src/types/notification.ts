@@ -5,8 +5,6 @@ export type EventType =
   | 'ALERT_RESOLVED'
   | 'PIPELINE_FAILED'
   | 'PIPELINE_SUCCESS'
-  | 'DQ_FAILED'
-  | 'TRANSFORM_FAILED'
   | 'SCHEMA_CHANGE';
 
 export type Severity = 'info' | 'warning' | 'error' | 'critical';

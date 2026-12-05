@@ -10,7 +10,6 @@ export type AlertType =
   | 'row_anomaly'
   | 'no_data'
   | 'system_resource'
-  | 'dq_drop'
   | 'custom_promql';
 export type NotificationChannel = 'in_app' | 'email' | 'telegram';
 

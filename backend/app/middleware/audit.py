@@ -72,13 +72,6 @@ _AUDIT_RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("POST", re.compile(r"^/api/v1/catalog/domains/?$"), "DOMAIN_CREATE"),
     ("PATCH", re.compile(r"^/api/v1/catalog/domains/[^/]+$"), "DOMAIN_UPDATE"),
     ("DELETE", re.compile(r"^/api/v1/catalog/domains/[^/]+$"), "DOMAIN_DELETE"),
-    # DQ rules — `/enable` and `/run` more-specific than `{rule_id}` catch-all
-    ("PATCH", re.compile(r"^/api/v1/dq/rules/[^/]+/enable$"), "DQ_RULE_TOGGLE"),
-    ("POST", re.compile(r"^/api/v1/dq/rules/[^/]+/run$"), "DQ_RULE_RUN"),
-    ("POST", re.compile(r"^/api/v1/dq/rules/run-asset$"), "DQ_RULE_RUN"),
-    ("POST", re.compile(r"^/api/v1/dq/rules/?$"), "DQ_RULE_CREATE"),
-    ("PATCH", re.compile(r"^/api/v1/dq/rules/[^/]+$"), "DQ_RULE_UPDATE"),
-    ("DELETE", re.compile(r"^/api/v1/dq/rules/[^/]+$"), "DQ_RULE_DELETE"),
     # Pipelines (batch)
     # Module 4 P0-2 2026-05-19: thêm trigger + cancel cho NHNN TT09 compliance
     # (ai đã start/stop pipeline cấp credential nào). More-specific routes ordered
@@ -100,15 +93,6 @@ _AUDIT_RULES: list[tuple[str, re.Pattern[str], str]] = [
     # Test endpoints come BEFORE generic POST `/connections` so /test isn't
     # mis-classified as CREATE. Inline test (no id) vs id-bound test split
     # into separate event types.
-    # Transform models — Module 5 P0-4 2026-05-19 (NHNN TT09).
-    # DDL-like model lifecycle ops + schedule edits. More-specific /schedule
-    # comes BEFORE generic PATCH so SCHEDULE event_type isn't shadowed by UPDATE.
-    ("PATCH", re.compile(r"^/api/v1/transform/models/[0-9a-f-]{36}/schedule$"), "TRANSFORM_SCHEDULE"),
-    ("POST", re.compile(r"^/api/v1/transform/models/?$"), "TRANSFORM_CREATE"),
-    ("PUT", re.compile(r"^/api/v1/transform/models/[0-9a-f-]{36}/sql$"), "TRANSFORM_UPDATE"),
-    ("PUT", re.compile(r"^/api/v1/transform/models/[0-9a-f-]{36}$"), "TRANSFORM_UPDATE"),
-    ("PATCH", re.compile(r"^/api/v1/transform/models/[0-9a-f-]{36}(/.*)?$"), "TRANSFORM_UPDATE"),
-    ("DELETE", re.compile(r"^/api/v1/transform/models/[0-9a-f-]{36}$"), "TRANSFORM_DELETE"),
     ("POST", re.compile(r"^/api/v1/connections/test$"), "CONNECTION_TEST_INLINE"),
     ("POST", re.compile(r"^/api/v1/connections/[0-9a-f-]{36}/test$"), "CONNECTION_TEST"),
     ("POST", re.compile(r"^/api/v1/connections/?$"), "CONNECTION_CREATE"),

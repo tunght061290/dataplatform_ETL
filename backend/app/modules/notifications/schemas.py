@@ -28,18 +28,12 @@ EventType = Literal[
     # action via the "Retry failed tables" endpoint.
     "PIPELINE_PARTIAL_SUCCESS",
     "PIPELINE_FRESHNESS_LATE",
-    "DQ_FAILED",
-    "TRANSFORM_FAILED",
     "SCHEMA_CHANGE",
     # I5 Ingest Reconciliation v1.1 (2026-05-19) — Camp B count diff alerting.
     # UNMATCH = src/dest counts disagreed beyond tolerance; ERROR = recon
     # query itself failed (source DB down, sqlglot reject at execute time).
     "RECONCILIATION_UNMATCH",
     "RECONCILIATION_ERROR",
-    # Wave 1 Governance (Proposal 003 / 2026-05-28) — W5 DQ rule failure
-    # notifies asset owner. Separate from DQ_FAILED (global broadcast)
-    # because owner-scoped delivery needs throttling + mute lookup.
-    "DQ_OWNER_ALERT",
     # Data Gov W4 (2026-06-10) — workflow chuẩn hoá metadata kẹt quá
     # WORKFLOW_STALE_DAYS: nhắc steward của bước đang chờ (scope=own).
     "METADATA_WORKFLOW_STALE",

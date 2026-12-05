@@ -23,7 +23,7 @@ async def global_search(
     # so palette typing doesn't fire ES queries on the very first keystroke.
     if not q or len(q.strip()) < 2:
         return GlobalSearchResponse(
-            assets=[], pipelines=[], connections=[], transforms=[],
+            assets=[], pipelines=[], connections=[],
             saved_queries=[], columns=[], users=[],
         )
     svc = GlobalSearchService(db=db)

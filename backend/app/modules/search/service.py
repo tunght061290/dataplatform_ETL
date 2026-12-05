@@ -2,8 +2,8 @@
 
 Every category is searched in PostgreSQL, in parallel and fail-soft: one slow
 or failing category returns empty instead of failing the palette. The response
-keeps its earlier shape (assets, transforms, columns, users are always empty)
-so the API contract does not change.
+keeps its earlier shape (assets, columns, users are always empty) so the
+palette contract does not change.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class GlobalSearchService:
     async def search(self, q: str, limit_per_category: int = 5) -> GlobalSearchResponse:
         if not q or not q.strip():
             return GlobalSearchResponse(
-                assets=[], pipelines=[], connections=[], transforms=[],
+                assets=[], pipelines=[], connections=[],
                 saved_queries=[], columns=[], users=[],
             )
         # Sequential on purpose: the three queries share one AsyncSession,
@@ -45,7 +45,6 @@ class GlobalSearchService:
             assets=[],
             pipelines=pipelines if isinstance(pipelines, list) else [],
             connections=connections if isinstance(connections, list) else [],
-            transforms=[],
             saved_queries=saved_queries if isinstance(saved_queries, list) else [],
             columns=[],
             users=[],

@@ -64,7 +64,7 @@ class AlertRule(Base):
     __table_args__ = (
         CheckConstraint(
             "alert_type IN ('job_failed','job_duration','sla_breach',"
-            "'row_anomaly','no_data','system_resource','dq_drop',"
+            "'row_anomaly','no_data','system_resource',"
             "'custom_promql')",
             name="ck_alert_rules_type",
         ),
