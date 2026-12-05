@@ -1,8 +1,8 @@
 """Which Iceberg namespaces hold ingested data, in one place.
 
 The platform used to hard-code `raw` as the only ingest namespace (ADR-014).
-On 2026-09-27 the Lake moved every ingest target to `raw_daily`, the
-namespace name the SingleStore deployment uses, so the namespace is now a
+On 2026-09-27 one deployment moved every ingest target to a namespace of
+its own (`raw_daily`), so the namespace is now a
 setting (`LAKE_INGEST_NAMESPACE`). `raw` keeps being recognised as an Iceberg
 ingest namespace so tables not yet moved, old saved queries and transform SQL
 that say `raw.<table>` keep resolving.

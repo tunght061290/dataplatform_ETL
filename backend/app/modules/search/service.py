@@ -102,7 +102,7 @@ class GlobalSearchService:
         pattern = f"%{q.strip()}%"
         # Operators look a source up by where it lives as often as by its
         # name: host, database/service name, slug, prefix or type
-        # ("<oracle-host>", "govdb", "postgres").
+        # ("10.0.0.5", "sales", "postgres").
         stmt = (
             select(Connection)
             .where(

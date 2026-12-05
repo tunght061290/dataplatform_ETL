@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from uuid import UUID
@@ -21,6 +21,7 @@ import structlog
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.lake_namespaces import ingest_namespace
 from app.modules.period_audit import compare as cmp
 from app.modules.period_audit import ledger
 from app.modules.period_audit.periods import (
@@ -75,7 +76,7 @@ class AuditedTable:
     source_connection_id: UUID
     steps: Optional[CheckSteps]
     check_connection_id: Optional[UUID]
-    sink_database: str = "raw_daily"
+    sink_database: str = field(default_factory=ingest_namespace)
 
     @property
     def full(self) -> bool:
@@ -140,7 +141,7 @@ async def audited_tables(session) -> list[AuditedTable]:
             numeric_profile=r["numeric_profile"], next_run_at=_utc(r["next_run_at"]),
             source_connection_id=r["source_connection_id"],
             steps=steps if incremental else None, check_connection_id=check_conn if incremental else None,
-            sink_database=r["sink_database"] or "raw_daily",
+            sink_database=r["sink_database"] or ingest_namespace(),
         ))
     return out
 

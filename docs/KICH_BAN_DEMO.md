@@ -4,13 +4,18 @@ Tài liệu dùng để (1) chạy thử trước buổi demo, (2) dẫn demo th
 (3) biết trước kết quả đúng phải là gì. Mỗi kịch bản có: mục tiêu, các bước,
 **kết quả mong đợi** và câu SQL để đối chiếu.
 
+> Địa chỉ máy, tài khoản và tên pipeline dưới đây là chỗ giữ chỗ
+> (`<oracle-host>`, `GOVDB`, `BSS_*`…). Bản có thông số lab thật để ở
+> `docs/KICH_BAN_DEMO.local.md` trên máy chạy demo (khớp `*.local.md` trong
+> `.gitignore`, không đưa lên git).
+
 ---
 
 ## 1. Nền tảng hỗ trợ gì
 
 | Loại nguồn | Tạo kết nối | Nạp toàn bộ | Nạp tăng dần | Nguồn test trong lab |
 |---|---|---|---|---|
-| Oracle | ✅ | ✅ | ✅ | `GOVDB` — <oracle-host>:1521, service `govdb` (máy Windows/VMware phải bật) |
+| Oracle | ✅ | ✅ | ✅ | `GOVDB` — <oracle-host>:1521, service `<service-name>` (máy Windows/VMware phải bật) |
 | PostgreSQL | ✅ | ✅ | ✅ | `banking` — <lab-db-host>:15432 |
 | MySQL | ✅ | ✅ | ✅ | `cdc_test` — <lab-db-host>:13306 |
 | SQL Server | ✅ | ✅ | ✅ | **Chưa có** máy SQL Server trong lab — không demo trực tiếp |
@@ -76,7 +81,7 @@ Chỉ đọc, **không ghi** vào nguồn Oracle này. Có 18 bảng `BSS_*` có
 
 **A1. Tạo kết nối** (hoặc dùng kết nối `GOVDB Oracle` có sẵn)
 1. Kết nối → *Tạo kết nối* → chọn **Oracle**.
-2. Địa chỉ `<oracle-host>`, cổng `1521`, Service name `govdb`, tài khoản `GOVDB`.
+2. Địa chỉ `<oracle-host>`, cổng `1521`, Service name `<service-name>`, tài khoản `GOVDB`.
 3. *Tùy chọn nâng cao* → *Chỉ quét các schema*: `GOVDB` (nguồn có ~3.800 bảng — giới hạn để quét nhanh).
 4. Bấm **Kiểm tra kết nối** → dải xanh *"Kết nối thông — oracle 19…"*. Bấm **Lưu và kiểm tra**.
 

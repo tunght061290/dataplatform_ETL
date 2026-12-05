@@ -60,3 +60,6 @@ Thumbs.db
 *.rej
 tmp/
 *.tmp
+
+# Lab-specific copies of docs (real hosts/accounts) — never committed
+*.local.md
