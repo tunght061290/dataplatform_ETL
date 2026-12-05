@@ -2,8 +2,9 @@
 // Exposes Layer-3 auto crawl schedule toggle + visual cron builder. Backed by
 // `system_settings` section `catalog_scheduling` (existing settings infra).
 //
-// Enable/disable is hot-reload (schedule reads DB per tick). Changing cron
-// expression requires `dagster-daemon` restart — surfaced in UI note.
+// Both the on/off flag and the cron are re-read by the Dagster schedule every
+// 5 minutes, so a saved change applies without restarting dagster-daemon. The
+// API returns the effective values (env defaults) while nothing is saved yet.
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -135,7 +136,7 @@ export default function CatalogScheduleSubTab() {
             <span>
               {t(
                 'settings.catalogSchedule.cronRestartNote',
-                'Đổi biểu thức cron chỉ có hiệu lực sau khi khởi động lại bộ lập lịch (dagster-daemon). Bật/tắt thì có hiệu lực ngay.',
+                'Thay đổi có hiệu lực trong vòng 5 phút, không cần khởi động lại dịch vụ. Lịch được tính theo múi giờ hệ thống; lịch dày hơn 5 phút/lần chỉ chạy tối đa 5 phút/lần.',
               )}
             </span>
           </div>

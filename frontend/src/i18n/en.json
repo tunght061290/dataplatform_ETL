@@ -885,7 +885,7 @@
       },
       "cron": "Schedule",
       "cronInvalid": "Invalid cron — must be exactly 5 fields (minute hour day month weekday).",
-      "cronRestartNote": "A new cron expression takes effect only after the scheduler (dagster-daemon) restarts. Enabling/disabling applies immediately.",
+      "cronRestartNote": "Changes take effect within 5 minutes — no service restart needed. The schedule uses the system time zone; schedules more frequent than every 5 minutes run at most every 5 minutes.",
       "enabled": "Enable scheduled scan",
       "enabledHint": "Changing this flag takes effect on the next tick (no daemon restart needed).",
       "explain": "When enabled, the system periodically scans the schema of every Source-role connection to detect new tables in the source DB. When new tables appear, it notifies admins to proactively add them to a pipeline.",

@@ -1,6 +1,12 @@
-"""Dagster schedule `catalog_sync_schedule` — Phase 3.6.1 (D-035).
+"""Dagster schedule `catalog_sync_schedule` — scheduled source catalog scan.
 
-Cron `0 */6 * * *` — chạy mỗi 6h. Tại mỗi tick:
+The Dagster schedule ticks every 5 minutes; the scan cadence itself is the
+cron saved in Settings → Quét nguồn (`system_settings` section
+`catalog_scheduling`, key `cron`), falling back to `CATALOG_SCHEDULE_CRON`.
+Both the cron and the on/off flag are read on every tick, so a change made in
+the UI applies within 5 minutes without restarting `dagster-daemon`.
+
+On a tick where the cron has fired since the previous tick:
 1. Query mọi connection có role='source'
 2. Với từng connection: insert `catalog_crawl_runs` row 'pending'
 3. Emit `RunRequest` với run_config trỏ tới connection_id + crawl_run_id
@@ -11,8 +17,10 @@ FastAPI. Crawl thật xảy ra trong `catalog_sync_op` (đã có sẵn).
 KHÔNG dùng `from __future__ import annotations` — Dagster runtime introspect.
 """
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+from croniter import croniter
 from dagster import DefaultScheduleStatus, RunRequest, ScheduleEvaluationContext, schedule
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -23,26 +31,48 @@ from app.models.connection import Connection
 from app.modules.settings.service import SettingsService
 
 
-async def _read_enabled_flag(session: AsyncSession) -> bool:
-    """[2026-05-28 hot-reload] Đọc cờ enabled từ `system_settings` mỗi tick
-    để admin bật/tắt từ UI mà KHÔNG cần restart daemon. Fallback về env
-    `CATALOG_SCHEDULE_ENABLED` nếu DB row chưa có (deploy lần đầu) hoặc DB
-    không truy cập được (catalog_scheduling section trống = chưa cấu hình).
+# The Dagster schedule only polls; the real cadence is the configured cron.
+TICK_MINUTES = 5
+TICK_CRON = f"*/{TICK_MINUTES} * * * *"
 
-    LƯU Ý: `cron_schedule` arg của Dagster `@schedule` đọc ở module-load time,
-    KHÔNG hot-reload được. Đổi cron expression vẫn cần restart `dagster-daemon`.
+
+async def _read_schedule(session: AsyncSession) -> tuple[bool, str]:
+    """Read (enabled, cron) from `system_settings` on every tick.
+
+    Missing values fall back to `CATALOG_SCHEDULE_ENABLED` /
+    `CATALOG_SCHEDULE_CRON` (first deploy, nothing saved yet); an unreadable
+    DB or an invalid stored cron falls back the same way.
     """
+    enabled_val = cron_val = None
     try:
-        val = await SettingsService(session).get_value("catalog_scheduling", "enabled")
-        if val is None:
-            return bool(settings.CATALOG_SCHEDULE_ENABLED)
-        return bool(val)
+        svc = SettingsService(session)
+        enabled_val = await svc.get_value("catalog_scheduling", "enabled")
+        cron_val = await svc.get_value("catalog_scheduling", "cron")
     except Exception:  # noqa: BLE001 — schedule tick KHÔNG được throw
         await session.rollback()
-        return bool(settings.CATALOG_SCHEDULE_ENABLED)
+    enabled = (
+        bool(settings.CATALOG_SCHEDULE_ENABLED) if enabled_val is None else bool(enabled_val)
+    )
+    cron = str(cron_val).strip() if cron_val else ""
+    if not cron or not croniter.is_valid(cron):
+        cron = settings.CATALOG_SCHEDULE_CRON
+    return enabled, cron
 
 
-async def _emit_run_requests(session: AsyncSession) -> list[RunRequest]:
+def _due_fire_time(cron: str, tick_time: datetime) -> datetime | None:
+    """The cron fire time inside (tick_time - TICK_MINUTES, tick_time], if any.
+
+    Evaluated in `APP_TIMEZONE`, the zone the UI shows schedules in. A cron
+    that fires more often than every TICK_MINUTES runs at most once per tick.
+    """
+    local = tick_time.astimezone(ZoneInfo(settings.APP_TIMEZONE))
+    last_fire = croniter(cron, local + timedelta(seconds=1)).get_prev(datetime)
+    if last_fire > local - timedelta(minutes=TICK_MINUTES):
+        return last_fire
+    return None
+
+
+async def _emit_run_requests(session: AsyncSession, fire_time: datetime) -> list[RunRequest]:
     """Per-tick: lấy source connections + tạo crawl_run pending + RunRequest."""
     requests: list[RunRequest] = []
     # Connection.roles là ARRAY(String) — '@>' contains check
@@ -87,6 +117,7 @@ async def _emit_run_requests(session: AsyncSession) -> list[RunRequest]:
                     "crawl_run_id": str(run.id),
                     "trigger_source": "schedule",
                     "scheduled_at": now.isoformat(),
+                    "cron_fire_time": fire_time.isoformat(),
                 },
             )
         )
@@ -94,44 +125,48 @@ async def _emit_run_requests(session: AsyncSession) -> list[RunRequest]:
     return requests
 
 
-async def _tick() -> tuple[bool, list[RunRequest]]:
+async def _tick(tick_time: datetime) -> tuple[str, list[RunRequest]]:
+    """Return (outcome, run requests); outcome explains an empty tick."""
     # One loop and one engine per tick. Two asyncio.run calls on the shared
     # app engine reused a pooled connection bound to the first, closed loop
-    # ("attached to a different loop"), so every 6-hourly tick emitted nothing.
+    # ("attached to a different loop"), so every tick emitted nothing.
     engine = create_async_engine(settings.DATABASE_URL)
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session:
-            if not await _read_enabled_flag(session):
-                return False, []
-            return True, await _emit_run_requests(session)
+            enabled, cron = await _read_schedule(session)
+            if not enabled:
+                return "disabled", []
+            fire_time = _due_fire_time(cron, tick_time)
+            if fire_time is None:
+                return f"not due ({cron})", []
+            return f"due {fire_time.isoformat()} ({cron})", await _emit_run_requests(
+                session, fire_time
+            )
     finally:
         await engine.dispose()
 
 
 @schedule(
-    # [2026-05-28] Cron + enable đọc từ settings (Layer 3 auto-refresh).
-    # Default OFF — bank tự bật ở Settings → Feature Flags sau khi review sizing.
-    cron_schedule=settings.CATALOG_SCHEDULE_CRON,
+    # Polls every TICK_MINUTES; the scan cadence is the cron from Settings →
+    # Quét nguồn (fallback CATALOG_SCHEDULE_CRON), re-read on every tick.
+    cron_schedule=TICK_CRON,
     job_name="catalog_sync_job",
     execution_timezone=settings.APP_TIMEZONE,
-    # On/off lives in the settings flag below (hot-reloaded from the UI); a
-    # STOPPED Dagster status silently overrode a flag that said "on".
+    # On/off lives in the settings flag (hot-reloaded from the UI); a STOPPED
+    # Dagster status silently overrode a flag that said "on".
     default_status=DefaultScheduleStatus.RUNNING,
 )
 def catalog_sync_schedule(context: ScheduleEvaluationContext):
-    """Theo `CATALOG_SCHEDULE_CRON`: emit 1 RunRequest cho mỗi source connection.
+    """Emit 1 RunRequest per source connection when the configured cron fires.
 
-    Empty list (no source connections, hoặc flag tắt) = skip-tick.
-
-    [2026-05-28 hot-reload] Flag `enabled` đọc từ `system_settings` mỗi tick
-    (qua `_read_enabled_flag()`) — admin bật/tắt ở Settings → Lập lịch &
-    Tự động hóa → Quét nguồn. Env vẫn là fallback default.
+    Empty list (flag off, cron not due, or no source connections) = skip-tick.
     """
+    tick_time = context.scheduled_execution_time or datetime.now(timezone.utc)
     try:
-        enabled, requests = asyncio.run(_tick())
+        outcome, requests = asyncio.run(_tick(tick_time))
     except Exception as e:  # noqa: BLE001
         context.log.error(f"catalog_sync_schedule failed: {e}")
         return []
-    if not enabled:
-        context.log.info("catalog_sync_schedule skipped — enabled=False (DB/env)")
+    if not requests:
+        context.log.debug(f"catalog_sync_schedule skipped — {outcome}")
     return requests

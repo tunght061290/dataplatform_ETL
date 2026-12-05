@@ -16,10 +16,12 @@ from uuid import UUID, uuid4
 
 import redis.asyncio as redis_async
 import structlog
+from croniter import croniter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.exceptions import ValidationException
 from app.core.security import (
     decrypt_secret_str,
     encrypt_secret_str,
@@ -96,6 +98,32 @@ def _decrypt_section_secrets(section: str, items: dict[str, Any]) -> dict[str, A
     return out
 
 
+def _section_defaults(section: str) -> dict[str, Any]:
+    """What a section's consumer falls back to while nothing is stored.
+
+    Returned by `get_section` under the stored values, so the UI shows the
+    configuration actually in effect instead of a hard-coded guess.
+    """
+    if section == "catalog_scheduling":
+        return {
+            "enabled": bool(settings.CATALOG_SCHEDULE_ENABLED),
+            "cron": settings.CATALOG_SCHEDULE_CRON,
+        }
+    return {}
+
+
+def _validate_section_items(section: str, items: dict[str, Any]) -> dict[str, Any]:
+    """Reject values the section's consumer cannot use; normalise the rest."""
+    if section == "catalog_scheduling" and "cron" in items:
+        cron = str(items.get("cron") or "").strip()
+        if len(cron.split()) != 5 or not croniter.is_valid(cron):
+            raise ValidationException(
+                "Biểu thức cron không hợp lệ — cần đúng 5 trường (phút giờ ngày tháng thứ)."
+            )
+        items = {**items, "cron": cron}
+    return items
+
+
 def _mask(value: Any) -> Any:
     if value in (None, "", []):
         return value
@@ -161,7 +189,11 @@ class SettingsService:
     async def get_section(
         self, section: str, *, mask_secrets: bool = True
     ) -> SectionOut:
-        items = await self._load_section(section)
+        stored = await self._load_section(section)
+        items = {
+            **_section_defaults(section),
+            **{k: v for k, v in stored.items() if v is not None},
+        }
         return self._section_out(section, items, mask_secrets=mask_secrets)
 
     @staticmethod
@@ -263,6 +295,7 @@ class SettingsService:
         *,
         updated_by: Optional[UUID] = None,
     ) -> SectionOut:
+        new_items = _validate_section_items(section, new_items)
         existing = (
             await self.db.execute(
                 select(SystemSetting).where(SystemSetting.section == section)

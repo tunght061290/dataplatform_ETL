@@ -88,8 +88,8 @@ Cấu hình Telegram, SMTP, LDAP, thương hiệu và phân luồng cảnh báo 
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `CATALOG_SCHEDULE_ENABLED` | `true` | Quét theo lịch (bật/tắt được trong Cài đặt → Quét nguồn) |
-| `CATALOG_SCHEDULE_CRON` | `0 1 * * *` | Lịch quét (giờ `APP_TIMEZONE`). Không đặt biến: mỗi 6 giờ. Đổi lịch có hiệu lực sau khi khởi động lại `dagster-daemon` |
+| `CATALOG_SCHEDULE_ENABLED` | `true` | Giá trị bật/tắt ban đầu. Sau khi lưu trong Cài đặt → Quét nguồn thì giá trị đã lưu được dùng |
+| `CATALOG_SCHEDULE_CRON` | `0 1 * * *` | Lịch quét ban đầu (giờ `APP_TIMEZONE`; không đặt biến: mỗi 6 giờ). Sau khi lưu trong Cài đặt → Quét nguồn thì lịch đã lưu được dùng. Bộ lập lịch kiểm tra mỗi 5 phút nên thay đổi có hiệu lực trong vòng 5 phút, không cần khởi động lại |
 
 ## Cờ đồng bộ
 

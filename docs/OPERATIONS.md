@@ -76,7 +76,7 @@ do hệ thống object store và REST catalog đảm nhiệm.
 | Dọn lake: snapshot cũ hơn 7 ngày, tag rollback quá hạn, nhánh tạm của lượt đã xong, file mồ côi (chờ 72 giờ); file bị loại nằm cách ly 7 ngày trong `_gc_quarantine/` rồi mới xoá | 13:30 hằng ngày | Bật |
 | Cắt tháng cũ còn ngày cuối tháng (`LAKE_MONTH_END_RETENTION`) | 13:00 ngày 5 | Bật (không làm gì khi biến trống) |
 | Sao lưu metadata | 01:40 | Bật |
-| Quét danh mục nguồn | `CATALOG_SCHEDULE_CRON` | Theo `CATALOG_SCHEDULE_ENABLED` |
+| Quét danh mục nguồn | Đặt trong Cài đặt → Quét nguồn (mặc định `CATALOG_SCHEDULE_CRON`); có hiệu lực trong 5 phút, không cần khởi động lại | Theo Cài đặt → Quét nguồn (mặc định `CATALOG_SCHEDULE_ENABLED`) |
 | Dọn PostgreSQL: `query_profiles`, `audit_logs` (Chủ nhật), `notifications`, `pipeline_runs`, `query_history`, API key hết hạn | 03:30–05:15 | Bật |
 | Dọn log thực thi Dagster (`logs/`, `artifacts/` quá 30 ngày prod / 7 ngày dev) | 05:30 hằng ngày | Bật |
 

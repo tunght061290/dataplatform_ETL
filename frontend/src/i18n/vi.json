@@ -1037,7 +1037,7 @@
       },
       "cron": "Lịch chạy",
       "cronInvalid": "Cron không hợp lệ — phải đúng 5 trường (phút giờ ngày tháng thứ).",
-      "cronRestartNote": "Đổi biểu thức cron chỉ có hiệu lực sau khi khởi động lại bộ lập lịch (dagster-daemon). Bật/tắt thì có hiệu lực ngay.",
+      "cronRestartNote": "Thay đổi có hiệu lực trong vòng 5 phút, không cần khởi động lại dịch vụ. Lịch được tính theo múi giờ hệ thống; lịch dày hơn 5 phút/lần chỉ chạy tối đa 5 phút/lần.",
       "enabled": "Bật quét theo lịch",
       "enabledHint": "Thay đổi cờ này có hiệu lực ngay ở lần tick kế tiếp (không cần restart daemon).",
       "explain": "Khi bật, hệ thống định kỳ quét schema mọi connection vai trò Source để phát hiện bảng mới ở DB nguồn. Khi có bảng mới, gửi thông báo cho admin để chủ động thêm vào pipeline.",
