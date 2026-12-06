@@ -168,12 +168,17 @@ def _entry_is_risky(entry: dict[str, Any]) -> bool:
 def conn_params_from_connection(conn) -> dict[str, Any]:
     """ORM Connection → dict params thuần (host/port/service/user/password).
     Dùng được ở cả API (ORM) lẫn Dagster asset (plan JSON, không ORM)."""
+    password = (
+        decrypt_password(conn.encrypted_password, conn.password_iv)
+        if conn.encrypted_password and conn.password_iv
+        else ""
+    )
     return {
         "host": conn.host,
         "port": conn.port,
         "service": conn.database_name,
         "user": conn.username,
-        "password": decrypt_password(conn.encrypted_password, conn.password_iv),
+        "password": password,
     }
 
 

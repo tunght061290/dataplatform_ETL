@@ -431,7 +431,7 @@ class ConnectionService:
         if (
             result.success
             and "source" in (locked.roles or [])
-            and locked.db_type != "snapshot_folder"
+            and locked.db_type in {"postgresql", "oracle", "mysql", "sqlserver"}
         ):
             try:
                 from app.repositories.catalog_repository import (

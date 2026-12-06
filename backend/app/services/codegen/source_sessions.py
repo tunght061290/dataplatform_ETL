@@ -171,13 +171,15 @@ async def ensure_source_session_limit(
     if EXTRA_KEY in extra:
         return cached_session_limit(source_conn)
 
+    kind = (getattr(source_conn, "db_type", "") or "").casefold()
+    if kind not in ("oracle", "postgresql", "postgres", "mysql", "singlestore", "starrocks"):
+        return None
+
     from app.services.codegen.numeric_profile import conn_params_from_connection
 
     params = conn_params_from_connection(source_conn)
     params["database"] = getattr(source_conn, "database_name", None)
-    limit, answered = await probe_session_limit_detailed(
-        getattr(source_conn, "db_type", "") or "", params
-    )
+    limit, answered = await probe_session_limit_detailed(kind, params)
     if not answered:
         # Leave the key absent so a later run asks again, and so nothing reads
         # an unanswered probe as proof the account has no ceiling.
