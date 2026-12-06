@@ -66,12 +66,14 @@ Mở `http://<host>:<HTTP_PORT>`, đăng nhập `admin` bằng mật khẩu tron
 
 | Tài liệu | Dành cho |
 |---|---|
+| [docs/KIEN_TRUC_NEN_TANG.md](docs/KIEN_TRUC_NEN_TANG.md) | Kiến trúc tổng thể, sơ đồ luồng dữ liệu, từ điển dịch vụ, khái niệm & Q&A kỹ thuật (dùng khi trình chiếu/demo) |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Cài đặt: máy chủ, đường mạng, StarRocks, SeaTunnel, stack ứng dụng |
 | [docs/CONFIG.md](docs/CONFIG.md) | Ý nghĩa từng biến trong `.env` |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Vận hành: chạy lại, nạp bù, sao lưu, nâng cấp, lỗi thường gặp |
 | [docs/HUONG_DAN_SU_DUNG_ETL_HUB.docx](docs/HUONG_DAN_SU_DUNG_ETL_HUB.docx) | Hướng dẫn sử dụng giao diện, có ảnh chụp từng bước |
 | [docs/GIOITHIEU_ETL_HUB_v2.pptx](docs/GIOITHIEU_ETL_HUB_v2.pptx) | Slide giới thiệu nền tảng và kiến trúc |
 | [docs/KICH_BAN_DEMO.md](docs/KICH_BAN_DEMO.md) | Kịch bản demo/kiểm thử theo loại nguồn, kèm kết quả mong đợi |
+| [docs/KHAO_SAT_POC_TRIEN_KHAI.md](docs/KHAO_SAT_POC_TRIEN_KHAI.md) | Phiếu khảo sát hiện trường, phương án chạy POC (2–3 tuần) và kế hoạch triển khai Production sau trúng thầu |
 | [deploy/digest/README.md](deploy/digest/README.md) | Bản tin Telegram hằng ngày |
 
 ## Cấu trúc

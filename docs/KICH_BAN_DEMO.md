@@ -1,34 +1,26 @@
-# Kịch bản demo & kiểm thử theo loại nguồn và chế độ nạp
+# Kịch bản Demo & Hướng dẫn Thao tác Chi tiết — ETL Hub
 
-Tài liệu dùng để (1) chạy thử trước buổi demo, (2) dẫn demo theo đúng thứ tự,
-(3) biết trước kết quả đúng phải là gì. Mỗi kịch bản có: mục tiêu, các bước,
-**kết quả mong đợi** và câu SQL để đối chiếu.
+Tài liệu dùng để (1) chuẩn bị và chạy thử trước buổi demo, (2) dẫn demo **từng bước click trên giao diện web** theo đúng mạch giá trị (bản **30 phút Lãnh đạo** hoặc **60 phút Kỹ thuật**), và (3) đối chiếu kết quả bằng số liệu thực đo và câu SQL trên StarRocks.
 
-> Địa chỉ máy, tài khoản và tên pipeline dưới đây là chỗ giữ chỗ
-> (`<oracle-host>`, `GOVDB`, `BSS_*`…). Bản có thông số lab thật để ở
-> `docs/KICH_BAN_DEMO.local.md` trên máy chạy demo (khớp `*.local.md` trong
-> `.gitignore`, không đưa lên git).
+> Địa chỉ máy, tài khoản và tên nguồn dưới đây là chỗ giữ chỗ (`<oracle-host>`, `<lab-db-host>`, `GOVDB`, `BSS_*`…). Bản có thông số lab thật nằm ở `docs/KICH_BAN_DEMO.local.md` trên máy chạy demo (khớp `*.local.md` trong `.gitignore`, không đưa lên git).
+>
+> 👉 **Kiến trúc nền tảng, từ điển từng dịch vụ & Q&A kỹ thuật để trình chiếu kèm:** xem [KIEN_TRUC_NEN_TANG.md](KIEN_TRUC_NEN_TANG.md).
 
 ---
 
 ## 1. Nền tảng hỗ trợ gì
 
-| Loại nguồn | Tạo kết nối | Nạp toàn bộ | Nạp tăng dần | Nguồn test trong lab |
+| Loại nguồn | Tạo kết nối | Nạp toàn bộ | Nạp tăng dần | Ghi chú demo |
 |---|---|---|---|---|
-| Oracle | ✅ | ✅ | ✅ | `GOVDB` — <oracle-host>:1521, service `<service-name>` (máy Windows/VMware phải bật) |
-| PostgreSQL | ✅ | ✅ | ✅ | `banking` — <lab-db-host>:15432 |
-| MySQL | ✅ | ✅ | ✅ | `cdc_test` — <lab-db-host>:13306 |
-| SQL Server | ✅ | ✅ | ✅ | **Chưa có** máy SQL Server trong lab — không demo trực tiếp |
-| Tệp (CSV/JSON/Parquet) | ✅ | ✅ | ❌ | Cần đặt tệp lên MinIO hoặc máy chạy SeaTunnel |
-| REST API (GET, JSON) | ✅ | ✅ | ❌ | Cần một API mà máy chủ ETL gọi được |
-| Snapshot qua SSH (kiểu HRM) | ✅ | theo snapshot | — | Cần máy chủ Windows OpenSSH có thư mục snapshot |
+| Oracle (11g–23ai) | ✅ | ✅ | ✅ | Tự đọc giới hạn `SESSIONS_PER_USER`, hỗ trợ bảng lớn qua ROWID/partition |
+| PostgreSQL | ✅ | ✅ | ✅ | Tài khoản chỉ-đọc (`SELECT`), hỗ trợ chia luồng đọc song song |
+| MySQL | ✅ | ✅ | ✅ | Tài khoản chỉ-đọc (`SELECT`), hỗ trợ chia luồng đọc song song |
+| SQL Server | ✅ | ✅ | ✅ | Cổng 1433, tài khoản `db_datareader` (chỉ demo trực tiếp khi có máy SQL Server trong lab) |
+| Tệp (CSV/JSON/Parquet) | ✅ | ✅ | ❌ | Đọc trực tiếp từ MinIO/S3 hoặc đường dẫn local, **dò schema tự động** |
+| REST API (GET, JSON) | ✅ | ✅ | ❌ | Hỗ trợ JSONPath & phân trang số trang biết trước |
+| Snapshot qua SSH (kiểu HRM) | ✅ | theo snapshot | — | Xác thực SSH fingerprint, nạp theo thư mục thời điểm |
 
-StarRocks, SingleStore, S3 (dạng kết nối riêng), MongoDB **không còn** trong
-danh sách tạo kết nối — chưa có bộ quét danh mục/sinh job cho chúng.
-
-> Đích dữ liệu luôn là lake Iceberg (`iceberg_catalog.raw`), truy vấn bằng
-> StarRocks trong **SQL Workspace**. Tên bảng đích mặc định:
-> `<TIỀN_TỐ>_<SCHEMA>_<BẢNG>` viết HOA (đổi được ở mục *Tên bảng đích*, bước *Lịch & tạo* của wizard).
+> Đích dữ liệu là bảng **Apache Iceberg** (`iceberg_catalog.raw`) lưu Parquet trên S3/MinIO, truy vấn bằng **StarRocks** trong **SQL Workspace** (mọi query engine hỗ trợ Iceberg như Trino/Spark/Flink đều đọc chung). Tên bảng đích mặc định: `<TIỀN_TỐ>_<SCHEMA>_<BẢNG>` viết HOA.
 
 ---
 
@@ -36,219 +28,158 @@ danh sách tạo kết nối — chưa có bộ quét danh mục/sinh job cho ch
 
 | Chế độ (tên trên giao diện) | Đọc gì ở nguồn | Ghi gì ở đích | Dùng khi |
 |---|---|---|---|
-| **Nạp toàn bộ** | Cả bảng (trừ phần bị loại bởi *Điều kiện bổ sung*) | Ghi vào nhánh tạm của Iceberg, kiểm đủ số dòng rồi **thay toàn bộ** bảng đích; giữ tag để rollback | Bảng danh mục, bảng nhỏ/vừa, dữ liệu bị sửa/xóa tùy ý |
-| **Nạp tăng dần** — *Lần đầu toàn bộ, sau đó chỉ giá trị mới (>)* | Lần 1: cả bảng. Từ lần 2: `cột_mốc > mốc lớn nhất đã nạp` | **Nối thêm** (append) | Dữ liệu chỉ thêm mới: giao dịch, log, sự kiện |
-| **Nạp tăng dần** — *Từ một mốc trở đi (≥ ở lần đầu)* | Lần 1: `cột_mốc ≥ mốc nhập`. Từ lần 2: `> mốc đã lưu` | Nối thêm | Như trên nhưng không cần lịch sử cũ |
-| **Nạp tăng dần** — *Theo ngày/kỳ của lần chạy*, **Số ngày lấy mỗi lần = 1** (vd T‑1) | Đúng ngày/tháng đó | **Xóa đúng lát đó ở đích rồi nạp lại** — chạy lại bao nhiêu lần cũng không trùng | Nguồn chốt số theo ngày/kỳ |
-| **Nạp tăng dần** — *Theo ngày/kỳ của lần chạy*, **Số ngày lấy mỗi lần = N** (cửa sổ, vd T‑0 và 7 ngày) | Cả cửa sổ N ngày | Xóa cả cửa sổ ở đích rồi nạp lại | Nguồn còn sửa dữ liệu của vài ngày trước |
-| **Nạp tăng dần** — *Một ngày/kỳ cố định (=)* | Đúng một giá trị | Xóa giá trị đó ở đích rồi nạp lại | Nạp lại một kỳ cụ thể |
+| **Toàn bộ** | Cả bảng (trừ phần bị loại bởi *Điều kiện bổ sung*) | Ghi vào nhánh tạm Iceberg (WAP), kiểm đủ số dòng rồi **thay toàn bộ** bảng đích; giữ tag rollback 7 ngày | Bảng danh mục, bảng vừa/lớn cần đồng bộ lại, dữ liệu bị sửa/xoá tuỳ ý |
+| **Tăng dần** — *Lần đầu toàn bộ, sau đó chỉ giá trị mới (>)* | Lần 1: cả bảng. Từ lần 2: `cột_mốc > mốc lớn nhất đã nạp` | **Nối thêm** (append) | Giao dịch, log, sự kiện chỉ thêm mới |
+| **Tăng dần** — *Từ một mốc trở đi (≥ ở lần đầu)* | Lần 1: `cột_mốc ≥ mốc nhập`. Từ lần 2: `> mốc đã lưu` | Nối thêm | Như trên nhưng không cần lịch sử quá cũ |
+| **Tăng dần** — *Theo ngày/kỳ của lần chạy*, **1 ngày** (vd T‑1) | Đúng ngày/tháng đó | **Xoá đúng lát đó ở đích rồi nạp lại** — chạy lại bao nhiêu lần cũng không trùng | Nguồn chốt số theo ngày/kỳ |
+| **Tăng dần** — *Theo ngày/kỳ của lần chạy*, **N ngày** (vd T‑0 và 7 ngày) | Cả cửa sổ N ngày | Xoá cả cửa sổ ở đích rồi nạp lại | Nguồn còn sửa dữ liệu của vài ngày trước |
+| **Tăng dần** — *Một ngày/kỳ cố định (=)* | Đúng một giá trị | Xoá giá trị đó ở đích rồi nạp lại | Nạp lại một kỳ cụ thể |
 
-**Điểm phải lưu ý (dễ bị hỏi):**
-
-- Kiểu *"> mốc đã lưu"* **không gộp bản ghi cập nhật**: nếu cột mốc là
-  `updated_at` và một dòng cũ bị sửa, dòng đó sẽ được nối thêm lần nữa (trùng
-  khóa). Với dữ liệu bị sửa → dùng *Theo ngày/kỳ của lần chạy* với nhiều ngày, hoặc *Nạp toàn bộ*.
-- Lát/cửa sổ theo ngày đầu tiên không có dòng nào (vd hôm qua nguồn trống) là **thành công với 0 dòng** — lần sau đọc lại lát đó.
-- Cột PostgreSQL `timestamp with time zone` được lưu ở lake theo **giờ UTC** (kiểu DATETIME); ranh giới ngày của lát/cửa sổ cũng tính theo UTC.
-- StarRocks cache metadata Iceberg: ngay sau khi lượt chạy xong, `COUNT(*)` có thể còn số cũ **khoảng 10–60 giây**. Chờ một chút rồi chạy lại câu SQL.
-- Nếu bảng đích đã có dữ liệu nhưng chưa có mốc (vd nạp bởi công cụ khác), lần
-  chạy tăng dần đầu tiên tự lấy `MAX(cột_mốc)` ở đích làm mốc — không nạp lại cả bảng.
-- Nguồn tệp và REST API chỉ có *Nạp toàn bộ*.
-- Lỗi giữa chừng ở chế độ toàn bộ **không làm hỏng bảng đích** (bảng đích chỉ
-  được thay khi lượt nạp đủ số dòng).
+**Điểm kỹ thuật cần nắm chắc:**
+- Kiểu `> mốc` **không gộp bản ghi bị UPDATE**; dữ liệu hay sửa phải dùng *Cửa sổ ngày trượt* hoặc *Toàn bộ*.
+- Lát/cửa sổ rỗng lần đầu là **Thành công (0 dòng)**.
+- Cột PostgreSQL `timestamptz` lưu ở lake theo **UTC** (DATETIME); ranh giới lát ngày tính theo UTC.
+- Bảng lớn muốn đọc song song trên PG/MySQL cần khai báo `partition_column` kèm `partition_lower_bound` / `partition_upper_bound` & `partition_splits` (vì MIN/MAX auto-discovery mặc định tắt để bảo vệ DB nguồn).
+- Lỗi giữa chừng ở chế độ toàn bộ **không làm hỏng bảng đích** (nhánh chính Iceberg không bị động tới).
 
 ---
 
-## 3. Chuẩn bị trước giờ demo (làm trước ít nhất 1 giờ)
+## 3. Chiến lược khối lượng dữ liệu 3 tầng cho buổi demo
 
-- [ ] Máy Windows/VMware chứa Oracle GOVDB đang bật; từ máy ETL: `nc -zv <oracle-host> 1521`.
-- [ ] `docker compose ps` — mọi container `healthy`; trang **Tổng quan** khung "Nền tảng" báo *"Cả … dịch vụ hoạt động bình thường"*.
-- [ ] Trang **Kết nối**: bấm ⚡ ở từng kết nối demo → *Thành công*.
-- [ ] Trong wizard pipeline, bước 1 chọn từng nguồn → khung *Catalog nguồn* đã có bảng (nếu chưa: bấm quét lại, chờ xong).
-- [ ] Xóa pipeline/bảng của lần tập dượt trước để danh sách sạch (hoặc đặt tên mới có hậu tố `_DEMO2`).
-- [ ] Mở sẵn tab **SQL Workspace** để đối chiếu số dòng.
-- [ ] Không chọn các bảng ≥ 1 triệu dòng để chạy trực tiếp (transactions, card_txns 3 triệu dòng) — dùng bảng nhỏ hoặc đặt *Mốc bắt đầu* gần đây.
-- [ ] Đã có sẵn kết nối và pipeline mẫu từ lần kiểm thử 30/11/2026: `QA PostgreSQL banking`, `QA MySQL thẻ` và các pipeline `QA_*` (xem mục 7) — dùng được ngay để demo hoặc xóa đi trước buổi demo.
+| Tầng | Khối lượng | Thời gian chạy | Vai trò trong buổi demo |
+|---|---|---|---|
+| **Tầng 1 — Live tương tác nhanh** | 250 – 180.000 dòng | 10 – 25 giây | Tạo kết nối, Wizard 4 bước, Full-load đa bảng, Lọc `WHERE`, Incremental `>`, Cửa sổ 7 ngày, Tệp CSV UTF-8 |
+| **Tầng 2 — Live Benchmark triệu dòng** | **1,2 – 3,0 triệu dòng** | **35 – 75 giây** | Chạy trực tiếp đọc song song **4 luồng** ngay trên 1 node lab (~35K–53K dòng/giây E2E), dẫn chứng sang số liệu production Slide 23 (**500.000 dòng/giây đỉnh · 724 triệu dòng/ngày · 63,2 tỷ dòng**) |
+| **Tầng 3 — Lakehouse đã nạp sẵn** | **~8,8 – 15 triệu dòng** đa nguồn | Nạp sẵn trước demo | Trình diễn **StarRocks OLAP** trên Apache Iceberg: tổng hợp 3M dòng (~0,7s) và **JOIN liên nguồn PostgreSQL × MySQL 4,1M dòng (~1s)**, bảng Đối soát & `SYNC_FLAG` có sẵn số liệu đẹp |
 
 ---
 
-## 4. Kịch bản theo loại nguồn
+## 4. Checklist chuẩn bị trước giờ demo (trước ít nhất 1 giờ)
 
-### A. Oracle — GOVDB (BSS)
-
-Chỉ đọc, **không ghi** vào nguồn Oracle này. Có 18 bảng `BSS_*` có dữ liệu
-(1.000–3.000 dòng/bảng); các bảng còn lại rỗng.
-
-**A1. Tạo kết nối** (hoặc dùng kết nối `GOVDB Oracle` có sẵn)
-1. Kết nối → *Tạo kết nối* → chọn **Oracle**.
-2. Địa chỉ `<oracle-host>`, cổng `1521`, Service name `<service-name>`, tài khoản `GOVDB`.
-3. *Tùy chọn nâng cao* → *Chỉ quét các schema*: `GOVDB` (nguồn có ~3.800 bảng — giới hạn để quét nhanh).
-4. Bấm **Kiểm tra kết nối** → dải xanh *"Kết nối thông — oracle 19…"*. Bấm **Lưu và kiểm tra**.
-
-Kết quả mong đợi: kết nối xuất hiện trong danh sách, trạng thái *Thành công*.
-Thử sai: đổi service name thành `abc` → dải đỏ nêu rõ lỗi, không lưu nhầm.
-
-**A2. Nạp toàn bộ** — dùng pipeline có sẵn `BSS_GHTT` (3 bảng)
-1. Pipeline → `BSS_GHTT` → **Chạy ngay**.
-2. Theo dõi tab *Lịch sử chạy*: trạng thái Đang chạy → Thành công (≈15–30 giây).
-3. SQL Workspace:
-   ```sql
-   SELECT COUNT(*) FROM iceberg_catalog.raw.BSS_CSS_GHTT_OB;
-   SELECT COUNT(*) FROM iceberg_catalog.raw.BSS_CSS_GHTT_CHUYENDOI;
-   ```
-Kết quả mong đợi: số dòng đích = số dòng nguồn (cột *Đọc/Ghi* của từng bảng
-trong lượt chạy bằng nhau). Chạy lại lần 2 → số dòng **không tăng** (thay toàn bộ).
-
-**A3. Nạp tăng dần theo `NGAY_CN`** — tạo mới
-1. Pipeline mới → nguồn `GOVDB Oracle` → chọn bảng `BSS_CSS_HD_THUEBAO`.
-2. Bước Đồng bộ: **Nạp tăng dần**, cột mốc `NGAY_CN`, cách lấy *Lần đầu toàn bộ, sau đó chỉ giá trị mới (>)*.
-3. Bước *Lịch & tạo*: mục *Tên bảng đích* đặt `BSS_CSS_HD_THUEBAO_INC` (tránh trùng bảng của pipeline toàn bộ), lịch *Thủ công*. Tạo.
-4. **Chạy ngay** lần 1 → ghi đủ số dòng của bảng.
-5. **Chạy ngay** lần 2 → *0 dòng mới*, lượt chạy vẫn Thành công.
-
-Kết quả mong đợi: `COUNT(*)` ở đích sau lần 2 = sau lần 1 (không trùng).
-Vì không được ghi vào Oracle, phần "có dữ liệu mới" demo bằng PostgreSQL (B3).
-
-### B. PostgreSQL — `banking`
-
-Kết nối: địa chỉ `<lab-db-host>`, cổng `15432`, database `banking`, tài
-khoản chỉ-đọc `etl_reader` (tạo ngày 30/11/2026, chỉ có quyền SELECT), tiền
-tố bảng đích `banking` (bản QA dùng `qa_bank`). *Tùy chọn nâng cao → Chỉ quét
-các schema*: `public`.
-
-**B1. Nạp toàn bộ — nhiều bảng một pipeline**
-1. Pipeline mới → nguồn PostgreSQL → chọn `public.loans` (180k), `public.products`, `public.branches`.
-2. **Nạp toàn bộ**, lịch *Hằng ngày 01:00*. Tạo → **Chạy ngay**.
-3. Đối chiếu:
-   ```sql
-   SELECT COUNT(*) FROM iceberg_catalog.raw.BANKING_PUBLIC_LOANS;   -- = 180000
-   ```
-Kết quả mong đợi: 3 bảng Thành công, mỗi bảng một dòng trong chi tiết lượt chạy.
-
-**B2. Nạp toàn bộ có điều kiện**
-- Như B1 với `public.customers`, *Điều kiện bổ sung* `segment = 'VIP'`.
-- Mong đợi: số dòng đích = `SELECT COUNT(*) FROM customers WHERE segment='VIP'` ở nguồn.
-
-**B3. Nạp tăng dần có dữ liệu mới** (`public.transactions`, 3 triệu dòng)
-1. Chọn `public.transactions` → **Nạp tăng dần**, cột mốc `txn_date`,
-   cách lấy *Từ một mốc trở đi*, mốc `2026-05-25` (chỉ vài nghìn dòng cuối — chạy nhanh).
-2. Chạy lần 1 → ghi N dòng (`txn_date ≥ 2026-05-25`).
-3. Thêm 3 giao dịch mới ở nguồn (chỉ làm trên DB test):
-   ```sql
-   INSERT INTO transactions (txn_id, account_id, txn_date, txn_type, channel, amount, currency, balance_after, counterparty, status)
-   SELECT max_id + g, (SELECT account_id FROM accounts LIMIT 1), now(), 'DEPOSIT', 'MOBILE', 100000, 'VND', 0, 'DEMO', 'POSTED'
-   FROM (SELECT MAX(txn_id) max_id FROM transactions) m, generate_series(1,3) g;
-   ```
-4. Chạy lần 2 → **đúng 3 dòng mới**.
-   ```sql
-   SELECT COUNT(*) FROM iceberg_catalog.raw.BANKING_PUBLIC_TRANSACTIONS;  -- = N + 3
-   ```
-
-**B4. Cửa sổ 7 ngày — dữ liệu bị sửa** (`public.customers`, cột `updated_at`)
-1. **Nạp tăng dần**, cột mốc `updated_at`, cách lấy *Theo ngày/kỳ của lần chạy*,
-   *Ngày mới nhất cần lấy* = T‑0, *Số ngày lấy mỗi lần* = 7. Lần 1 thường là 0 dòng (dữ liệu mẫu cũ) — vẫn Thành công.
-2. Chạy lần 1. Sửa 1 khách hàng ở nguồn: `UPDATE customers SET segment='VIP', updated_at=now() WHERE customer_id=1;`
-3. Chạy lần 2 → khách hàng 1 ở đích có `segment='VIP'` và **chỉ 1 dòng**:
-   ```sql
-   SELECT customer_id, segment, COUNT(*) FROM iceberg_catalog.raw.BANKING_PUBLIC_CUSTOMERS WHERE customer_id = 1 GROUP BY 1,2;
-   ```
-Ý cần nói: kiểu "> mốc" sẽ tạo 2 dòng cho khách hàng này; kiểu cửa sổ xóa
-và nạp lại cả cửa sổ nên không trùng.
-
-### C. MySQL — `cdc_test`
-
-Kết nối: `<lab-db-host>`, cổng `13306`, database `cdc_test`, tài khoản
-chỉ-đọc `etl_reader`, tiền tố `cards` (bản QA dùng `qa_card`).
-
-**C1. Nạp toàn bộ** — `merchants` (8.000), `merchant_categories` (300), `card_products` (18).
-Mong đợi: `SELECT COUNT(*) FROM iceberg_catalog.raw.CARDS_CDC_TEST_MERCHANTS` = 8000.
-(Số dòng ước lượng hiển thị trong wizard của MySQL là ước tính, có thể lệch.)
-⚠️ Cột `city` của bảng mẫu này **đã bị lỗi mã hóa ngay từ nguồn** ("Ä\x90Ã\xa0 Náºµng") —
-đừng dùng để khoe tiếng Việt; dùng PostgreSQL `branches.branch_name` ("Chi nhánh Ba Đình") thay thế.
-
-**C2. Nạp tăng dần** — `chargebacks` (≈60k), cột mốc `opened_at`, *Lần đầu toàn bộ, sau đó chỉ giá trị mới*.
-1. Chạy lần 1 → ≈60k dòng.
-2. Thêm 2 dòng: `INSERT INTO chargebacks SELECT MAX(cb_id)+1, 1, 'R01', 50000, 'OPEN', NOW() FROM chargebacks;` (chạy 2 lần).
-3. Chạy lần 2 → đúng 2 dòng mới.
-
-**C3. Theo ngày của lần chạy** — `card_txns`, cột mốc `txn_ts`, *Theo ngày/kỳ của lần chạy*, T‑1, 1 ngày.
-Mong đợi: chỉ dòng của ngày hôm qua; bấm **Chạy ngay** lần nữa → số dòng ở đích **không đổi** (xóa lát rồi nạp lại).
-(Nếu dữ liệu test không có ngày hôm qua → 0 dòng là đúng.)
-
-### D. SQL Server (chưa có nguồn trong lab)
-
-Khi có máy SQL Server: tạo kết nối (cổng 1433, bật TCP/IP, tài khoản SQL
-Authentication thuộc `db_datareader`), rồi chạy lại B1 (toàn bộ) và B3 (tăng
-dần theo cột `datetime2`). **Không đưa SQL Server vào demo trực tiếp** cho tới
-khi đã chạy qua hai kịch bản này.
-
-### E. Tệp CSV trên MinIO
-
-1. Đưa tệp lên MinIO, vd `s3://landing/demo/khach_hang.csv` (UTF‑8, dòng đầu là tên cột).
-2. Tạo kết nối **Tệp dữ liệu** → Nơi lưu *MinIO / S3*, đường dẫn trên, định dạng CSV → Kiểm tra.
-3. Pipeline mới → nguồn tệp → *Dò schema tự động* → kiểm tra kiểu cột → Tạo → Chạy.
-Mong đợi: số dòng đích = số dòng tệp trừ dòng tiêu đề. Chỉ có *Nạp toàn bộ*.
-
-### F. REST API
-
-Chỉ demo khi có API nội bộ (dải IP nằm trong `INTERNAL_DB_ALLOWED_CIDRS`) hoặc
-API công khai mà máy chủ ETL ra Internet được. Cần biết JSONPath tới mảng bản
-ghi và tổng số trang nếu phân trang. Chỉ có *Nạp toàn bộ*.
-
-### G. Snapshot qua SSH
-
-Chỉ demo khi máy chủ Windows OpenSSH (thư mục snapshot kiểu HRM) truy cập
-được. Tạo kết nối cần SSH fingerprint (`ssh-keyscan -t ed25519 <máy chủ> | ssh-keygen -lf -`).
-Pipeline tạo từ nút **Pipeline snapshot SSH** ở trang Pipeline (nút chỉ hiện khi đã có kết nối Snapshot SSH; không qua wizard thường).
+- [ ] Ổ đĩa máy chủ còn trống **≥ 30%** (`df -h /`).
+- [ ] `docker compose ps` — mọi container `healthy`; `curl -s http://127.0.0.1/ready` cả 5 kiểm tra `ok: true`.
+- [ ] Máy nguồn Oracle đang bật (`nc -zv <oracle-host> 1521`).
+- [ ] Trang **Kết nối**: cả 4 nguồn (Oracle, PostgreSQL, MySQL, MinIO CSV) đều sáng xanh (*Thành công*) và đã quét danh mục.
+- [ ] Dữ liệu nguồn test PG/MySQL có dữ liệu tươi ngày `T-2`, `T-1`, `T-0` (tránh demo lát ngày ra 0 dòng).
+- [ ] Các bảng Tầng 3 đã nạp sẵn vào `iceberg_catalog.raw`; Đối soát đã chạy có kết quả `MATCH`; **Saved Queries** (6 câu SQL mẫu) đã lưu sẵn trong SQL Workspace.
+- [ ] Mở sẵn 3 tab trình duyệt: **Tab 1** (`Tổng quan`), **Tab 2** (`SQL Workspace → Lịch sử & Đã lưu → Đã lưu`), **Tab 3** ([KIEN_TRUC_NEN_TANG.md](KIEN_TRUC_NEN_TANG.md)).
 
 ---
 
-## 5. Kịch bản lỗi & phục hồi (cho thấy hệ thống an toàn)
+## 5. Hướng dẫn Thao tác Chi tiết 11 Kịch bản Demo (`K1 → K11`)
 
+- **Bản 30 phút (Lãnh đạo / Business):** `K1 → K2 → K3 → K4 → K5 → K7 → K10`
+- **Bản 60 phút (Ban Kỹ thuật / POC):** Trọn bộ `K1 → K11`
+
+### K1. Tổng quan & Sức khỏe Hệ thống (3 phút)
+1. Menu trái → bấm **Tổng quan**: chỉ dòng kết luận trạng thái nền tảng, 4 thẻ KPI (lượt chạy 24h, tỷ lệ thành công, số dòng đã nạp) và bảng pipeline đang hoạt động.
+2. Menu trái (*Quan sát*) → bấm **Giám sát** → bấm lần lượt 3 tab:
+   - **Lượt chạy**: xem toàn bộ lượt chạy đa nguồn kèm thời gian & số dòng Đọc/Ghi.
+   - **Xu hướng**: biểu đồ thành công/lỗi 7/30/90 ngày.
+   - **Sức khỏe hệ thống**: trạng thái xanh của PostgreSQL, Redis, Dagster (7 daemon + 10 sensor), SeaTunnel Zeta, StarRocks (FE/CN), MinIO/S3, nhịp tim tiến trình & bộ nhớ cgroup/OOM-kill.
+
+### K2. Khai báo Đa nguồn & Kiểm tra Thật (4 phút)
+1. Menu trái (*Làm việc với dữ liệu*) → bấm **Kết nối**: chỉ 4 nguồn đang sáng xanh (*Thành công*) kèm độ trễ (`ms`).
+2. Bấm biểu tượng **⚡ (Kiểm tra)** trên kết nối PostgreSQL → hiện thông báo xanh *"Kết nối thành công"*.
+3. Bấm **Tạo kết nối** → chọn **PostgreSQL** → cố tình nhập sai mật khẩu → bấm **Kiểm tra** → hiện dải đỏ **Kết nối thất bại** nêu rõ lý do, không lưu kết nối rác.
+4. Bấm đổi thử loại nguồn sang **Oracle** (thấy ô `Service Name` + cảnh báo giới hạn `SESSIONS_PER_USER`) và **Tệp dữ liệu** (thấy chọn `MinIO / S3`, định dạng CSV/JSON/Parquet) để khách thấy giao diện thích ứng theo loại nguồn.
+
+### K3. Wizard 4 bước — Nạp Toàn bộ Đa bảng & Lọc `WHERE` (5 phút)
+1. Menu trái → **Pipeline** → bấm **Pipeline mới**:
+   - **Bước 1 (`Nguồn & đích`):** Chọn kết nối PostgreSQL (`banking`) → chỉ đích mặc định `iceberg_catalog.raw` & catalog đã quét → bấm **Tiếp theo**.
+   - **Bước 2 (`Chọn bảng`):** Lọc schema `public`, tích chọn `loans` (180K), `branches` (250 — tiếng Việt chuẩn), `products` (35) → bấm **Tiếp theo**.
+   - **Bước 3 (`Đồng bộ`):** Giữ chế độ **Toàn bộ**; chỉ thêm mục *Điều kiện bổ sung (`WHERE`)* (ví dụ `segment = 'PRIVATE'` lọc đúng 83.333/500.000 KH) → bấm **Tiếp theo**.
+   - **Bước 4 (`Lịch & tạo`):** Đặt tên pipeline, chọn lịch *Hằng ngày 01:00* để xem trước 5 lần chạy kế tiếp theo giờ VN → bấm **Triển khai**.
+2. Bấm **Chạy ngay** → xác nhận **Nạp toàn bộ** → chuyển tab **Lịch sử chạy** xem từng bảng chạy độc lập và báo **Thành công** (~15–25s).
+3. Đối chiếu trong **SQL Workspace**: `COUNT(*)` khớp 100%, tên chi nhánh tiếng Việt chuẩn (*"Chi nhánh Ba Đình 1"*); chạy lại lần 2 số dòng **không tăng**.
+
+### K4. Nạp Tăng dần (`> mốc`) & Cửa sổ trượt 7 ngày Chống trùng khi `UPDATE` (7 phút)
+- **Phần 4A — Thêm giao dịch mới (`transactions`, 3M dòng, mốc từ ngày `T-2`):**
+  1. Mở pipeline tăng dần theo `txn_date` → tab **Lịch sử chạy** cho thấy lần 1 nạp `9.000` dòng gần nhất (không đọc lại 3M dòng cũ).
+  2. Chèn live 3 giao dịch mới ở DB test nguồn:
+     ```sql
+     INSERT INTO transactions (txn_id, account_id, txn_date, txn_type, channel, amount, currency, balance_after, counterparty, status)
+     SELECT max_id + g, (SELECT account_id FROM accounts LIMIT 1), now(), 'DEPOSIT', 'MOBILE', 2500000, 'VND', 0, 'DEMO_LIVE', 'POSTED'
+     FROM (SELECT MAX(txn_id) max_id FROM transactions) m, generate_series(1,3) g;
+     ```
+  3. Bấm **Chạy ngay** → tab **Lịch sử chạy** hiện **đúng `3 / 3` dòng mới**.
+- **Phần 4B — Dữ liệu bị sửa (`UPDATE`) dùng Cửa sổ trượt 7 ngày (`customers`, cột `updated_at`):**
+  1. Mở pipeline cửa sổ 7 ngày (`{{ run_date_offset(days=-6) }}..{{ run_date }}`).
+  2. Sửa `customer_id = 1` ở DB test nguồn:
+     ```sql
+     UPDATE customers SET segment = 'PRIVATE', updated_at = now() WHERE customer_id = 1;
+     ```
+  3. Bấm **Chạy ngay** → kiểm tra SQL Workspace: `customer_id = 1` cập nhật `PRIVATE` và **`COUNT(*) = 1`** (tuyệt đối không trùng 2 dòng).
+
+### K5. Live Benchmark Triệu dòng Song song & Bảo vệ DB Nguồn (5 phút)
+1. Mở pipeline triệu dòng đã cấu hình chia 4 luồng (`DEMO_PG_LOAN_PAYMENTS_1M` — 1,2M dòng, ~35s; hoặc `DEMO_MYSQL_CARD_TXNS_3M` — 3,0M dòng, ~57s).
+2. Ở tab **Tổng quan → Cấu hình**: chỉ `Parallelism 4` và cột phân vùng (`payment_id`/`txn_id`), giải thích cơ chế trần luồng đọc bảo vệ DB nguồn.
+3. Bấm **Chạy ngay** → theo dõi tab **Lịch sử chạy** hoàn tất 1,2M dòng trong ~35 giây (~34K–53K dòng/giây E2E ngay trên 1 node lab) → liên kết sang số liệu production Slide 23 (**500.000 dòng/giây đỉnh · 724 triệu dòng/ngày · 63,2 tỷ dòng**).
+
+### K6. Đa nguồn: Oracle 19c, MySQL & Tệp CSV trên MinIO (4 phút)
+- **Oracle:** Mở pipeline `DEMO_ORACLE_STAFF_AND_INC` → tab **Lịch sử chạy** (109.786 dòng trong 15 giây); bấm **Chạy ngay** lần 2 → bảng tăng dần `NGAY_CN` đọc **0 dòng mới**, không trùng.
+- **MySQL:** Mở `DEMO_MYSQL_CARD_TXNS_DAILY_T1` (lát ngày T‑1, 3.000 dòng trong 14s, chạy lại không trùng) và `DEMO_MYSQL_CHARGEBACKS_INC` (60K tăng dần theo `opened_at`).
+  > ⚠️ Cột `merchants.city` của dữ liệu test MySQL bị lỗi encoding sẵn ở nguồn — dùng PostgreSQL `branches.branch_name` và MinIO CSV để trình diễn tiếng Việt UTF-8.
+- **Tệp CSV trên MinIO (`s3://landing/demo/chi_nhanh_kpi.csv`, 10.000 dòng):** trong Wizard bước 2 bấm **Dò schema tự động**, nạp toàn bộ và truy vấn tiếng Việt chuẩn trên StarRocks.
+
+### K7. An toàn khi Lỗi: Công bố Nguyên tử (WAP) & Thành công Một phần (5 phút)
 | # | Thao tác | Kết quả mong đợi |
 |---|---|---|
-| E1 | Tạo kết nối với mật khẩu sai → Kiểm tra | Dải đỏ "Chưa kết nối được" kèm lý do; không có kết nối rác |
-| E2 | Bấm *Lưu và kiểm tra* khi bỏ trống ô bắt buộc | Ô lỗi viền đỏ, có chữ giải thích, form cuộn tới ô đầu tiên |
-| E3 | Tắt Oracle (hoặc rút mạng) rồi chạy pipeline Oracle | Lượt chạy Lỗi với thông báo dễ hiểu; **bảng đích giữ nguyên dữ liệu cũ** (`COUNT(*)` không đổi) |
-| E4 | Pipeline nhiều bảng có 1 bảng lỗi | Trạng thái *Thành công một phần*; nút **Chạy lại N bảng lỗi** chỉ chạy lại các bảng đó |
-| E5 | Sửa cấu hình bảng của pipeline đang bật | Wizard tự tạm dừng → lưu → bật lại, có thông báo |
-| E6 | Trang Tổng quan khi có lỗi | Dòng kết luận đỏ "N bảng đang lỗi, cần xử lý" + nút *Xem lỗi* |
+| E1 | Tạo kết nối sai mật khẩu → **Kiểm tra** | Dải đỏ nêu rõ lỗi, không lưu rác |
+| E2 | Mất kết nối / lỗi điều kiện khi nạp toàn bộ | Lượt chạy báo **Lỗi** dễ hiểu; **bảng đích trên StarRocks giữ nguyên 100% dữ liệu cũ** (`COUNT(*)` không đổi) |
+| E3 | Pipeline nhiều bảng có 1 bảng lỗi | Trạng thái **Thành công một phần**; bảng đúng vẫn công bố; bấm **Chạy lại N bảng lỗi** chỉ chạy lại đúng bảng lỗi |
+| E4 | Bỏ lỡ lịch do bảo trì/restart | `batch_freshness_reconciler` tự chạy bù lượt bị lỡ |
+
+### K8. Đối soát Tự động, Cờ Đồng bộ (`SYNC_FLAG`) & Cổng Sẵn sàng Nguồn (5 phút)
+1. Mở pipeline đã bật đối soát (`DEMO_PG_CORE_FULL` / `DEMO_PG_TXN_3M_BENCH`) → bấm tab **Đối soát** → xem lịch sử `MATCH` (`diff = 0`) → bấm **Đối soát ngay** để chạy đối chiếu trực tiếp (~0,2–2,7s kể cả bảng 3 triệu dòng).
+2. Mở **SQL Workspace** chạy truy vấn `default_catalog.mart.sync_flag` (`STATUS = 'SUCCESS'`, `COUNT_MATCH = 1`) — giải thích cách hệ thống BI/DWH hạ nguồn đọc cờ để chạy báo cáo đúng thời điểm; trình bày thêm cổng sẵn sàng nguồn (`dwh.etl_eod_flag`).
+
+### K9. Nạp lại Dữ liệu theo Dải (Backfill) & Phát hiện Schema Drift (5 phút — Bản 60')
+1. **Nạp lại dữ liệu:** Mở pipeline tăng dần → bấm tab **Nạp lại dữ liệu** → chỉ khung **Ngày / tháng còn thiếu** (nút **Kiểm tra**) và khung **Nạp lại một khoảng** (nhập **Từ ngày → Đến ngày**, bấm **Xem kế hoạch**, chỉ cài đặt tránh giờ cao điểm & nhường lịch trên cùng nguồn).
+2. **Schema Drift:** Thêm 1 cột mới trên bảng thử nghiệm `demo_schema_drift` ở PG → chạy kiểm tra / quét lại catalog → xem cảnh báo **Thay đổi cấu trúc cột nguồn** để DE duyệt chủ động.
+
+### K10. SQL Workspace trên StarRocks — Khai thác OLAP Đa nguồn Dưới 1 Giây (4 phút)
+1. Mở **SQL Workspace** → bấm **Lịch sử & Đã lưu** → tab **Đã lưu** (thư mục *Demo Playbook*):
+   - Chạy câu tổng hợp **3 triệu dòng giao dịch Banking theo tháng & kênh** (~0,67s).
+   - Chạy câu **JOIN liên nguồn Core Banking (PG 500K KH) × Hệ thống Thẻ (MySQL 600K thẻ × 3M giao dịch)** (~0,98s):
+     ```sql
+     SELECT
+         c.segment AS phan_khuc_khach_hang,
+         COUNT(DISTINCT c.customer_id) AS so_khach_hang,
+         COUNT(t.txn_id) AS so_giao_dich_the,
+         ROUND(SUM(t.amount) / 1e9, 2) AS tong_chi_tieu_ty_vnd
+     FROM iceberg_catalog.raw.BANK_PUBLIC_CUSTOMERS c
+     JOIN iceberg_catalog.raw.CARD_CDC_TEST_CARDS cd ON cd.holder_customer_code = c.customer_code
+     JOIN iceberg_catalog.raw.CARD_CDC_TEST_CARD_TXNS t ON t.card_id = cd.card_id
+     GROUP BY 1
+     ORDER BY 4 DESC;
+     ```
+2. Tại khung **Kết quả**: chuyển từ tab **Bảng** → tab **Biểu đồ** để vẽ đồ thị trực tiếp, bấm **Đo kế hoạch thực thi** (*Query Profile*) và chỉ nút **Xuất CSV / Excel**.
+
+### K11. Quản trị, RBAC, Audit Log, Telegram & Gói Offline Air-Gap (3 phút)
+1. Menu trái → **Cài đặt**:
+   - **Người dùng** & **Vai trò & truy cập**: 5 vai trò chuẩn (`Admin`, `DE`, `DA`, `Business`, `Viewer`) + tạo vai trò tuỳ chỉnh, hỗ trợ LDAP/AD.
+   - **Cấu hình hệ thống**: phân luồng cảnh báo Telegram theo nhóm chat; **Quét nguồn** (lịch quét catalog trực quan); **Bảng đã xóa** (khôi phục bảng Iceberg).
+2. Menu trái → **Nhật ký** (và **Quản trị → Lịch sử truy cập**): kiểm toán đầy đủ mọi thao tác demo theo user/IP/thời gian, xuất CSV.
+3. Nhắc gói phát hành offline air-gap (`dataplatform_ETL-v1.0.0-offline.tar.gz` + `.sha256`) và sao lưu metadata tự động lúc 01:40 hằng đêm.
 
 ---
 
-## 6. Thứ tự demo gợi ý (≈20 phút)
+## 6. Biên bản kiểm thử chuẩn (Lần chạy tổng kiểm chứng 06/12/2026)
 
-1. **Tổng quan** (1') — đọc dòng kết luận, 4 con số, danh sách pipeline.
-2. **Kết nối** (3') — A1: chọn Oracle → form tự hiện đúng thông tin cần nhập → Kiểm tra → Lưu. Mở thử PostgreSQL/Tệp để thấy form đổi theo loại.
-3. **Nạp toàn bộ** (4') — B1 hoặc A2: tạo, chạy, đối chiếu số dòng trong SQL Workspace.
-4. **Nạp tăng dần** (6') — B3: lần 1 → thêm 3 dòng → lần 2 đúng 3 dòng.
-5. **Dữ liệu bị sửa** (3') — B4: giải thích vì sao dùng cửa sổ thay vì "> mốc".
-6. **An toàn khi lỗi** (3') — E3 hoặc E4.
-
----
-
-## 7. Biên bản chạy thử
-
-Lần chạy thật 30/11/2026 (tài khoản `claude_qa`, kết nối và pipeline tạo qua giao diện):
-
-| Kịch bản | Pipeline | Kết quả | Đối chiếu |
-|---|---|---|---|
-| A1 | — | ✅ Kiểm tra kết nối Oracle thành công (19.3.0.0) | |
-| A2 | `BSS_GHTT` | ✅ 5.794 dòng | |
-| A3 | `QA_ORACLE_INCREMENTAL` | ✅ lần 1: 3.000 dòng · lần 2: 0 dòng | không trùng |
-| B1 | `QA_PG_FULLLOAD` | ✅ 180.285 dòng; chạy lại 2 lần | loans 180.000 = nguồn, không trùng |
-| B3 | `QA_PG_INCREMENTAL` | ✅ lần 1: 9.263 dòng (≥ 2026‑05‑25) · thêm 3 dòng → lần 2: đúng 3 dòng | 9.266 = nguồn |
-| B4 | `QA_PG_WINDOW` | ✅ sửa khách hàng 1 → chỉ 1 dòng, `segment = VIP` | không trùng |
-| B4' | `QA_PG_WINDOW_EMPTY` | ✅ cửa sổ rỗng lần đầu = Thành công, 0 dòng | |
-| C1 | `QA_MY_FULLLOAD` | ✅ 8.318 dòng | 8.000 / 300 / 18 = nguồn |
-| C2 | `QA_MY_INCREMENTAL` | ✅ lần 1: 60.000 · thêm 2 dòng → lần 2: đúng 2 dòng | |
-| E1 | — | ✅ mật khẩu sai báo rõ lý do, không lưu | |
-
-Lỗi phát hiện và đã sửa trong lần chạy này: driver openGauss trong image
-SeaTunnel chặn mọi nguồn PostgreSQL; cột `timestamptz` làm hỏng lượt nạp;
-StarRocks chưa thấy nhánh tạm khi công bố; lát/cửa sổ rỗng lần đầu bị báo lỗi;
-wizard bỏ qua tiền tố bảng đích của kết nối.
-
-| Kịch bản | Ngày chạy | Người chạy | Kết quả | Ghi chú |
-|---|---|---|---|---|
-| | | | | |
+| Hạng mục / Pipeline | Nguồn | Chế độ | Thời gian | Số dòng (Nguồn = StarRocks) | Đối soát / Ghi chú |
+|---|---|---|---:|---:|---|
+| Nạp tệp CSV UTF-8 | MinIO S3 CSV | Toàn bộ (10K) | 36s | 10.000 = 10.000 | Tiếng Việt UTF-8 chuẩn |
+| Core Banking đa bảng (6 bảng) | PostgreSQL 16 | Toàn bộ | 66s | 680.848 = 680.848 | 6/6 bảng `MATCH` (diff=0) |
+| Lọc điều kiện `WHERE` | PostgreSQL 16 | Toàn bộ có lọc | 38s | 83.333 = 83.333 | `segment = 'PRIVATE'` |
+| Benchmark 1,2M dòng (4 luồng) | PostgreSQL 16 | Song song 4 luồng | **35s** | 1.200.000 = 1.200.000 | ~34.285 dòng/s E2E · `MATCH` (708ms) |
+| Benchmark 3,0M dòng (4 luồng) | PostgreSQL 16 | Song song 4 luồng | **73s** | 3.009.003 = 3.009.003 | ~41.219 dòng/s E2E · `MATCH` (2,7s) |
+| Tăng dần `> mốc` | PostgreSQL 16 | Tăng dần (`txn_date`) | 26s | 9.000 = 9.000 | Sẵn sàng bơm +3 dòng live |
+| Cửa sổ trượt 7 ngày | PostgreSQL 16 | Cửa sổ `updated_at` | 19s | 200 = 200 | Sẵn sàng UPDATE chống trùng |
+| Hệ thống Thẻ (4 bảng) | MySQL 8 | Toàn bộ | 50s | 608.318 = 608.318 | 4/4 bảng `MATCH` (diff=0) |
+| Benchmark 3,0M dòng (4 luồng) | MySQL 8 | Song song 4 luồng | **57s** | 3.009.002 = 3.009.002 | ~52.789 dòng/s E2E · `MATCH` |
+| Tăng dần tra soát | MySQL 8 | Tăng dần (`opened_at`) | 19s | 60.060 = 60.060 | Sẵn sàng bơm +2 dòng live |
+| Lát ngày T‑1 | MySQL 8 | Lát ngày `txn_ts` | 14s | 3.000 = 3.000 | Idempotent 100% |
+| Bảng lớn + Tăng dần | Oracle 19c | Toàn bộ + Tăng dần | **15s** | 109.786 = 109.786 | `MATCH` (399ms) |
+| OLAP StarRocks 3M dòng | Iceberg/SR | `GROUP BY` 3M dòng | **0,67s** | 3.009.003 dòng | Trả kết quả tức thời |
+| OLAP JOIN liên nguồn PG × MySQL | Iceberg/SR | JOIN 3 bảng (4,1M dòng) | **0,98s** | 500K × 600K × 3M | Dưới 1 giây |
