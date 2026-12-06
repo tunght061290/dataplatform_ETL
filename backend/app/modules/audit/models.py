@@ -43,11 +43,8 @@ class AuditLog(Base):
 
     # TARGET
     resource_type = Column(String(64), nullable=True)
-    # 2026-05-25 audit pass 3 BE-P0-1 — widened 255→512 via migration 066.
-    # OM 4-part FQNs routinely approach 200+ chars; combined with banking
-    # naming conventions (long business-domain prefixes), 255 silently
-    # rolled back the approval tx mid-flush, leaving OM mutated but
-    # approval_requests reverted to 'pending'.
+    # Widened 255→512 (migration 066): long fully-qualified table names did
+    # not fit.
     resource_id = Column(String(512), nullable=True)
     resource_name = Column(String(512), nullable=True)
 

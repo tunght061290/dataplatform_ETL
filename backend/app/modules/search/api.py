@@ -22,9 +22,6 @@ async def global_search(
     # `q` already capped to max_length=200 above; here we enforce a 2-char floor
     # so palette typing doesn't fire ES queries on the very first keystroke.
     if not q or len(q.strip()) < 2:
-        return GlobalSearchResponse(
-            assets=[], pipelines=[], connections=[],
-            saved_queries=[], columns=[], users=[],
-        )
+        return GlobalSearchResponse(pipelines=[], connections=[], saved_queries=[])
     svc = GlobalSearchService(db=db)
     return await svc.search(q=q, limit_per_category=limit)

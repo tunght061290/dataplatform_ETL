@@ -54,24 +54,6 @@ _AUDIT_RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("POST", re.compile(r"^/api/v1/users/?$"), "ADMIN_USER_CREATE"),
     ("PUT", re.compile(r"^/api/v1/users/[0-9a-f-]{36}$"), "ADMIN_USER_UPDATE"),
     ("DELETE", re.compile(r"^/api/v1/users/[0-9a-f-]{36}$"), "ADMIN_USER_DELETE"),
-    # ── Governance ops — Gap fix 2026-05-17 ───────────────────────────────
-    # Catalog asset metadata
-    ("PATCH", re.compile(r"^/api/v1/catalog/assets/.+/description$"), "ASSET_DESCRIPTION_CHANGE"),
-    ("PATCH", re.compile(r"^/api/v1/catalog/assets/.+/tier$"), "ASSET_TIER_CHANGE"),
-    ("PATCH", re.compile(r"^/api/v1/catalog/assets/.+/ownership$"), "ASSET_OWNER_CHANGE"),
-    # Column tags
-    ("POST", re.compile(r"^/api/v1/catalog/assets/.+/columns/[^/]+/tags$"), "COLUMN_TAG_ADD"),
-    ("DELETE", re.compile(r"^/api/v1/catalog/assets/.+/columns/[^/]+/tags/.+$"), "COLUMN_TAG_REMOVE"),
-    # Glossary — IMPORTANT: more-specific `/status` + `/move` routes MUST come before catch-all PATCH
-    ("PATCH", re.compile(r"^/api/v1/catalog/glossary/terms/.+/status$"), "GLOSSARY_STATUS_CHANGE"),
-    ("PATCH", re.compile(r"^/api/v1/catalog/glossary/terms/.+/move$"), "GLOSSARY_MOVE"),
-    ("POST", re.compile(r"^/api/v1/catalog/glossary/terms/?$"), "GLOSSARY_CREATE"),
-    ("PATCH", re.compile(r"^/api/v1/catalog/glossary/terms/.+$"), "GLOSSARY_UPDATE"),
-    ("DELETE", re.compile(r"^/api/v1/catalog/glossary/terms/.+$"), "GLOSSARY_DELETE"),
-    # Domain CRUD (banking biz buckets)
-    ("POST", re.compile(r"^/api/v1/catalog/domains/?$"), "DOMAIN_CREATE"),
-    ("PATCH", re.compile(r"^/api/v1/catalog/domains/[^/]+$"), "DOMAIN_UPDATE"),
-    ("DELETE", re.compile(r"^/api/v1/catalog/domains/[^/]+$"), "DOMAIN_DELETE"),
     # Pipelines (batch)
     # Module 4 P0-2 2026-05-19: thêm trigger + cancel cho NHNN TT09 compliance
     # (ai đã start/stop pipeline cấp credential nào). More-specific routes ordered

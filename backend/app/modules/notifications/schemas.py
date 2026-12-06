@@ -34,21 +34,6 @@ EventType = Literal[
     # query itself failed (source DB down, sqlglot reject at execute time).
     "RECONCILIATION_UNMATCH",
     "RECONCILIATION_ERROR",
-    # Data Gov W4 (2026-06-10) — workflow chuẩn hoá metadata kẹt quá
-    # WORKFLOW_STALE_DAYS: nhắc steward của bước đang chờ (scope=own).
-    "METADATA_WORKFLOW_STALE",
-    # Maker-checker tier-vang (2026-06-12) — cap quyen detective: gan
-    # persona / cap permission ap NGAY + notify admin khac (kem nut thu
-    # hoi). Matrix seed 089: admin scope=all.
-    "GOVERNANCE_GRANT",
-    # Generic direct-but-notified governance mutation.  This backs the
-    # middle policy mode in Settings without pretending every change is a
-    # permission grant.
-    "GOVERNANCE_CHANGE",
-    # Targeted maker-checker notifications. Unlike matrix broadcasts these
-    # carry explicit recipient IDs resolved from the request policy snapshot.
-    "APPROVAL_APPROVED",
-    "APPROVAL_REJECTED",
 ]
 
 Severity = Literal["info", "warning", "error", "critical"]
@@ -196,8 +181,7 @@ class NotificationEvent(BaseModel):
     owner_user_id: UUID | None = None
     # ``None`` = normal subscription-matrix routing. A list (including an
     # empty one) = deliver only to these active users, still honoring mute and
-    # pause preferences. This prevents approval notices leaking to unrelated
-    # admins when a gate is scoped to a steward role.
+    # pause preferences, so a targeted notice does not reach every admin.
     recipient_user_ids: list[UUID] | None = None
     title: str
     body: str | None = None

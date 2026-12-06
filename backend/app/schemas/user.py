@@ -13,13 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 # [RBAC 2026-06-02] Allowlist role hợp lệ. BE trước đây nhận role tuỳ ý (POST/PUT
 # tạo được user role "totally_fake_role" → require_roles không bao giờ khớp →
 # user mồ côi quyền). Khớp FE ROLE_VALUES + LDAP_DEFAULT_ROLES=['viewer'].
-# [2026-07-20] Bổ sung 4 role governance (metadata workflow — states.py
-# GOVERNANCE_ROLES). FE UserFormDialog ROLE_VALUES đã offer sẵn nhưng BE chặn
-# → không tạo được steward → dropdown gán chủ thể rỗng, workflow kẹt ở onboarding.
-BUILTIN_ROLES = frozenset({
-    "admin", "de", "da", "business", "viewer",
-    "system_owner", "business_steward", "data_steward", "data_owner",
-})
+BUILTIN_ROLES = frozenset({"admin", "de", "da", "business", "viewer"})
 
 
 _ROLE_KEY = re.compile(r"^[a-z][a-z0-9_]{1,31}$")

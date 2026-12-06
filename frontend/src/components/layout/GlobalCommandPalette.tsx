@@ -2,9 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
-  BookOpen,
   Clock,
-  Database,
   FileCode2,
   Loader2,
   Plug,
@@ -36,13 +34,7 @@ interface Props {
 // (no dedicated table-detail or user-profile page yet). Re-add when those
 // pages land. Recent items written before this change with kind=column/user
 // still load via the catch-all fallback in KIND_ICON.
-type RecentItemKind =
-  | 'asset'
-  | 'pipeline'
-  | 'connection'
-  | 'saved_query'
-  | 'glossary'
-  | 'action';
+type RecentItemKind = 'pipeline' | 'connection' | 'saved_query' | 'action';
 interface RecentItem {
   kind: RecentItemKind;
   label: string;
@@ -59,7 +51,10 @@ function loadRecents(): RecentItem[] {
     const raw = localStorage.getItem(RECENT_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, RECENT_MAX) : [];
+    // Older entries may point at pages that no longer exist (assets, glossary).
+    return Array.isArray(parsed)
+      ? parsed.filter((r: RecentItem) => r && r.kind in KIND_ICON).slice(0, RECENT_MAX)
+      : [];
   } catch {
     return [];
   }
@@ -75,12 +70,10 @@ function pushRecent(item: Omit<RecentItem, 'ts'>) {
   }
 }
 
-const KIND_ICON: Record<RecentItemKind, typeof Database> = {
-  asset: Database,
+const KIND_ICON: Record<RecentItemKind, typeof Workflow> = {
   pipeline: Workflow,
   connection: Plug,
   saved_query: FileCode2,
-  glossary: BookOpen,
   action: Terminal,
 };
 
@@ -206,7 +199,6 @@ export function GlobalCommandPalette({ open, onOpenChange }: Props) {
               </CommandEmpty>
             ) : (
               !isLoading &&
-              !data?.assets.length &&
               !data?.pipelines.length &&
               !data?.connections.length &&
               !data?.saved_queries?.length && (

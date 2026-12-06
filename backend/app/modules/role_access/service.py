@@ -26,10 +26,6 @@ ROLE_LABELS: dict[str, str] = {
     "da": "Data Analyst",
     "business": "Business User",
     "viewer": "Viewer",
-    "system_owner": "System Owner",
-    "business_steward": "Business Steward",
-    "data_steward": "Data Steward",
-    "data_owner": "Data Owner",
 }
 
 # ``compatible_roles`` is the safe ceiling imposed by existing backend API
@@ -100,10 +96,6 @@ DEFAULT_MATRIX: dict[str, list[str]] = {
     "da": list(_COMMON),
     "business": list(_COMMON),
     "viewer": ["dashboard", "settings"],
-    "system_owner": list(_COMMON),
-    "business_steward": list(_COMMON),
-    "data_steward": list(_COMMON),
-    "data_owner": list(_COMMON),
 }
 
 

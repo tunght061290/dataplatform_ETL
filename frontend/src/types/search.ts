@@ -1,15 +1,3 @@
-/** ES highlight fragments — keys = field names, values = fragments with
- * <mark> wrapping the matched term(s). Optional; falls back to plain text. */
-export type HighlightMap = Record<string, string[]>;
-
-export interface AssetHit {
-  fqn: string;
-  name: string;
-  type: string;
-  layer: string | null;
-  highlight?: HighlightMap | null;
-}
-
 export interface PipelineHit {
   id: string;
   name: string;
@@ -32,28 +20,8 @@ export interface SavedQueryHit {
   description: string | null;
 }
 
-// T1.9 (2026-05-17) — columns + users entity types
-export interface ColumnHit {
-  name: string;
-  table_fqn: string;
-  data_type: string | null;
-  description: string | null;
-  highlight?: HighlightMap | null;
-}
-
-export interface UserHit {
-  id: string;
-  username: string;
-  email: string;
-  full_name: string | null;
-  role: string | null;
-}
-
 export interface GlobalSearchResponse {
-  assets: AssetHit[];
   pipelines: PipelineHit[];
   connections: ConnectionHit[];
   saved_queries: SavedQueryHit[];
-  columns: ColumnHit[];
-  users: UserHit[];
 }

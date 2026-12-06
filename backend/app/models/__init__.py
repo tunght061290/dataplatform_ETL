@@ -4,8 +4,6 @@ from app.models.batch_schema_drift import BatchSchemaDrift
 from app.models.reconciliation_log import ReconciliationLog
 from app.models.pipeline_reconciliation_rule import PipelineReconciliationRule
 from app.models.ingest_throughput import BatchIngestState
-from app.models.iceberg_publish_lock import IcebergPublishLock
-from app.models.batch_verification import BatchVerificationResult
 from app.models.custom_role import CustomRole
 
 __all__ = [
@@ -14,8 +12,6 @@ __all__ = [
     "ReconciliationLog",
     "PipelineReconciliationRule",
     "BatchIngestState",
-    "IcebergPublishLock",
-    "BatchVerificationResult",
     "CustomRole",
 ]
 

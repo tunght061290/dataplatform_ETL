@@ -70,21 +70,6 @@ ADMIN_MATRIX_UPDATE = AuditEventDef("ADMIN_MATRIX_UPDATE", "admin", "info", "C�
 SYSTEM_STARTUP = AuditEventDef("SYSTEM_STARTUP", "system", "info", "Khởi động hệ thống")
 SYSTEM_SHUTDOWN = AuditEventDef("SYSTEM_SHUTDOWN", "system", "info", "Tắt hệ thống")
 SYSTEM_ERROR = AuditEventDef("SYSTEM_ERROR", "system", "error", "Lỗi hệ thống")
-# 2026-05-26: om_table_sweeper reverse-direction reconcile — emitted when
-# the sweeper soft-deletes an OM table because the underlying SR/Iceberg
-# table no longer exists. Banking audit trail requirement: every catalog
-# entity removal must have a who/why row even if "who" is the sweeper.
-OM_TABLE_AUTO_SOFT_DELETED = AuditEventDef(
-    "OM_TABLE_AUTO_SOFT_DELETED", "system", "warning",
-    "Tự động soft-delete bảng OM do bảng SR/Iceberg đã bị xoá",
-)
-# 2026-07-29: chiều ngược lại — bảng SR/Iceberg xuất hiện trở lại sau khi đã
-# bị reverse-delete. Sweeper restore entity cũ (giữ nguyên id → lineage/tag/
-# owner còn nguyên) thay vì tạo mới. Cần audit row đối xứng với soft-delete.
-OM_TABLE_AUTO_RESTORED = AuditEventDef(
-    "OM_TABLE_AUTO_RESTORED", "system", "info",
-    "Tự động khôi phục bảng OM do bảng SR/Iceberg xuất hiện trở lại",
-)
 # [2026-05-28 Layer 4 catalog auto-refresh] Crawl phát hiện bảng mới ở nguồn
 # chưa từng có trong source_table_cache. KHÔNG tự thêm vào pipeline — chỉ
 # thông báo Operator + để họ click chủ động (yêu cầu an toàn bank).
@@ -102,27 +87,7 @@ CATALOG_SCHEMA_CHANGED = AuditEventDef(
     "Phát hiện thay đổi cấu trúc cột ở bảng đã có sau khi crawl catalog",
 )
 
-# GOVERNANCE — Gap fix 2026-05-17: cover Catalog/Glossary/Pipeline ops
-ASSET_DESCRIPTION_CHANGE = AuditEventDef("ASSET_DESCRIPTION_CHANGE", "data", "info", "Cập nhật mô tả asset")
-ASSET_TIER_CHANGE = AuditEventDef("ASSET_TIER_CHANGE", "data", "warning", "Đổi tier asset")
-ASSET_OWNER_CHANGE = AuditEventDef("ASSET_OWNER_CHANGE", "data", "warning", "Đổi owner asset")
-COLUMN_TAG_ADD = AuditEventDef("COLUMN_TAG_ADD", "data", "info", "Gắn tag cho cột")
-COLUMN_TAG_REMOVE = AuditEventDef("COLUMN_TAG_REMOVE", "data", "warning", "Gỡ tag khỏi cột")
-GLOSSARY_CREATE = AuditEventDef("GLOSSARY_CREATE", "data", "info", "Tạo glossary term")
-GLOSSARY_UPDATE = AuditEventDef("GLOSSARY_UPDATE", "data", "info", "Cập nhật glossary term")
-GLOSSARY_DELETE = AuditEventDef("GLOSSARY_DELETE", "data", "warning", "Xoá glossary term")
-GLOSSARY_STATUS_CHANGE = AuditEventDef("GLOSSARY_STATUS_CHANGE", "data", "info", "Đổi trạng thái glossary term")
-GLOSSARY_MOVE = AuditEventDef("GLOSSARY_MOVE", "data", "info", "Di chuyển glossary term sang parent khác")
-DOMAIN_CREATE = AuditEventDef("DOMAIN_CREATE", "data", "info", "Tạo business domain")
-DOMAIN_UPDATE = AuditEventDef("DOMAIN_UPDATE", "data", "info", "Cập nhật business domain")
-DOMAIN_DELETE = AuditEventDef("DOMAIN_DELETE", "data", "warning", "Xoá business domain")
-# Metadata governance workflow (Data Gov — vòng đời chuẩn hoá metadata)
-METADATA_WORKFLOW_CREATED = AuditEventDef("METADATA_WORKFLOW_CREATED", "data", "info", "Khởi tạo workflow chuẩn hoá metadata")
-METADATA_WORKFLOW_TRANSITION = AuditEventDef("METADATA_WORKFLOW_TRANSITION", "data", "info", "Chuyển trạng thái workflow metadata")
-METADATA_ACCESS_REQUESTED = AuditEventDef("METADATA_ACCESS_REQUESTED", "security", "info", "Yêu cầu cấp quyền truy cập metadata")
-METADATA_ACCESS_GRANTED = AuditEventDef("METADATA_ACCESS_GRANTED", "security", "warning", "Cấp quyền truy cập metadata (ABAC)")
-METADATA_ACCESS_REJECTED = AuditEventDef("METADATA_ACCESS_REJECTED", "security", "info", "Từ chối yêu cầu cấp quyền metadata")
-METADATA_ACCESS_REVOKED = AuditEventDef("METADATA_ACCESS_REVOKED", "security", "warning", "Thu hồi quyền truy cập metadata")
+# PIPELINE lifecycle
 PIPELINE_CREATE = AuditEventDef("PIPELINE_CREATE", "data", "info", "Tạo pipeline")
 PIPELINE_UPDATE = AuditEventDef("PIPELINE_UPDATE", "data", "info", "Cập nhật pipeline")
 PIPELINE_CONFIG_RESTORE = AuditEventDef("PIPELINE_CONFIG_RESTORE", "data", "warning", "Khôi phục cấu hình pipeline")
@@ -186,24 +151,6 @@ NOTIFICATION_DISPATCH_FAILED = AuditEventDef("NOTIFICATION_DISPATCH_FAILED", "sy
 RECONCILIATION_UNMATCH = AuditEventDef("RECONCILIATION_UNMATCH", "data", "warning", "Đối soát phát hiện chênh lệch")
 RECONCILIATION_ERROR = AuditEventDef("RECONCILIATION_ERROR", "system", "error", "Đối soát thất bại")
 
-# APPROVAL / MAKER-CHECKER (4) — Wave A 2026-05-25 (NHNN TT09 Điều 17).
-# 4-eyes principle: every privileged metadata change must record proposer +
-# approver as separate identities. Self-override is allowed in Enhanced Soft
-# mode (env STRICT_4EYES_ENFORCEMENT=False) but tagged with severity=warning
-# + event_metadata.self_approved=True + event_metadata.override_reason so
-# compliance reports can grep `WHERE event_metadata->>'self_approved'='true'`
-# for the auditor. resource_type/resource_id = the entity under approval
-# (glossary_term / table_description / asset_owner / classification_tag);
-# event_metadata.diff = {before, after}; event_metadata.workflow_task_id =
-# OM Flowable task UUID for cross-reference.
-APPROVAL_REQUEST_CREATED = AuditEventDef("APPROVAL_REQUEST_CREATED", "data", "info", "Tạo đề xuất chờ duyệt")
-APPROVAL_APPROVED = AuditEventDef("APPROVAL_APPROVED", "data", "info", "Duyệt đề xuất")
-APPROVAL_REJECTED = AuditEventDef("APPROVAL_REJECTED", "data", "warning", "Từ chối đề xuất")
-APPROVAL_SELF_OVERRIDE = AuditEventDef("APPROVAL_SELF_OVERRIDE", "data", "warning", "Tự duyệt đề xuất (Admin Override)")
-# Maker-checker mở rộng 2026-06-12 — maker rút yêu cầu + đổi cấu hình gate.
-APPROVAL_CANCELLED = AuditEventDef("APPROVAL_CANCELLED", "data", "info", "Người đề xuất rút yêu cầu")
-APPROVAL_GATE_CHANGED = AuditEventDef("APPROVAL_GATE_CHANGED", "admin", "warning", "Đổi chính sách kiểm soát thay đổi")
-
 # READINESS (4) — M1a Source Readiness Check (mig 057).
 # RC-3: timeout không retry → operator phải biết check nào fail.
 READINESS_CHECK_CREATE = AuditEventDef("READINESS_CHECK_CREATE", "data", "info", "Tạo điều kiện bắt đầu")
@@ -216,23 +163,6 @@ SECURITY_ACCESS_DENIED = AuditEventDef("SECURITY_ACCESS_DENIED", "security", "wa
 SECURITY_RATE_LIMIT = AuditEventDef("SECURITY_RATE_LIMIT", "security", "warning", "Vượt rate limit")
 SECURITY_MASK_BYPASS_ATTEMPT = AuditEventDef("SECURITY_MASK_BYPASS_ATTEMPT", "security", "critical", "Cố tình bypass masking")
 SECURITY_SUSPICIOUS_QUERY = AuditEventDef("SECURITY_SUSPICIOUS_QUERY", "security", "warning", "Truy vấn đáng ngờ")
-
-# ABAC Wave 1 (Proposal 001 v2)
-ORG_CREATED = AuditEventDef("ORG_CREATED", "admin", "info", "Tạo tổ chức")
-ORG_UPDATED = AuditEventDef("ORG_UPDATED", "admin", "info", "Cập nhật tổ chức")
-ORG_MOVED = AuditEventDef("ORG_MOVED", "admin", "warning", "Di chuyển tổ chức")
-ORG_DELETED = AuditEventDef("ORG_DELETED", "admin", "warning", "Xoá tổ chức")
-USER_ORG_ASSIGNED = AuditEventDef("USER_ORG_ASSIGNED", "admin", "info", "Gán user vào tổ chức")
-USER_MANAGER_ASSIGNED = AuditEventDef("USER_MANAGER_ASSIGNED", "admin", "info", "Gán quản lý cho user")
-
-# ABAC Wave 2 (Proposal 001 v2)
-PERSONA_APPLIED = AuditEventDef("PERSONA_APPLIED", "admin", "warning", "Gán persona cho user")
-PERSONA_REVOKED = AuditEventDef("PERSONA_REVOKED", "admin", "warning", "Thu hồi persona của user")
-POLICY_TEMPLATE_SYNCED = AuditEventDef("POLICY_TEMPLATE_SYNCED", "admin", "info", "Đồng bộ persona template bundle")
-
-# Governance Metadata Propagation Wave 1 (Proposal 003) — W4 auto-apply
-# mask when admin tags a column with PII_VN.{CCCD,Phone,Email,BankAccount}.
-POLICY_MASK_AUTO_APPLIED = AuditEventDef("POLICY_MASK_AUTO_APPLIED", "admin", "info", "Tự áp mask theo tag PII")
 
 
 ALL_EVENTS: list[AuditEventDef] = [
@@ -248,13 +178,6 @@ ALL_EVENTS: list[AuditEventDef] = [
     ADMIN_USER_ROLE_CHANGE, ADMIN_USER_RESET_PASSWORD,
     ADMIN_PERMISSION_GRANT, ADMIN_PERMISSION_REVOKE,
     ADMIN_SETTINGS_UPDATE, ADMIN_MATRIX_UPDATE,
-    ASSET_DESCRIPTION_CHANGE, ASSET_TIER_CHANGE, ASSET_OWNER_CHANGE,
-    COLUMN_TAG_ADD, COLUMN_TAG_REMOVE,
-    GLOSSARY_CREATE, GLOSSARY_UPDATE, GLOSSARY_DELETE, GLOSSARY_STATUS_CHANGE, GLOSSARY_MOVE,
-    DOMAIN_CREATE, DOMAIN_UPDATE, DOMAIN_DELETE,
-    METADATA_WORKFLOW_CREATED, METADATA_WORKFLOW_TRANSITION,
-    METADATA_ACCESS_REQUESTED, METADATA_ACCESS_GRANTED,
-    METADATA_ACCESS_REJECTED, METADATA_ACCESS_REVOKED,
     PIPELINE_CREATE, PIPELINE_UPDATE, PIPELINE_DELETE,
     PIPELINE_CONFIG_RESTORE, PIPELINE_FRESHNESS_POLICY,
     PIPELINE_BACKFILL_CREATE, PIPELINE_BACKFILL_PAUSE,
@@ -270,19 +193,12 @@ ALL_EVENTS: list[AuditEventDef] = [
     NOTIFICATION_TELEGRAM_VERIFY, NOTIFICATION_PAUSE,
     NOTIFICATION_DISPATCH_FAILED,
     RECONCILIATION_UNMATCH, RECONCILIATION_ERROR,
-    APPROVAL_REQUEST_CREATED, APPROVAL_APPROVED, APPROVAL_REJECTED, APPROVAL_SELF_OVERRIDE,
-    APPROVAL_CANCELLED, APPROVAL_GATE_CHANGED,
     READINESS_CHECK_CREATE, READINESS_CHECK_UPDATE, READINESS_CHECK_DELETE,
     READINESS_TIMEOUT,
     SYSTEM_STARTUP, SYSTEM_SHUTDOWN, SYSTEM_ERROR,
-    OM_TABLE_AUTO_SOFT_DELETED, OM_TABLE_AUTO_RESTORED,
     CATALOG_NEW_TABLES_DETECTED, CATALOG_SCHEMA_CHANGED,
     SECURITY_ACCESS_DENIED, SECURITY_RATE_LIMIT,
     SECURITY_MASK_BYPASS_ATTEMPT, SECURITY_SUSPICIOUS_QUERY,
-    ORG_CREATED, ORG_UPDATED, ORG_MOVED, ORG_DELETED,
-    USER_ORG_ASSIGNED, USER_MANAGER_ASSIGNED,
-    PERSONA_APPLIED, PERSONA_REVOKED, POLICY_TEMPLATE_SYNCED,
-    POLICY_MASK_AUTO_APPLIED,
 ]
 
 EVENT_LOOKUP: dict[str, AuditEventDef] = {e.event_type: e for e in ALL_EVENTS}

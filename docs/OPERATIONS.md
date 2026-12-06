@@ -140,12 +140,11 @@ SeaweedFS/Ceph). `/ready` chỉ trả lời dải IP nội bộ (127.0.0.1, 10/8
 
 ## Giới hạn đã biết
 
-- Chuỗi migration giữ nguyên lịch sử của nền tảng gốc. Một số bảng của các chức năng
-  không đóng gói (che dữ liệu, OpenMetadata) vẫn được tạo, rỗng và không dùng tới;
-  bảng của CDC đã được migration 126 gỡ, của transform, chất lượng dữ liệu và
-  tác vụ định danh đã được migration 127 gỡ.
-  Có vài dòng cấu hình mẫu (chính sách che dữ liệu, mục `llm`) do migration cũ
-  chèn vào, không có tác dụng.
+- Chuỗi migration giữ nguyên lịch sử của nền tảng gốc: các migration cũ vẫn tạo
+  bảng của những chức năng không đóng gói, rồi migration 126 (CDC), 127
+  (transform, chất lượng dữ liệu, tác vụ định danh) và 128 (quản trị metadata,
+  phê duyệt, chính sách che dữ liệu theo tag, các bảng không dùng khác) gỡ chúng.
+  Một bản cài mới chạy hết chuỗi migration sẽ có đúng các bảng nền tảng dùng.
 - Lake chỉ ghi qua SeaTunnel và PyIceberg. Không ghi bảng Iceberg bằng StarRocks
   (`INSERT INTO iceberg_catalog...`): một số phiên bản StarRocks ghi sai cận thống kê
   cột decimal, khiến phép lọc `=` trả 0 dòng.

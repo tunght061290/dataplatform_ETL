@@ -57,33 +57,18 @@ function useBreadcrumb() {
     audit: t('nav.audit'),
     admin: t('nav.admin'),
     settings: t('nav.settings'),
-    new: t('nav.crumb.new', 'Tạo mới'),
-    sql: t('nav.crumb.sql', 'Soạn SQL'),
-    edit: t('nav.crumb.edit', 'Chỉnh sửa'),
-    runs: t('nav.crumb.runs', 'Lượt chạy'),
-    dag: t('nav.crumb.dag', 'Đồ thị phụ thuộc'),
     drafts: t('nav.crumb.drafts', 'Bản nháp'),
     history: t('nav.crumb.history', 'Lịch sử'),
-    glossary: t('nav.glossary'),
     'dropped-tables': t('nav.crumb.droppedTables', 'Bảng đã xóa'),
-    recognizers: t('nav.crumb.recognizers', 'Nhận diện PII'),
     matrix: t('nav.crumb.matrix', 'Ma trận đăng ký'),
     reports: t('nav.crumb.reports', 'Báo cáo tuân thủ'),
-    masking: t('nav.crumb.masking', 'Che dữ liệu'),
     'access-history': t('nav.crumb.accessHistory', 'Lịch sử truy cập'),
     logs: t('nav.crumb.logs', 'Nhật ký'),
-    approvals: t('nav.crumb.approvals', 'Phê duyệt'),
     users: t('nav.crumb.users', 'Người dùng'),
-    governance: t('nav.sectionGovernance'),
-    lineage: t('nav.lineage'),
-    // [UI AUDIT 2026-06-11] thiếu key → breadcrumb hiện raw "Metadata-workflows".
-    'metadata-workflows': t('nav.metadataWorkflow'),
     // Non-routable group segments get human labels too — otherwise they'd
-    // capitalize to "Assets", "Queries" which is ugly even as plain text.
-    assets: t('nav.assetsGroup', { defaultValue: 'Tài sản' }),
+    // capitalize to "Queries", which is ugly even as plain text.
     queries: t('nav.queriesGroup', { defaultValue: 'Truy vấn' }),
     notifications: t('nav.notifications'),
-    'migration-helper': t('nav.migrationHelper', { defaultValue: 'Migration helper' }),
   };
 
   // Detect entity-detail patterns like /pipelines/<uuid> so we can render the

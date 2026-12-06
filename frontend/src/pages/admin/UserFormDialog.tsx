@@ -29,26 +29,7 @@ import type { User } from '@/types/user';
 import { useCreateUser, useUpdateUser } from '@/hooks/useUsers';
 import { useRoleAccessConfig } from '@/hooks/useRoleAccess';
 
-const FALLBACK_ROLES = [
-  'admin',
-  'de',
-  'da',
-  'business',
-  'viewer',
-  // Governance roles (Data Gov — vòng đời chuẩn hóa metadata)
-  'system_owner',
-  'business_steward',
-  'data_steward',
-  'data_owner',
-] as const;
-
-// Nhãn hiển thị gọn cho role có gạch dưới (governance). Role khác hiện uppercase.
-const ROLE_LABELS: Record<string, string> = {
-  system_owner: 'System Owner',
-  business_steward: 'Biz Steward',
-  data_steward: 'Data Steward',
-  data_owner: 'Data Owner',
-};
+const FALLBACK_ROLES = ['admin', 'de', 'da', 'business', 'viewer'] as const;
 
 const createSchema = z.object({
   username: z.string().min(3).max(32),
@@ -78,7 +59,7 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
   const roleConfigQ = useRoleAccessConfig(open);
   const roleDefinitions = roleConfigQ.data?.roles ?? FALLBACK_ROLES.map((key) => ({
     key,
-    label: ROLE_LABELS[key] ?? key.toUpperCase(),
+    label: key.toUpperCase(),
   }));
 
   const form = useForm<CreateFormData>({

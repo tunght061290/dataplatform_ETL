@@ -2,8 +2,7 @@
 
 Every category is searched in PostgreSQL, in parallel and fail-soft: one slow
 or failing category returns empty instead of failing the palette. The response
-keeps its earlier shape (assets, columns, users are always empty) so the
-palette contract does not change.
+returns only what the palette can open.
 """
 from __future__ import annotations
 
@@ -30,10 +29,7 @@ class GlobalSearchService:
 
     async def search(self, q: str, limit_per_category: int = 5) -> GlobalSearchResponse:
         if not q or not q.strip():
-            return GlobalSearchResponse(
-                assets=[], pipelines=[], connections=[],
-                saved_queries=[], columns=[], users=[],
-            )
+            return GlobalSearchResponse(pipelines=[], connections=[], saved_queries=[])
         # Sequential on purpose: the three queries share one AsyncSession,
         # which does not allow concurrent operations. Under asyncio.gather the
         # first search of every request lost two categories to "concurrent
@@ -42,12 +38,9 @@ class GlobalSearchService:
         connections = await self._soft(self._search_connections(q, limit_per_category))
         saved_queries = await self._soft(self._search_saved_queries(q, limit_per_category))
         return GlobalSearchResponse(
-            assets=[],
             pipelines=pipelines if isinstance(pipelines, list) else [],
             connections=connections if isinstance(connections, list) else [],
             saved_queries=saved_queries if isinstance(saved_queries, list) else [],
-            columns=[],
-            users=[],
         )
 
     async def _soft(self, coro):

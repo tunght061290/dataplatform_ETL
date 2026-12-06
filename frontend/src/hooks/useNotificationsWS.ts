@@ -83,9 +83,6 @@ export function useNotificationsWS() {
           if (msg.type === 'notification.created') {
             qc.invalidateQueries({ queryKey: NOTIF_QK });
           }
-          if (msg.type === 'approval.created') {
-            qc.invalidateQueries({ queryKey: ['approvals'] });
-          }
           if (msg.type === 'authz.changed' && msg.user_id === userId) {
             // The server emits this only after the role transaction commits.
             // Refetch the canonical profile first; authStore clears every
