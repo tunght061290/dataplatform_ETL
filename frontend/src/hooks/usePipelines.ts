@@ -83,7 +83,10 @@ export function usePipelines(
 
 export function usePipeline(
   id: string | undefined,
-  opts: { refetchIntervalMs?: number } = {},
+  // `staleTime: 0` = always ask the server when this caller starts watching;
+  // the edit wizard needs that so it never starts from a copy someone else
+  // has since saved over (07/12/2026).
+  opts: { refetchIntervalMs?: number; staleTime?: number } = {},
 ) {
   return useQuery({
     queryKey: [...QK, id],
@@ -92,7 +95,7 @@ export function usePipeline(
       const { data } = await api.get<Pipeline>(`/pipelines/${id}`);
       return data;
     },
-    staleTime: 15_000,
+    staleTime: opts.staleTime ?? 15_000,
     refetchInterval: opts.refetchIntervalMs ?? false,
   });
 }

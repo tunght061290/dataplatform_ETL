@@ -65,6 +65,16 @@ import {
 import { buildDefaultSinkTable } from '@/lib/naming';
 import { fixedPointLiteral, inferEncodedDateNameKind, isLiteralValid } from './watermarkSemantics';
 import { formatAppDateTime } from '@/lib/formatters';
+import EditConflictDialog, { type EditConflictState } from './EditConflictDialog';
+import {
+  changedSections,
+  EDIT_SECTIONS,
+  pickSections,
+  pipelineFingerprints,
+  readVersionConflict,
+  type SectionFingerprints,
+  type VersionConflict,
+} from './editConflict';
 
 type WizardMode = 'create' | 'edit';
 
@@ -211,7 +221,10 @@ export default function PipelineWizardV2({
 
   // In edit mode we fetch the live pipeline to seed wizard state. `enabled` is
   // tied to `open` so we don't pay the fetch cost while the dialog is closed.
-  const pipeQ = usePipeline(isEdit && open ? pipelineId : undefined);
+  // Always fetched fresh on open (staleTime 0) and only hydrated from a
+  // response that arrived after opening: a cached copy that someone else had
+  // since saved over made every save fail until the page was reloaded.
+  const pipeQ = usePipeline(isEdit && open ? pipelineId : undefined, { staleTime: 0 });
 
   const [step, setStep] = useState(0);
   const [sourceId, setSourceId] = useState('');
@@ -261,6 +274,14 @@ export default function PipelineWizardV2({
   const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
   const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
   const editVersionRef = useRef<number | undefined>(undefined);
+  // Concurrent edits (see editConflict.ts): the pipeline this form loaded,
+  // the form as it stood right after loading, and the open conflict, if any.
+  const openedAtRef = useRef(0);
+  const basePipelineRef = useRef<Pipeline | null>(null);
+  const baseSlicesRef = useRef<SectionFingerprints | null>(null);
+  const rehydrateStepRef = useRef<number | null>(null);
+  const [conflict, setConflict] = useState<EditConflictState | null>(null);
+  const latestRef = useRef<Pipeline | null>(null);
 
   // [Module4 P0-3 / 2026-05-19] Unsaved-changes tracking. Trước fix: user gõ
   // 30 phút config, đóng tab trong cửa sổ 1.5s autosave → mất sạch. Bây giờ:
@@ -436,6 +457,9 @@ export default function PipelineWizardV2({
     setDraftSaveError(null);
     editDirtyRef.current = false;
     dirtyArmedRef.current = false;
+    basePipelineRef.current = null;
+    baseSlicesRef.current = null;
+    setConflict(null);
   };
 
   // Reset state whenever the dialog closes so the next open (even on a
@@ -475,9 +499,19 @@ export default function PipelineWizardV2({
   // chưa resolve (race condition). Fix: hydrate sớm với sinkOverrides rỗng;
   // Effect 2 bên dưới recompute sinkOverrides khi prefixSlug có.
   useEffect(() => {
+    if (open) openedAtRef.current = Date.now();
+  }, [open]);
+
+  useEffect(() => {
     if (!open || !isEdit || hydrated || !pipeQ.data) return;
+    // Wait for the fetch made on open; a failed fetch falls back to the copy.
+    if (
+      pipeQ.dataUpdatedAt < openedAtRef.current &&
+      pipeQ.errorUpdatedAt < openedAtRef.current
+    ) return;
     const p = pipeQ.data;
     if (!hydrated) editVersionRef.current = p.version;
+    basePipelineRef.current = p;
     const nextMode: Step1Mode =
       p.source_selector?.mode === 'pattern' ? 'pattern' : 'explicit';
     const nextRules = p.mapping_rules?.rules ?? [];
@@ -566,10 +600,11 @@ export default function PipelineWizardV2({
       cron_expression: p.cron_expression,
     });
     setReaderBudget(p.parallelism);
-    setStep(Math.max(0, Math.min(initialStep, STEPS.length - 1)));
+    setStep(rehydrateStepRef.current ?? Math.max(0, Math.min(initialStep, STEPS.length - 1)));
+    rehydrateStepRef.current = null;
     setHydrated(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, isEdit, hydrated, pipeQ.data, initialStep]);
+  }, [open, isEdit, hydrated, pipeQ.data, pipeQ.dataUpdatedAt, pipeQ.errorUpdatedAt, initialStep]);
 
   // Effect 2: recompute sinkOverrides khi prefixSlug resolve (sourcesQ chậm
   // hơn pipeQ). Chỉ chạy SAU hydration và khi slug thay đổi từ '' → giá trị
@@ -605,6 +640,24 @@ export default function PipelineWizardV2({
   // Bây giờ: arm CHỜ tới khi `sourcesQ` & `sinksQ` đã load xong (prefixSlug
   // ổn định, Effect 2 đã chạy xong). Combine với JSON-equal guard ở Effect 2
   // = 2 lớp bảo vệ: dù Effect 2 có fires thêm cũng no-op state.
+  // One comparable string per form section, for "what did I change".
+  const editSlices = (): SectionFingerprints => ({
+    meta: JSON.stringify(meta),
+    tables: JSON.stringify([
+      sourceId, tableMode, selected, selector, schemaCfg, sync, rules,
+      sinkOverrides, perTableSync, savedMappings, fileTableName, fileColumns,
+    ]),
+    schedule: JSON.stringify([
+      schedule.schedule_type,
+      schedule.schedule_type === 'cron' ? schedule.cron_expression ?? null : null,
+      schedule.schedule_type === 'event' ? schedule.depends_on_pipeline_id ?? null : null,
+    ]),
+    readers: JSON.stringify(readerBudget),
+  });
+  const editSlicesRef = useRef(editSlices);
+  useEffect(() => {
+    editSlicesRef.current = editSlices;
+  });
   const dirtyArmedRef = useRef(false);
   useEffect(() => {
     if (!open || !isEdit || !hydrated) {
@@ -620,6 +673,8 @@ export default function PipelineWizardV2({
     // setSinkOverrides queued state update trước khi arm chính thức.
     const id = window.setTimeout(() => {
       dirtyArmedRef.current = true;
+      // The baseline "what I changed" is measured against.
+      baseSlicesRef.current = editSlicesRef.current();
     }, 50);
     return () => window.clearTimeout(id);
   }, [open, isEdit, hydrated, sourcesQ.isLoading, sinksQ.isLoading]);
@@ -1247,18 +1302,7 @@ export default function PipelineWizardV2({
       if (!proceedExplicit) return;
     }
     if (isEdit) {
-      try {
-        const payload: PipelineUpdatePayload = { ...buildPayload(), expected_version: editVersionRef.current };
-        const updated = await saveEdit(payload);
-        await saveFreshness(updated.id);
-        toast.success(t('pipelines.wizardV2.saved', { name: updated.name }));
-        editDirtyRef.current = false;
-        close(false);
-        onSaveSuccess?.();
-      } catch (e: unknown) {
-        const msg = extractApiError(e, t('common.error'));
-        toast.error(t('pipelines.wizardV2.saveFailed', { msg }));
-      }
+      await submitEdit({ ...buildPayload(), expected_version: editVersionRef.current });
       return;
     }
     try {
@@ -1273,6 +1317,75 @@ export default function PipelineWizardV2({
       const msg = extractApiError(e, t('common.error'));
       toast.error(t('pipelines.wizardV2.deployFailed', { msg }));
     }
+  };
+
+  const submitEdit = async (payload: PipelineUpdatePayload, merged = false) => {
+    try {
+      const updated = await saveEdit(payload);
+      await saveFreshness(updated.id);
+      toast.success(
+        merged
+          ? t('pipelines.wizardV2.conflict.savedMerged', { name: updated.name })
+          : t('pipelines.wizardV2.saved', { name: updated.name }),
+      );
+      editDirtyRef.current = false;
+      setConflict(null);
+      close(false);
+      onSaveSuccess?.();
+    } catch (e: unknown) {
+      const versionConflict = readVersionConflict(e);
+      if (versionConflict && pipelineId) {
+        await openConflict(versionConflict);
+        return;
+      }
+      const msg = extractApiError(e, t('common.error'));
+      toast.error(t('pipelines.wizardV2.saveFailed', { msg }));
+    }
+  };
+
+  /** Someone saved first: work out who changed what, then let the operator choose. */
+  const openConflict = async (info: VersionConflict) => {
+    let latest: Pipeline;
+    try {
+      latest = (await api.get<Pipeline>(`/pipelines/${pipelineId}`)).data;
+    } catch (e: unknown) {
+      toast.error(t('pipelines.wizardV2.saveFailed', { msg: extractApiError(e, t('common.error')) }));
+      return;
+    }
+    latestRef.current = latest;
+    setConflict({
+      ...info,
+      savedAt: info.savedAt ?? latest.updated_at,
+      mine: changedSections(baseSlicesRef.current, editSlices()),
+      theirs: basePipelineRef.current
+        ? changedSections(pipelineFingerprints(basePipelineRef.current), pipelineFingerprints(latest))
+        : [...EDIT_SECTIONS],
+    });
+  };
+  /** Drop this form's edits and load the saved pipeline, without a page reload. */
+  const reloadLatest = () => {
+    rehydrateStepRef.current = step;
+    reset();
+    openedAtRef.current = Date.now();
+    void pipeQ.refetch();
+    // The late-load threshold lives on its own endpoint; reapply what is saved.
+    void freshnessQ.refetch().then((res) => {
+      if (res.data?.configured) {
+        freshnessTouchedRef.current = true;
+        setFreshnessMinutes(res.data.minutes);
+      }
+    });
+    toast.info(t('pipelines.wizardV2.conflict.reloaded'));
+  };
+
+  /** Save only the sections this operator changed, on top of the new version. */
+  const applyMine = async () => {
+    const latest = latestRef.current;
+    if (!conflict || !latest) return;
+    await submitEdit(
+      { ...pickSections(buildPayload(), conflict.mine), expected_version: latest.version },
+      true,
+    );
   };
 
   const onNext = () => {
@@ -1442,6 +1555,12 @@ export default function PipelineWizardV2({
         confirmLabel={t('pipelines.wizardV2.unsavedConfirm')}
         cancelLabel={t('pipelines.wizardV2.unsavedCancel')}
         onConfirm={confirmClose}
+      />
+      <EditConflictDialog
+        conflict={conflict}
+        onClose={() => setConflict(null)}
+        onReload={reloadLatest}
+        onApply={applyMine}
       />
     </Dialog>
   );

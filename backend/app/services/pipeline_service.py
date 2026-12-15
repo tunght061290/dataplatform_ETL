@@ -1139,6 +1139,41 @@ class PipelineService:
                 raise NotFoundException('Pipeline phụ thuộc không tồn tại.')
             dependency_id = row.depends_on_pipeline_id
 
+    async def _last_config_save(self, pipeline_id: UUID) -> dict:
+        """Who saved this pipeline last, when, and from where — for a 409.
+
+        The pipeline row has no "updated by", but every PUT is in the audit
+        log. Two machines sharing one login (07/12/2026, two workstations both as
+        admin) can only be told apart by address, so that is returned too.
+        Best effort: an audit read that fails must not turn a clear conflict
+        into a 500.
+        """
+        from app.modules.audit.models import AuditLog
+
+        try:
+            row = (
+                await self.pipe_repo.session.execute(
+                    select(AuditLog.username, AuditLog.client_ip, AuditLog.created_at)
+                    .where(
+                        AuditLog.event_type == "PIPELINE_UPDATE",
+                        AuditLog.http_path == f"/api/v1/pipelines/{pipeline_id}",
+                        AuditLog.http_status < 400,
+                    )
+                    .order_by(AuditLog.created_at.desc())
+                    .limit(1)
+                )
+            ).first()
+        except Exception:  # noqa: BLE001 — informational only
+            logger.warning("pipeline_conflict_last_save_lookup_failed", pipeline_id=str(pipeline_id))
+            return {}
+        if row is None:
+            return {}
+        return {
+            "saved_by": row.username,
+            "saved_from": row.client_ip,
+            "saved_at": row.created_at.isoformat() if row.created_at else None,
+        }
+
     async def _update_config(self, pipeline_id: UUID, payload: PipelineUpdate) -> Pipeline:
         pipe = await self.get(pipeline_id)
         await self.pipe_repo.session.execute(
@@ -1146,7 +1181,14 @@ class PipelineService:
         )
         await self.pipe_repo.session.refresh(pipe)
         if payload.expected_version is not None and payload.expected_version != pipe.version:
-            raise ConflictException("Pipeline đã được người khác cập nhật. Hãy tải phiên bản mới và kiểm tra thay đổi trước khi lưu lại.")
+            raise ConflictException(
+                "Pipeline đã được người khác cập nhật. Hãy tải phiên bản mới và kiểm tra thay đổi trước khi lưu lại.",
+                detail={
+                    "reason": "version_conflict",
+                    "current_version": pipe.version,
+                    **await self._last_config_save(pipe.id),
+                },
+            )
         original_source_connection_id = pipe.source_connection_id
 
         if pipe.snapshot_config is not None:

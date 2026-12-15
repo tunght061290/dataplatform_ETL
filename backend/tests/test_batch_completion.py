@@ -485,11 +485,26 @@ async def test_revision_and_optimistic_lock_with_cycle_rejection(
         and revisions[0].config["description"] is None
         and revisions[1].config["description"] == "Reviewed change"
     )
-    with pytest.raises(ConflictException):
+    # The 409 says who saved first, when and from which machine: two browsers
+    # on one shared login can only be told apart by address (07/12/2026).
+    from app.modules.audit.models import AuditLog
+
+    db_session.add(AuditLog(
+        event_type="PIPELINE_UPDATE", event_category="data", username="admin",
+        client_ip="192.0.2.24", http_method="PUT",
+        http_path=f"/api/v1/pipelines/{pipe.id}", http_status=200,
+    ))
+    await db_session.flush()
+    with pytest.raises(ConflictException) as stale:
         await _svc(db_session).update(
             pipe.id,
             PipelineUpdate(description="Stale browser", expected_version=old_version),
         )
+    assert stale.value.detail["reason"] == "version_conflict"
+    assert stale.value.detail["current_version"] == updated.version
+    assert stale.value.detail["saved_by"] == "admin"
+    assert stale.value.detail["saved_from"] == "192.0.2.24"
+    assert stale.value.detail["saved_at"]
     other = await seed(db_session, admin_user)
     other.depends_on_pipeline_id = pipe.id
     await db_session.flush()

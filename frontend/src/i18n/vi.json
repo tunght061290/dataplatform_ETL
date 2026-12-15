@@ -1116,7 +1116,7 @@
           "hourWindowSuffix": ", trong khung {{from}}:00 – {{to}}:59",
           "dailyAt": "Hằng ngày lúc {{time}}.",
           "weeklyAt": "Hằng tuần vào {{day}}, lúc {{time}}.",
-          "invalid": "Lịch nâng cao chưa hợp lệ.",
+          "invalid": "Lịch chưa hợp lệ.",
           "monthlyOn": "Hằng tháng vào ngày {{days}}, lúc {{time}}.",
           "monthlyRepeat": "Hằng tháng vào ngày {{days}} — {{repeat}}."
         },
@@ -1127,7 +1127,63 @@
         "monthDaysLabel": "Ngày trong tháng",
         "monthlyLastDayButton": "Ngày cuối tháng",
         "monthlyLastDayHint": "“Ngày cuối tháng” tự đúng cho tháng 28, 30 hay 31 ngày.",
-        "cronEquivalent": "Tương đương cron"
+        "cronEquivalent": "Tương đương cron",
+        "sched": {
+          "cronHint": "Ví dụ: 0 7 * * 1-5 = 07:00 từ Thứ 2 đến Thứ 6.",
+          "cronLabel": "Biểu thức cron (phút giờ ngày tháng thứ)",
+          "cronLink": "Nhập cron trực tiếp ›",
+          "cronNotForm": "Lịch này không chọn được bằng form. Bấm “Chọn bằng form” sẽ đặt lại thành 02:00 mỗi ngày.",
+          "dayMode": {
+            "every": "Mỗi ngày",
+            "monthdays": "Chọn ngày trong tháng",
+            "weekdays": "Chọn thứ"
+          },
+          "daysLabel": "Ngày chạy",
+          "desc": {
+            "everyDay": "mọi ngày",
+            "fixed": "Lúc {{times}}",
+            "lastDay": "cuối tháng",
+            "onMonthDays": "hằng tháng vào ngày {{days}}",
+            "onWeekdays": "vào {{days}}",
+            "repeat": "Mỗi {{every}} từ {{from}} đến {{to}}",
+            "sentence": "{{time}}, {{days}}."
+          },
+          "every": "Mỗi",
+          "fixedHint": "Bấm chọn 1 hoặc nhiều giờ. Đổi phút cho tất cả:",
+          "formLink": "‹ Chọn bằng form",
+          "from": "từ",
+          "fromLabel": "Lần chạy đầu",
+          "groupHours": "Theo giờ",
+          "groupMinutes": "Theo phút",
+          "hours": "{{count}} giờ",
+          "kind": {
+            "cron": "Theo lịch",
+            "event": "Sau pipeline khác",
+            "manual": "Chạy tay"
+          },
+          "kindLabel": "Khi nào chạy?",
+          "lastDay": "Cuối tháng",
+          "lastDayHint": "“Cuối tháng” tự đúng cho tháng 28, 30 hay 31 ngày.",
+          "minuteLabel": "Phút",
+          "minutes": "{{count}} phút",
+          "monthFirstDays": "Ngày 1–{{n}}",
+          "timeMode": {
+            "fixed": "Giờ cố định",
+            "repeat": "Lặp lại trong ngày"
+          },
+          "timesLabel": "Giờ chạy",
+          "to": "đến",
+          "toLabel": "Lần chạy cuối",
+          "weekdayShort": {
+            "0": "CN",
+            "1": "T2",
+            "2": "T3",
+            "3": "T4",
+            "4": "T5",
+            "5": "T6",
+            "6": "T7"
+          }
+        }
       },
       "errCronInvalid": "Cron không hợp lệ: {{error}}",
       "sinkInternalLockedHint": "Đích cố định ở iceberg_catalog.raw (Iceberg REST, quản lý bởi nền tảng) — phase này không cho chỉnh.",
@@ -1161,7 +1217,30 @@
       "targetCheckRetry": "Chưa kiểm tra được bảng đích. Hãy thử lại trước khi lưu.",
       "freshnessSaveFailed": "Pipeline đã lưu, nhưng chưa đặt được cảnh báo nạp trễ: {{msg}}",
       "errPatternIncomplete": "Vui lòng nhập đủ schema và mẫu tên bảng.",
-      "errConfigUnavailable": "Chưa tải được cấu hình database StarRocks. Hãy thử lại."
+      "errConfigUnavailable": "Chưa tải được cấu hình database StarRocks. Hãy thử lại.",
+      "conflict": {
+        "apply": "Áp thay đổi của tôi lên bản mới",
+        "from": " từ máy {{ip}}",
+        "later": "Để sau",
+        "mine": "Bạn đã đổi:",
+        "notSaved": "Thay đổi của bạn chưa được lưu.",
+        "nothing": "chưa đổi gì",
+        "otherSettings": "thiết lập khác (không có trong form này)",
+        "overlap": "Cả hai cùng đổi {{sections}} — nếu áp, bản của bạn sẽ thay bản của người kia ở phần này.",
+        "reload": "Tải bản mới nhất",
+        "reloaded": "Đã tải bản mới nhất. Thay đổi chưa lưu của bạn đã bỏ.",
+        "savedMerged": "Đã lưu {{name}} — giữ nguyên các phần người kia đã đổi.",
+        "someone": "Người khác",
+        "theirs": "Người kia đã đổi:",
+        "title": "Pipeline vừa được người khác lưu",
+        "who": "{{who}} đã lưu lúc {{when}}",
+        "section": {
+          "meta": "Tên & mô tả",
+          "readers": "Số luồng đọc",
+          "schedule": "Lịch chạy",
+          "tables": "Nguồn, bảng & cách nạp"
+        }
+      }
     },
     "searchPlaceholder": "Tìm theo tên pipeline hoặc tên bảng...",
     "syncModeAll": "Tất cả chế độ",

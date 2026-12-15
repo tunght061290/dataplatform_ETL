@@ -1116,7 +1116,7 @@
           "hourWindowSuffix": ", between {{from}}:00 – {{to}}:59",
           "dailyAt": "Daily at {{time}}.",
           "weeklyAt": "Weekly on {{day}} at {{time}}.",
-          "invalid": "The advanced schedule is not valid yet.",
+          "invalid": "The schedule is not valid.",
           "monthlyOn": "Monthly on day {{days}}, at {{time}}.",
           "monthlyRepeat": "Monthly on day {{days}} — {{repeat}}."
         },
@@ -1127,7 +1127,63 @@
         "monthDaysLabel": "Days of the month",
         "monthlyLastDayButton": "Last day of the month",
         "monthlyLastDayHint": "“Last day of the month” is right for 28-, 30- and 31-day months.",
-        "cronEquivalent": "Cron equivalent"
+        "cronEquivalent": "Cron equivalent",
+        "sched": {
+          "cronHint": "Example: 0 7 * * 1-5 = 07:00 Monday to Friday.",
+          "cronLabel": "Cron expression (minute hour day month weekday)",
+          "cronLink": "Enter cron directly ›",
+          "cronNotForm": "The form cannot express this schedule. “Use the form” resets it to 02:00 every day.",
+          "dayMode": {
+            "every": "Every day",
+            "monthdays": "Days of the month",
+            "weekdays": "Days of the week"
+          },
+          "daysLabel": "Days",
+          "desc": {
+            "everyDay": "every day",
+            "fixed": "At {{times}}",
+            "lastDay": "month end",
+            "onMonthDays": "monthly on day {{days}}",
+            "onWeekdays": "on {{days}}",
+            "repeat": "Every {{every}} from {{from}} to {{to}}",
+            "sentence": "{{time}}, {{days}}."
+          },
+          "every": "Every",
+          "fixedHint": "Pick one or more hours. Minute for all of them:",
+          "formLink": "‹ Use the form",
+          "from": "from",
+          "fromLabel": "First run",
+          "groupHours": "Hours",
+          "groupMinutes": "Minutes",
+          "hours": "{{count}} h",
+          "kind": {
+            "cron": "On a schedule",
+            "event": "After another pipeline",
+            "manual": "Manually"
+          },
+          "kindLabel": "When does it run?",
+          "lastDay": "Month end",
+          "lastDayHint": "“Month end” is right for 28-, 30- and 31-day months.",
+          "minuteLabel": "Minute",
+          "minutes": "{{count}} min",
+          "monthFirstDays": "Days 1–{{n}}",
+          "timeMode": {
+            "fixed": "Specific times",
+            "repeat": "Repeat during the day"
+          },
+          "timesLabel": "Times",
+          "to": "to",
+          "toLabel": "Last run",
+          "weekdayShort": {
+            "0": "Sun",
+            "1": "Mon",
+            "2": "Tue",
+            "3": "Wed",
+            "4": "Thu",
+            "5": "Fri",
+            "6": "Sat"
+          }
+        }
       },
       "errCronInvalid": "Invalid cron: {{error}}",
       "sinkInternalLockedHint": "Sink is fixed at iceberg_catalog.raw (Iceberg REST, platform-managed) — not configurable in this phase.",
@@ -1161,7 +1217,30 @@
       "targetCheckRetry": "Could not verify destination ownership. Retry before saving.",
       "freshnessSaveFailed": "Pipeline saved, but the late-load alert could not be set: {{msg}}",
       "errPatternIncomplete": "Enter both the schema and the table-name pattern.",
-      "errConfigUnavailable": "StarRocks database configuration is unavailable. Please retry."
+      "errConfigUnavailable": "StarRocks database configuration is unavailable. Please retry.",
+      "conflict": {
+        "apply": "Apply my changes to the latest version",
+        "from": " from {{ip}}",
+        "later": "Not now",
+        "mine": "You changed:",
+        "notSaved": "Your changes have not been saved.",
+        "nothing": "nothing",
+        "otherSettings": "other settings (not in this form)",
+        "overlap": "You both changed {{sections}} — applying puts your version in place of theirs there.",
+        "reload": "Load the latest version",
+        "reloaded": "Loaded the latest version. Your unsaved changes were discarded.",
+        "savedMerged": "Saved {{name}} — their changes to other sections were kept.",
+        "someone": "Someone",
+        "theirs": "They changed:",
+        "title": "Someone else just saved this pipeline",
+        "who": "{{who}} saved it at {{when}}",
+        "section": {
+          "meta": "Name & description",
+          "readers": "Reader threads",
+          "schedule": "Schedule",
+          "tables": "Source, tables & load mode"
+        }
+      }
     },
     "searchPlaceholder": "Search by pipeline or table name...",
     "syncModeAll": "All sync modes",

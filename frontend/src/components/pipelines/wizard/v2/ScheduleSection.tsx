@@ -1,556 +1,48 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, ChevronDown, XCircle } from 'lucide-react';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { checkCron } from '@/lib/cron';
 import { APP_TIMEZONE } from '@/lib/formatters';
 import type { ScheduleType } from '@/types/pipeline';
 
-// The backend persists manual/cron for compatibility with Dagster. The UI
-// separates simple cadence/calendar controls from raw Cron: operators
-// configure common cases in plain language and this component generates the
-// five-field expression behind the scenes.
+import {
+  DEFAULT_CRON,
+  FIVE_MINUTES,
+  FORM_DEFAULTS,
+  HOURS,
+  LAST_DAY,
+  STEP_HOURS,
+  STEP_MINUTES,
+  WEEK_ORDER,
+  WORK_WEEK,
+  buildScheduleCron,
+  describeScheduleForm,
+  endLabel,
+  lastRunHour,
+  pad2,
+  parseScheduleForm,
+  sortMonthDays,
+  startLabel,
+  uniqueSorted,
+  type DayMode,
+  type ScheduleForm,
+  type ScheduleValue,
+  type StepUnit,
+  type TimeMode,
+  type TranslationFn,
+} from './scheduleForm';
+import { checkCron } from '@/lib/cron';
 
-export interface ScheduleValue {
-  schedule_type: ScheduleType;
-  cron_expression: string | null;
-  depends_on_pipeline_id?: string | null;
-}
+export {
+  defaultFreshnessMinutes,
+  defaultSchedule,
+  type ScheduleValue,
+} from './scheduleForm';
 
-export const defaultSchedule = (): ScheduleValue => ({
-  schedule_type: 'manual',
-  cron_expression: null,
-});
-
-type QuickPresetId = 'manual' | 'every30m' | 'hourly' | 'daily' | 'custom' | 'event';
-type CustomMode = 'interval' | 'daily' | 'weekly' | 'monthly' | 'advanced';
-type IntervalUnit = 'minute' | 'hour';
-type MonthlyCadence = 'fixed' | 'repeat';
-
-interface HourWindow {
-  start: number;
-  end: number;
-}
-
-// Cron's own token for the last day of the month. Both parsers this app uses
-// accept it, and it is the only way to say "month end" without picking a
-// number that is wrong in February.
-const LAST_DAY = 'L';
-
-const QUICK_PRESETS: {
-  id: QuickPresetId;
-  cron: string | null;
-  type: ScheduleType;
-}[] = [
-  { id: 'manual', cron: null, type: 'manual' },
-  { id: 'every30m', cron: '*/30 * * * *', type: 'cron' },
-  { id: 'hourly', cron: '0 * * * *', type: 'cron' },
-  { id: 'daily', cron: '0 2 * * *', type: 'cron' },
-  { id: 'custom', cron: null, type: 'cron' },
-  { id: 'event', cron: null, type: 'event' },
-];
-
-const INTERVAL_MINUTES = [5, 10, 15, 20, 30];
-const INTERVAL_HOURS = [1, 2, 3, 4, 6, 8, 12];
-const MINUTE_OPTIONS = [0, 5, 10, 15, 20, 30, 45];
-const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => i);
-
-interface ParsedSchedule {
-  mode: CustomMode;
-  minute: number;
-  hour: number;
-  intervalUnit: IntervalUnit;
-  intervalMinutes: number;
-  intervalHours: number;
-  hourWindow: HourWindow | null;
-  weekday: number;
-  /** Day-of-month tokens: numbers as strings, plus `L` for the month end. */
-  monthDays: string[];
-  monthlyCadence: MonthlyCadence;
-}
-
-function safeNumber(value: string, fallback: number): number {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) ? parsed : fallback;
-}
-
-/** Numbers ascending with the month end last, so the cron reads in order. */
-function sortMonthDays(days: string[]): string[] {
-  const unique = Array.from(new Set(days));
-  const numbers = unique
-    .filter((day) => day !== LAST_DAY)
-    .map(Number)
-    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 31)
-    .sort((a, b) => a - b)
-    .map(String);
-  return unique.includes(LAST_DAY) ? [...numbers, LAST_DAY] : numbers;
-}
-
-/** Expand a day-of-month token like `1-10,15,L` into sorted individual days. */
-function parseMonthDaysToken(token: string): string[] | null {
-  const parts = token.split(',').map((item) => item.trim()).filter(Boolean);
-  if (!parts.length) return null;
-  const out: string[] = [];
-  for (const part of parts) {
-    if (part.toUpperCase() === LAST_DAY) {
-      out.push(LAST_DAY);
-      continue;
-    }
-    const range = part.match(/^(\d{1,2})-(\d{1,2})$/);
-    if (range) {
-      const start = Number(range[1]);
-      const end = Number(range[2]);
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end > 31 || start > end) {
-        return null;
-      }
-      for (let d = start; d <= end; d += 1) {
-        out.push(String(d));
-      }
-      continue;
-    }
-    if (/^\d{1,2}$/.test(part)) {
-      const d = Number(part);
-      if (d < 1 || d > 31) return null;
-      out.push(String(d));
-      continue;
-    }
-    return null;
-  }
-  const sorted = sortMonthDays(out);
-  return sorted.length ? sorted : null;
-}
-
-/** Compact runs of >= 3 consecutive days into `a-b` so cron & labels stay readable. */
-function compactMonthDays(days: string[], rangeSep: string, lastDayText: string): string {
-  const sorted = sortMonthDays(days);
-  const nums = sorted.filter((d) => d !== LAST_DAY).map(Number);
-  const tokens: string[] = [];
-  let i = 0;
-  while (i < nums.length) {
-    let j = i;
-    while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) {
-      j += 1;
-    }
-    if (j - i >= 2) {
-      tokens.push(`${nums[i]}${rangeSep}${nums[j]}`);
-    } else {
-      for (let k = i; k <= j; k += 1) {
-        tokens.push(String(nums[k]));
-      }
-    }
-    i = j + 1;
-  }
-  if (sorted.includes(LAST_DAY)) {
-    tokens.push(lastDayText);
-  }
-  return tokens.join(rangeSep === '-' ? ',' : ', ');
-}
-
-function buildIntervalTimeFields(
-  unit: IntervalUnit,
-  intervalValue: number,
-  minuteOffset: number,
-  hourWindow: HourWindow | null,
-): { minField: string; hourField: string } {
-  const validWindow =
-    hourWindow && hourWindow.start >= 0 && hourWindow.end <= 23 && hourWindow.start <= hourWindow.end
-      ? hourWindow
-      : null;
-
-  if (unit === 'minute') {
-    const minField = `*/${intervalValue}`;
-    const hourField = validWindow ? `${validWindow.start}-${validWindow.end}` : '*';
-    return { minField, hourField };
-  }
-
-  const minField = String(minuteOffset);
-  let hourField: string;
-  if (validWindow) {
-    hourField =
-      intervalValue === 1
-        ? `${validWindow.start}-${validWindow.end}`
-        : `${validWindow.start}-${validWindow.end}/${intervalValue}`;
-  } else {
-    hourField = intervalValue === 1 ? '*' : `*/${intervalValue}`;
-  }
-  return { minField, hourField };
-}
-
-function intervalCron(
-  unit: IntervalUnit,
-  intervalValue: number,
-  minuteOffset: number,
-  hourWindow: HourWindow | null,
-): string {
-  const { minField, hourField } = buildIntervalTimeFields(
-    unit,
-    intervalValue,
-    minuteOffset,
-    hourWindow,
-  );
-  return `${minField} ${hourField} * * *`;
-}
-
-function monthlyCron(
-  days: string[],
-  cadence: MonthlyCadence,
-  opts: {
-    hour: number;
-    minute: number;
-    intervalUnit: IntervalUnit;
-    intervalMinutes: number;
-    intervalHours: number;
-    hourWindow: HourWindow | null;
-  },
-): string {
-  const domField = compactMonthDays(days.length ? days : ['1'], '-', LAST_DAY) || '1';
-  if (cadence === 'repeat') {
-    const intervalValue =
-      opts.intervalUnit === 'minute' ? opts.intervalMinutes : opts.intervalHours;
-    const { minField, hourField } = buildIntervalTimeFields(
-      opts.intervalUnit,
-      intervalValue,
-      opts.minute,
-      opts.hourWindow,
-    );
-    return `${minField} ${hourField} ${domField} * *`;
-  }
-  return `${opts.minute} ${opts.hour} ${domField} * *`;
-}
-
-interface ParsedRepeatFields {
-  unit: IntervalUnit;
-  intervalMinutes: number;
-  intervalHours: number;
-  minute: number;
-  hourWindow: HourWindow | null;
-}
-
-function parseRepeatFields(minField: string, hourField: string): ParsedRepeatFields | null {
-  // Minute-based repeat: `*/N` with `*` or `H1-H2`
-  const minMatch = minField.match(/^\*\/(\d{1,2})$/);
-  if (minMatch) {
-    const step = safeNumber(minMatch[1], 0);
-    if (!INTERVAL_MINUTES.includes(step)) return null;
-    if (hourField === '*') {
-      return { unit: 'minute', intervalMinutes: step, intervalHours: 1, minute: 0, hourWindow: null };
-    }
-    const win = hourField.match(/^(\d{1,2})-(\d{1,2})$/);
-    if (win) {
-      const start = safeNumber(win[1], -1);
-      const end = safeNumber(win[2], -1);
-      if (start >= 0 && end <= 23 && start <= end) {
-        return {
-          unit: 'minute',
-          intervalMinutes: step,
-          intervalHours: 1,
-          minute: 0,
-          hourWindow: { start, end },
-        };
-      }
-    }
-    return null;
-  }
-
-  // Hour-based repeat: `M` with `*`, `*/N`, `H1-H2`, or `H1-H2/N`
-  if (!/^\d{1,2}$/.test(minField)) return null;
-  const minute = safeNumber(minField, -1);
-  if (minute < 0 || minute > 59) return null;
-
-  const plainHour = hourField.match(/^(?:\*|\*\/(\d{1,2}))$/);
-  if (plainHour) {
-    const intervalHours = plainHour[1] ? safeNumber(plainHour[1], 1) : 1;
-    if (!INTERVAL_HOURS.includes(intervalHours)) return null;
-    return { unit: 'hour', intervalMinutes: 30, intervalHours, minute, hourWindow: null };
-  }
-
-  const winHour = hourField.match(/^(\d{1,2})-(\d{1,2})(?:\/(\d{1,2}))?$/);
-  if (winHour) {
-    const start = safeNumber(winHour[1], -1);
-    const end = safeNumber(winHour[2], -1);
-    const intervalHours = winHour[3] ? safeNumber(winHour[3], 1) : 1;
-    if (start >= 0 && end <= 23 && start <= end && INTERVAL_HOURS.includes(intervalHours)) {
-      return {
-        unit: 'hour',
-        intervalMinutes: 30,
-        intervalHours,
-        minute,
-        hourWindow: { start, end },
-      };
-    }
-  }
-
-  return null;
-}
-
-function parseSchedule(expression: string | null | undefined): ParsedSchedule {
-  const cron = (expression ?? '').trim();
-  const parts = cron.split(/\s+/);
-
-  if (parts.length === 5) {
-    const [minField, hourField, domField, monthField, dowField] = parts;
-
-    if (domField === '*' && monthField === '*' && dowField === '*') {
-      // Fixed daily time (`M H * * *`)
-      if (/^\d{1,2}$/.test(minField) && /^\d{1,2}$/.test(hourField)) {
-        const minute = safeNumber(minField, 0);
-        const hour = safeNumber(hourField, 2);
-        if (minute >= 0 && minute <= 59 && hour >= 0 && hour <= 23) {
-          return {
-            mode: 'daily',
-            minute,
-            hour,
-            intervalUnit: 'hour',
-            intervalMinutes: 30,
-            intervalHours: 3,
-            hourWindow: null,
-            weekday: 1,
-            monthDays: ['1'],
-            monthlyCadence: 'fixed',
-          };
-        }
-      }
-
-      // Interval (`*/30 * * * *`, `0 */4 * * *`, `*/30 7-22 * * *`, `0 7-22 * * *`)
-      const rep = parseRepeatFields(minField, hourField);
-      if (rep) {
-        return {
-          mode: 'interval',
-          minute: rep.minute,
-          hour: 2,
-          intervalUnit: rep.unit,
-          intervalMinutes: rep.intervalMinutes,
-          intervalHours: rep.intervalHours,
-          hourWindow: rep.hourWindow,
-          weekday: 1,
-          monthDays: ['1'],
-          monthlyCadence: 'fixed',
-        };
-      }
-    }
-
-    // Weekly (`M H * * DOW`)
-    if (
-      domField === '*' &&
-      monthField === '*' &&
-      /^[0-7]$/.test(dowField) &&
-      /^\d{1,2}$/.test(minField) &&
-      /^\d{1,2}$/.test(hourField)
-    ) {
-      const minute = safeNumber(minField, 0);
-      const hour = safeNumber(hourField, 2);
-      if (minute >= 0 && minute <= 59 && hour >= 0 && hour <= 23) {
-        return {
-          mode: 'weekly',
-          minute,
-          hour,
-          intervalUnit: 'hour',
-          intervalMinutes: 30,
-          intervalHours: 3,
-          hourWindow: null,
-          weekday: safeNumber(dowField, 1) % 7,
-          monthDays: ['1'],
-          monthlyCadence: 'fixed',
-        };
-      }
-    }
-
-    // Monthly (`M H <days> * *` OR repeating `<min> <hour> <days> * *`)
-    if (domField !== '*' && monthField === '*' && dowField === '*') {
-      const days = parseMonthDaysToken(domField);
-      if (days) {
-        if (/^\d{1,2}$/.test(minField) && /^\d{1,2}$/.test(hourField)) {
-          const minute = safeNumber(minField, 0);
-          const hour = safeNumber(hourField, 2);
-          if (minute >= 0 && minute <= 59 && hour >= 0 && hour <= 23) {
-            return {
-              mode: 'monthly',
-              minute,
-              hour,
-              intervalUnit: 'hour',
-              intervalMinutes: 30,
-              intervalHours: 1,
-              hourWindow: null,
-              weekday: 1,
-              monthDays: days,
-              monthlyCadence: 'fixed',
-            };
-          }
-        }
-        const rep = parseRepeatFields(minField, hourField);
-        if (rep) {
-          return {
-            mode: 'monthly',
-            minute: rep.minute,
-            hour: 2,
-            intervalUnit: rep.unit,
-            intervalMinutes: rep.intervalMinutes,
-            intervalHours: rep.intervalHours,
-            hourWindow: rep.hourWindow,
-            weekday: 1,
-            monthDays: days,
-            monthlyCadence: 'repeat',
-          };
-        }
-      }
-    }
-  }
-
-  return {
-    mode: 'advanced',
-    minute: 0,
-    hour: 2,
-    intervalUnit: 'hour',
-    intervalMinutes: 30,
-    intervalHours: 3,
-    hourWindow: null,
-    weekday: 1,
-    monthDays: ['1'],
-    monthlyCadence: 'fixed',
-  };
-}
-
-function detectQuickPreset(value: ScheduleValue): QuickPresetId {
-  if (value.schedule_type === 'manual') return 'manual';
-  if (value.schedule_type === 'event') return 'event';
-  const cron = (value.cron_expression ?? '').trim();
-  if (cron === '*/30 * * * *') return 'every30m';
-  if (cron === '0 * * * *') return 'hourly';
-  if (cron === '0 2 * * *') return 'daily';
-  return 'custom';
-}
-
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-function timeValue(parsed: ParsedSchedule): string {
-  return `${pad2(parsed.hour)}:${pad2(parsed.minute)}`;
-}
-
-function intervalSelectValue(unit: IntervalUnit, mins: number, hours: number): string {
-  return unit === 'minute' ? `${mins}m` : String(hours);
-}
-
-function parseIntervalSelectValue(raw: string): { unit: IntervalUnit; value: number } {
-  if (raw.endsWith('m')) {
-    return { unit: 'minute', value: safeNumber(raw.slice(0, -1), 30) };
-  }
-  return { unit: 'hour', value: safeNumber(raw, 1) };
-}
-
-function explainCronField(field: string, kind: 'minute' | 'hour' | 'dom' | 'month' | 'dow', t: TranslationFn): string {
-  const token = (field || '').trim();
-  if (!token) return '—';
-  if (token === '*') {
-    return t(`pipelines.wizardV2.step5.cronFieldEvery.${kind}`, 'Mọi giá trị');
-  }
-  if (token.toUpperCase() === 'L' && kind === 'dom') {
-    return t('pipelines.wizardV2.step5.monthlyLastDay', 'ngày cuối tháng');
-  }
-  const step = token.match(/^\*\/(\d+)$/);
-  if (step) {
-    return t(`pipelines.wizardV2.step5.cronFieldStep.${kind}`, 'Mỗi {{n}}', { n: step[1] });
-  }
-  const range = token.match(/^(\d+)-(\d+)$/);
-  if (range) {
-    return t('pipelines.wizardV2.step5.cronFieldRange', 'Từ {{from}} đến {{to}}', {
-      from: range[1],
-      to: range[2],
-    });
-  }
-  const rangeStep = token.match(/^(\d+)-(\d+)\/(\d+)$/);
-  if (rangeStep) {
-    return t('pipelines.wizardV2.step5.cronFieldRangeStep', '{{from}}–{{to}}, mỗi {{step}}', {
-      from: rangeStep[1],
-      to: rangeStep[2],
-      step: rangeStep[3],
-    });
-  }
-  return token;
-}
-
-/**
- * A late-load threshold that matches the cadence, in minutes.
- *
- * The alert answers "the job did not finish on time", so the only threshold
- * that makes sense is derived from how often the job is supposed to run —
- * asking an operator to invent a number in minutes is what left every
- * pipeline here with no threshold at all. One full cycle plus the same again
- * as slack, which is how dbt phrases `warn_after` against a source's expected
- * cadence and how Fivetran sizes its default sync alert.
- *
- * Manual and event-driven pipelines have no cadence to measure against, so
- * they get no default; a late-load alert there would fire on nothing.
- */
-export function defaultFreshnessMinutes(value: ScheduleValue): number | null {
-  if (value.schedule_type !== 'cron') return null;
-  const parsed = parseSchedule(value.cron_expression);
-  if (parsed.mode === 'interval') {
-    if (parsed.intervalUnit === 'minute') {
-      return Math.max(parsed.intervalMinutes * 2, 60);
-    }
-    return Math.max(parsed.intervalHours * 2, 2) * 60;
-  }
-  if (parsed.mode === 'weekly') return 8 * 24 * 60;
-  // A monthly job may run on several days, but the gap that matters is the
-  // longest one — a full month, plus a day of slack.
-  if (parsed.mode === 'monthly') return 32 * 24 * 60;
-  // Daily, and any advanced expression we could not read: 26 hours leaves a
-  // daily job two hours of slack before it is called late.
-  return 26 * 60;
-}
-
-interface Props {
-  value: ScheduleValue;
-  excludePipelineId?: string;
-  onChange: (v: ScheduleValue) => void;
-  /** Restrict to cron schedules only (hides manual/event presets and pipeline retry note). */
-  cronOnly?: boolean;
-  /** Optional custom heading label above the quick presets. */
-  label?: string;
-}
-
-type TranslationFn = ReturnType<typeof useTranslation>['t'];
-
-function describeRepeatPart(
-  unit: IntervalUnit,
-  intervalMinutes: number,
-  intervalHours: number,
-  minute: number,
-  hourWindow: HourWindow | null,
-  t: TranslationFn,
-): string {
-  const windowSuffix = hourWindow
-    ? t('pipelines.wizardV2.step5.scheduleDescription.hourWindowSuffix', ', trong khung {{from}}:00 – {{to}}:59', {
-        from: pad2(hourWindow.start),
-        to: pad2(hourWindow.end),
-      })
-    : '';
-  if (unit === 'minute') {
-    return `${t('pipelines.wizardV2.step5.scheduleDescription.everyMinutes', 'Mỗi {{minutes}} phút', {
-      minutes: intervalMinutes,
-    })}${windowSuffix}`;
-  }
-  if (intervalHours === 1) {
-    return `${t('pipelines.wizardV2.step5.scheduleDescription.hourlyAt', 'Mỗi giờ, vào phút {{minute}}', {
-      minute: pad2(minute),
-    }).replace(/\.$/, '')}${windowSuffix}`;
-  }
-  return `${t('pipelines.wizardV2.step5.scheduleDescription.everyHours', 'Mỗi {{hours}} giờ, vào phút {{minute}}', {
-    hours: intervalHours,
-    minute: pad2(minute),
-  }).replace(/\.$/, '')}${windowSuffix}`;
-}
-
-export function describeScheduleValue(
-  value: ScheduleValue,
-  t: TranslationFn,
-): string {
+export function describeScheduleValue(value: ScheduleValue, t: TranslationFn): string {
   if (value.schedule_type === 'event') return t('batchOps.eventHelp');
   if (value.schedule_type === 'manual') {
     return t(
@@ -558,92 +50,70 @@ export function describeScheduleValue(
       'Chỉ chạy khi bạn bấm “Chạy ngay”.',
     );
   }
-  const parsed = parseSchedule(value.cron_expression);
-  if (parsed.mode === 'interval') {
-    return `${describeRepeatPart(
-      parsed.intervalUnit,
-      parsed.intervalMinutes,
-      parsed.intervalHours,
-      parsed.minute,
-      parsed.hourWindow,
-      t,
-    )}.`;
-  }
-  if (parsed.mode === 'daily') {
-    return t(
-      'pipelines.wizardV2.step5.scheduleDescription.dailyAt',
-      'Hằng ngày lúc {{time}}.',
-      { time: timeValue(parsed) },
-    );
-  }
-  if (parsed.mode === 'weekly') {
-    return t(
-      'pipelines.wizardV2.step5.scheduleDescription.weeklyAt',
-      'Hằng tuần vào {{day}}, lúc {{time}}.',
-      {
-        day: t(`pipelines.wizardV2.step5.weekday.${parsed.weekday}`),
-        time: timeValue(parsed),
-      },
-    );
-  }
-  if (parsed.mode === 'monthly') {
-    const lastDay = t('pipelines.wizardV2.step5.monthlyLastDay', 'ngày cuối tháng');
-    const daysText = compactMonthDays(parsed.monthDays, '–', lastDay);
-    if (parsed.monthlyCadence === 'repeat') {
-      const repeatText = describeRepeatPart(
-        parsed.intervalUnit,
-        parsed.intervalMinutes,
-        parsed.intervalHours,
-        parsed.minute,
-        parsed.hourWindow,
-        t,
-      );
-      return t(
-        'pipelines.wizardV2.step5.scheduleDescription.monthlyRepeat',
-        'Hằng tháng vào ngày {{days}} — {{repeat}}.',
-        { days: daysText, repeat: repeatText.charAt(0).toLowerCase() + repeatText.slice(1) },
-      );
-    }
-    return t(
-      'pipelines.wizardV2.step5.scheduleDescription.monthlyOn',
-      'Hằng tháng vào ngày {{days}}, lúc {{time}}.',
-      {
-        days: daysText,
-        time: timeValue(parsed),
-      },
-    );
-  }
+  const form = parseScheduleForm(value.cron_expression);
+  if (form) return describeScheduleForm(form, t);
   const cronCheck = checkCron(value.cron_expression);
   return cronCheck.valid
     ? cronCheck.description ?? ''
-    : t(
-        'pipelines.wizardV2.step5.scheduleDescription.invalid',
-        'Lịch nâng cao chưa hợp lệ.',
-      );
+    : t('pipelines.wizardV2.step5.scheduleDescription.invalid', 'Lịch chưa hợp lệ.');
 }
 
-const ADVANCED_EXAMPLES: { labelKey: string; fallback: string; cron: string }[] = [
-  {
-    labelKey: 'pipelines.wizardV2.step5.advancedExample.every30m',
-    fallback: 'Mỗi 30 phút',
-    cron: '*/30 * * * *',
-  },
-  {
-    labelKey: 'pipelines.wizardV2.step5.advancedExample.day1to10Hourly',
-    fallback: 'Ngày 1–10, mỗi 1 giờ',
-    cron: '0 * 1-10 * *',
-  },
-  {
-    labelKey: 'pipelines.wizardV2.step5.advancedExample.day1to10Business',
-    fallback: 'Ngày 1–10, mỗi 1 giờ (07h–22h)',
-    cron: '0 7-22 1-10 * *',
-  },
-  {
-    labelKey: 'pipelines.wizardV2.step5.advancedExample.weekdays8am',
-    fallback: 'Thứ 2–Thứ 6 lúc 08:00',
-    cron: '0 8 * * 1-5',
-  },
-];
+const chipClass = (active: boolean) =>
+  cn(
+    'rounded-md border text-xs transition-colors',
+    active
+      ? 'border-primary bg-primary/10 font-medium text-primary'
+      : 'bg-card text-muted-foreground hover:bg-accent/40',
+  );
+
+function Choice<T extends string>({
+  value,
+  options,
+  onChange,
+  testId,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  testId: string;
+}) {
+  return (
+    <div data-testid={testId} className="flex flex-wrap gap-1.5">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(chipClass(value === option.value), 'px-3 py-1.5')}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-start">
+      <span className="text-xs font-medium sm:pt-1.5">{label}</span>
+      <div className="min-w-0 space-y-2">{children}</div>
+    </div>
+  );
+}
+
+interface Props {
+  value: ScheduleValue;
+  excludePipelineId?: string;
+  onChange: (v: ScheduleValue) => void;
+  /** A screen that only stores a cron (Settings → Quét nguồn): the same
+   *  days/times form, without the manual / after-another-pipeline choice and
+   *  without the pipeline retry note. `value.schedule_type` must be 'cron'. */
+  cronOnly?: boolean;
+  /** Heading of a cron-only form (the pipeline form asks "Khi nào chạy?"). */
+  label?: string;
+}
 
 export default function ScheduleSection({
   value,
@@ -658,161 +128,150 @@ export default function ScheduleSection({
     queryKey: ['pipelines', 'dependencies', dependencySearch], enabled: value.schedule_type === 'event',
     queryFn: async () => (await api.get('/pipelines', { params: { search: dependencySearch || undefined, page_size: 100 } })).data,
   });
-  const initialParsed = parseSchedule(value.cron_expression);
-  const [editingCustom, setEditingCustom] = useState(
-    () => detectQuickPreset(value) === 'custom',
-  );
-  const [customMode, setCustomMode] = useState<CustomMode>(initialParsed.mode);
-  const detectedQuick = detectQuickPreset(value);
-  const activeQuick = editingCustom && value.schedule_type === 'cron'
-    ? 'custom'
-    : detectedQuick;
-  const parsed = parseSchedule(value.cron_expression);
+  const form = value.schedule_type === 'cron' ? parseScheduleForm(value.cron_expression) : null;
+  const [cronOpen, setCronOpen] = useState(false);
+  // An expression the form cannot say opens straight in the cron box.
+  const showCron = value.schedule_type === 'cron' && (cronOpen || !form);
 
   const cronCheck = useMemo(() => {
     if (value.schedule_type !== 'cron') return null;
     return checkCron(value.cron_expression);
   }, [value.schedule_type, value.cron_expression]);
 
-  const preview = useQuery<{timezone: string; occurrences: string[]}>({
+  const preview = useQuery<{ timezone: string; occurrences: string[] }>({
     queryKey: ['batch-schedule-preview', value.cron_expression],
     enabled: value.schedule_type === 'cron' && !!cronCheck?.valid,
-    queryFn: async () => (await api.post('/pipelines/schedule-preview', {cron_expression: value.cron_expression})).data,
+    queryFn: async () => (await api.post('/pipelines/schedule-preview', { cron_expression: value.cron_expression })).data,
     staleTime: 30000, retry: 1,
   });
 
-  const updateCron = (cronExpression: string) => {
-    onChange({
-      ...value,
-      schedule_type: 'cron',
-      cron_expression: cronExpression,
+  const setCron = (cron: string) => onChange({ ...value, schedule_type: 'cron', cron_expression: cron });
+  const patch = (next: Partial<ScheduleForm>) => {
+    if (!form) return;
+    setCron(buildScheduleCron({ ...form, ...next }));
+  };
+
+  const pickKind = (kind: ScheduleType) => {
+    if (kind === value.schedule_type) return;
+    if (kind === 'cron') {
+      setCronOpen(false);
+      onChange({ ...value, schedule_type: 'cron', cron_expression: DEFAULT_CRON });
+      return;
+    }
+    onChange({ ...value, schedule_type: kind, cron_expression: null });
+  };
+
+  const pickDayMode = (dayMode: DayMode) => {
+    if (!form) return;
+    patch({
+      dayMode,
+      weekdays: form.weekdays.length ? form.weekdays : WORK_WEEK,
+      monthDays: form.monthDays.length ? form.monthDays : ['1'],
     });
   };
 
-  const pickQuickPreset = (id: QuickPresetId) => {
-    const preset = QUICK_PRESETS.find((item) => item.id === id);
-    if (!preset) return;
-    if (id === 'manual') {
-      setEditingCustom(false);
-      onChange({ ...value, schedule_type: 'manual', cron_expression: null });
-      return;
+  const pickTimeMode = (timeMode: TimeMode) => {
+    if (!form || timeMode === form.timeMode) return;
+    if (timeMode === 'fixed') {
+      patch({ timeMode, minute: 0, hours: FORM_DEFAULTS.hours });
+    } else {
+      patch({ timeMode, stepUnit: 'minute', step: 30, minute: 0, startHour: 0, endHour: 23 });
     }
-    if (id === 'custom') {
-      const current = (value.cron_expression ?? '').trim();
-      const nextCron = current || '0 */3 * * *';
-      setEditingCustom(true);
-      setCustomMode(parseSchedule(nextCron).mode);
-      updateCron(nextCron);
-      return;
-    }
-    setEditingCustom(false);
-    onChange({
-      ...value,
-      schedule_type: preset.type,
-      cron_expression: preset.cron,
-    });
   };
 
-  const changeCustomMode = (mode: CustomMode) => {
-    setCustomMode(mode);
-    if (mode === 'interval') updateCron('0 */3 * * *');
-    if (mode === 'daily') updateCron('0 2 * * *');
-    if (mode === 'weekly') updateCron('0 2 * * 1');
-    if (mode === 'monthly') updateCron('0 2 1 * *');
-    // Advanced keeps the current valid expression as an editable starting
-    // point instead of clearing the user's work.
+  const pickStep = (raw: string) => {
+    if (!form) return;
+    const unit: StepUnit = raw.endsWith('m') ? 'minute' : 'hour';
+    const step = Number(raw.replace(/[mh]$/, ''));
+    const minute = unit === 'minute' ? 0 : form.stepUnit === 'hour' ? form.minute : 0;
+    // Keep the operator's window: the end snaps to the last run the new step reaches.
+    // A window that ran to the end of the day keeps doing so; otherwise
+    // 3 h → 4 h → 3 h would shrink it (21:00 → 20:00 → 18:00).
+    const oldStepHours = form.stepUnit === 'minute' ? 1 : form.step;
+    const bound = form.endHour + oldStepHours > 23 ? 23 : form.endHour;
+    let endHour = unit === 'minute' ? bound : lastRunHour(form.startHour, bound, step);
+    if (unit === 'hour' && endHour === form.startHour) {
+      endHour = lastRunHour(form.startHour, 23, step);
+    }
+    patch({ stepUnit: unit, step, minute, endHour });
   };
 
-  const monthDays = parsed.mode === 'monthly' ? parsed.monthDays : ['1'];
-  const monthlyCadence: MonthlyCadence = parsed.mode === 'monthly' ? parsed.monthlyCadence : 'fixed';
-  const monthlyHour = parsed.mode === 'monthly' ? parsed.hour : 2;
-  const monthlyMinute = parsed.mode === 'monthly' ? parsed.minute : 0;
-  const monthlyIntervalUnit: IntervalUnit = parsed.mode === 'monthly' ? parsed.intervalUnit : 'hour';
-  const monthlyIntervalMinutes = parsed.mode === 'monthly' ? parsed.intervalMinutes : 30;
-  const monthlyIntervalHours = parsed.mode === 'monthly' ? parsed.intervalHours : 1;
-  const monthlyHourWindow = parsed.mode === 'monthly' ? parsed.hourWindow : null;
+  const pickStart = (startHour: number, minute?: number) => {
+    if (!form) return;
+    const step = form.stepUnit === 'minute' ? 1 : form.step;
+    let endHour = lastRunHour(startHour, Math.max(startHour, form.endHour), step);
+    // One run a day on an hour step reads back as a fixed time and would flip
+    // the form; stretch the window to the end of the day instead.
+    if (form.stepUnit === 'hour' && endHour === startHour) {
+      endHour = lastRunHour(startHour, 23, step);
+    }
+    patch({ startHour, endHour, ...(minute === undefined ? {} : { minute }) });
+  };
 
-  const updateMonthly = (patch: {
-    days?: string[];
-    cadence?: MonthlyCadence;
-    hour?: number;
-    minute?: number;
-    intervalUnit?: IntervalUnit;
-    intervalMinutes?: number;
-    intervalHours?: number;
-    hourWindow?: HourWindow | null;
-  }) => {
-    const nextDays = patch.days ?? monthDays;
-    const nextCadence = patch.cadence ?? monthlyCadence;
-    updateCron(
-      monthlyCron(nextDays, nextCadence, {
-        hour: patch.hour ?? monthlyHour,
-        minute: patch.minute ?? monthlyMinute,
-        intervalUnit: patch.intervalUnit ?? monthlyIntervalUnit,
-        intervalMinutes: patch.intervalMinutes ?? monthlyIntervalMinutes,
-        intervalHours: patch.intervalHours ?? monthlyIntervalHours,
-        hourWindow: patch.hourWindow !== undefined ? patch.hourWindow : monthlyHourWindow,
-      }),
-    );
+  const toggleWeekday = (day: number) => {
+    if (!form) return;
+    const next = form.weekdays.includes(day)
+      ? form.weekdays.filter((d) => d !== day)
+      : [...form.weekdays, day];
+    if (next.length) patch({ weekdays: next });
   };
 
   const toggleMonthDay = (day: string) => {
-    const next = monthDays.includes(day)
-      ? monthDays.filter((item) => item !== day)
-      : [...monthDays, day];
-    if (!next.length) return;
-    updateMonthly({ days: next });
+    if (!form) return;
+    const next = form.monthDays.includes(day)
+      ? form.monthDays.filter((d) => d !== day)
+      : [...form.monthDays, day];
+    if (next.length) patch({ monthDays: sortMonthDays(next) });
   };
 
-  const intervalUnit: IntervalUnit = parsed.mode === 'interval' ? parsed.intervalUnit : 'hour';
-  const intervalMinutes = parsed.mode === 'interval' ? parsed.intervalMinutes : 30;
-  const intervalHours = parsed.mode === 'interval' ? parsed.intervalHours : 3;
-  const intervalMinuteOffset = parsed.mode === 'interval' ? parsed.minute : 0;
-  const intervalHourWindow = parsed.mode === 'interval' ? parsed.hourWindow : null;
+  const toggleHour = (hour: number) => {
+    if (!form) return;
+    const next = form.hours.includes(hour)
+      ? form.hours.filter((h) => h !== hour)
+      : [...form.hours, hour];
+    if (next.length) patch({ hours: uniqueSorted(next) });
+  };
 
-  const minuteOffsetChoices = (currentMin: number) =>
-    MINUTE_OPTIONS.includes(currentMin)
-      ? MINUTE_OPTIONS
-      : [...MINUTE_OPTIONS, currentMin].sort((a, b) => a - b);
+  const backToForm = () => {
+    setCronOpen(false);
+    if (!parseScheduleForm(value.cron_expression)) setCron(DEFAULT_CRON);
+  };
+
+  const endChoices = form
+    ? (() => {
+        const step = form.stepUnit === 'minute' ? 1 : form.step;
+        const out: number[] = [];
+        for (let h = form.startHour; h <= 23; h += step) out.push(h);
+        // On an hour step the first hour as the last is a single fixed run —
+        // the other mode says that; offer it only when nothing else fits.
+        return form.stepUnit === 'hour' && out.length > 1 ? out.slice(1) : out;
+      })()
+    : [];
+  const minuteChoices = form && !FIVE_MINUTES.includes(form.minute)
+    ? uniqueSorted([...FIVE_MINUTES, form.minute])
+    : FIVE_MINUTES;
 
   const friendlyDescription = describeScheduleValue(value, t);
-  const cronTokens = (value.cron_expression ?? '').trim().split(/\s+/);
-
-  const visibleQuickPresets = cronOnly
-    ? QUICK_PRESETS.filter((p) => p.type === 'cron')
-    : QUICK_PRESETS;
+  const invalid = value.schedule_type === 'cron' && cronCheck !== null && !cronCheck.valid;
 
   return (
     <div className="space-y-4">
-      <div>
-        <Label className="text-sm font-medium">
-          {label ?? t('pipelines.wizardV2.step5.schedulePresets')}
-        </Label>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {visibleQuickPresets.map((preset) => {
-            const active = activeQuick === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => pickQuickPreset(preset.id)}
-                aria-pressed={active}
-                className={cn(
-                  'rounded-md border px-3 py-1.5 text-xs transition-colors',
-                  active
-                    ? 'border-primary bg-primary/10 font-medium text-primary'
-                    : 'bg-card text-muted-foreground hover:bg-accent/40',
-                )}
-              >
-                {t(
-                  `pipelines.wizardV2.step5.schedulePreset.${preset.id}`,
-                  preset.id === 'every30m' ? 'Mỗi 30 phút' : preset.id,
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {cronOnly ? (
+        label && <p className="text-sm font-medium">{label}</p>
+      ) : (
+        <Row label={t('pipelines.wizardV2.step5.sched.kindLabel', 'Khi nào chạy?')}>
+          <Choice<ScheduleType>
+            testId="schedule-kind"
+            value={value.schedule_type}
+            onChange={pickKind}
+            options={[
+              { value: 'manual', label: t('pipelines.wizardV2.step5.sched.kind.manual', 'Chạy tay') },
+              { value: 'cron', label: t('pipelines.wizardV2.step5.sched.kind.cron', 'Theo lịch') },
+              { value: 'event', label: t('pipelines.wizardV2.step5.sched.kind.event', 'Sau pipeline khác') },
+            ]}
+          />
+        </Row>
+      )}
 
       {value.schedule_type === 'event' && <div className="max-w-xl space-y-3 rounded-md border p-3">
         <label className="block space-y-1 text-sm"><span>{t('batchOps.searchDependency')}</span><Input value={dependencySearch} onChange={event => setDependencySearch(event.target.value)} /></label>
@@ -826,617 +285,228 @@ export default function ScheduleSection({
         <p className="text-xs text-muted-foreground">{t('batchOps.eventHelp')}</p>
       </div>}
 
-      {activeQuick === 'custom' && value.schedule_type === 'cron' && (
-        <div className="space-y-3 rounded-md border bg-card p-3">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium">
-              {t('pipelines.wizardV2.step5.customScheduleType', 'Bạn muốn chạy theo cách nào?')}
-            </span>
-            <div className="relative max-w-sm">
-              <select
-                data-testid="schedule-builder-mode"
-                value={customMode}
-                onChange={(event) => changeCustomMode(event.target.value as CustomMode)}
-                className="h-9 w-full appearance-none rounded-md border bg-background px-3 pr-8 text-sm"
-              >
-                <option value="interval">
-                  {t('pipelines.wizardV2.step5.customMode.interval', 'Theo chu kỳ — mỗi N phút / N giờ')}
-                </option>
-                <option value="daily">
-                  {t('pipelines.wizardV2.step5.customMode.daily', 'Hằng ngày — chọn giờ')}
-                </option>
-                <option value="weekly">
-                  {t('pipelines.wizardV2.step5.customMode.weekly', 'Hằng tuần — chọn thứ và giờ')}
-                </option>
-                <option value="monthly">
-                  {t('pipelines.wizardV2.step5.customMode.monthly', 'Hằng tháng — chọn ngày và tần suất')}
-                </option>
-                <option value="advanced">
-                  {t('pipelines.wizardV2.step5.customMode.advanced', 'Cron nâng cao')}
-                </option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            </div>
-          </label>
-
-          {customMode === 'interval' && (
-            <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5">
-                  <span className="block text-xs font-medium">
-                    {t('pipelines.wizardV2.step5.everyHoursLabel', 'Chạy mỗi')}
-                  </span>
-                  <select
-                    data-testid="schedule-interval-hours"
-                    value={intervalSelectValue(intervalUnit, intervalMinutes, intervalHours)}
-                    onChange={(event) => {
-                      const picked = parseIntervalSelectValue(event.target.value);
-                      updateCron(
-                        intervalCron(
-                          picked.unit,
-                          picked.value,
-                          picked.unit === 'minute' ? 0 : intervalMinuteOffset,
-                          intervalHourWindow,
-                        ),
-                      );
-                    }}
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                  >
-                    <optgroup label={t('pipelines.wizardV2.step5.intervalGroupMinutes', 'Theo phút')}>
-                      {INTERVAL_MINUTES.map((mins) => (
-                        <option key={`${mins}m`} value={`${mins}m`}>
-                          {t('pipelines.wizardV2.step5.minutesOption', '{{count}} phút', { count: mins })}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label={t('pipelines.wizardV2.step5.intervalGroupHours', 'Theo giờ')}>
-                      {INTERVAL_HOURS.map((hours) => (
-                        <option key={hours} value={String(hours)}>
-                          {t('pipelines.wizardV2.step5.hoursOption', '{{count}} giờ', { count: hours })}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </label>
-
-                {intervalUnit === 'hour' && (
-                  <label className="space-y-1.5">
-                    <span className="block text-xs font-medium">
-                      {t('pipelines.wizardV2.step5.minuteOffsetLabel', 'Chạy vào phút')}
-                    </span>
-                    <select
-                      data-testid="schedule-minute-offset"
-                      value={intervalMinuteOffset}
-                      onChange={(event) => {
-                        const minute = Number(event.target.value);
-                        updateCron(intervalCron('hour', intervalHours, minute, intervalHourWindow));
-                      }}
-                      className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                    >
-                      {minuteOffsetChoices(intervalMinuteOffset).map((minute) => (
-                        <option key={minute} value={minute}>{pad2(minute)}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <span className="block text-xs font-medium">
-                  {t('pipelines.wizardV2.step5.hourWindowLabel', 'Khung giờ áp dụng')}
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCron(
-                        intervalCron(
-                          intervalUnit,
-                          intervalUnit === 'minute' ? intervalMinutes : intervalHours,
-                          intervalMinuteOffset,
-                          null,
-                        ),
-                      )
-                    }
-                    aria-pressed={!intervalHourWindow}
-                    className={cn(
-                      'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                      !intervalHourWindow
-                        ? 'border-primary bg-primary/10 font-medium text-primary'
-                        : 'bg-card text-muted-foreground hover:bg-accent/40',
-                    )}
-                  >
-                    {t('pipelines.wizardV2.step5.hourWindowAllDay', 'Cả ngày (00:00 – 23:59)')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCron(
-                        intervalCron(
-                          intervalUnit,
-                          intervalUnit === 'minute' ? intervalMinutes : intervalHours,
-                          intervalMinuteOffset,
-                          intervalHourWindow ?? { start: 7, end: 22 },
-                        ),
-                      )
-                    }
-                    aria-pressed={!!intervalHourWindow}
-                    className={cn(
-                      'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                      intervalHourWindow
-                        ? 'border-primary bg-primary/10 font-medium text-primary'
-                        : 'bg-card text-muted-foreground hover:bg-accent/40',
-                    )}
-                  >
-                    {t('pipelines.wizardV2.step5.hourWindowRange', 'Giới hạn khung giờ')}
-                  </button>
-                </div>
-
-                {intervalHourWindow && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span>{t('pipelines.wizardV2.step5.hourFrom', 'Từ')}</span>
-                    <select
-                      data-testid="schedule-interval-hour-start"
-                      value={intervalHourWindow.start}
-                      onChange={(event) => {
-                        const start = Number(event.target.value);
-                        const end = Math.max(start, intervalHourWindow.end);
-                        updateCron(
-                          intervalCron(
-                            intervalUnit,
-                            intervalUnit === 'minute' ? intervalMinutes : intervalHours,
-                            intervalMinuteOffset,
-                            { start, end },
-                          ),
-                        );
-                      }}
-                      className="h-8 rounded-md border bg-background px-2 text-xs"
-                    >
-                      {HOUR_OPTIONS.map((h) => (
-                        <option key={h} value={h}>{`${pad2(h)}:00`}</option>
-                      ))}
-                    </select>
-                    <span>{t('pipelines.wizardV2.step5.hourTo', 'đến')}</span>
-                    <select
-                      data-testid="schedule-interval-hour-end"
-                      value={intervalHourWindow.end}
-                      onChange={(event) => {
-                        const end = Number(event.target.value);
-                        const start = Math.min(intervalHourWindow.start, end);
-                        updateCron(
-                          intervalCron(
-                            intervalUnit,
-                            intervalUnit === 'minute' ? intervalMinutes : intervalHours,
-                            intervalMinuteOffset,
-                            { start, end },
-                          ),
-                        );
-                      }}
-                      className="h-8 rounded-md border bg-background px-2 text-xs"
-                    >
-                      {HOUR_OPTIONS.map((h) => (
-                        <option key={h} value={h}>{`${pad2(h)}:59`}</option>
-                      ))}
-                    </select>
+      {value.schedule_type === 'cron' && (
+        <div className="space-y-4 rounded-md border bg-card p-3">
+          {!showCron && form && (
+            <>
+              <Row label={t('pipelines.wizardV2.step5.sched.daysLabel', 'Ngày chạy')}>
+                <Choice<DayMode>
+                  testId="schedule-day-mode"
+                  value={form.dayMode}
+                  onChange={pickDayMode}
+                  options={[
+                    { value: 'every', label: t('pipelines.wizardV2.step5.sched.dayMode.every', 'Mỗi ngày') },
+                    { value: 'weekdays', label: t('pipelines.wizardV2.step5.sched.dayMode.weekdays', 'Chọn thứ') },
+                    { value: 'monthdays', label: t('pipelines.wizardV2.step5.sched.dayMode.monthdays', 'Chọn ngày trong tháng') },
+                  ]}
+                />
+                {form.dayMode === 'weekdays' && (
+                  <div data-testid="schedule-weekdays" className="flex flex-wrap gap-1">
+                    {WEEK_ORDER.map((day) => (
+                      <button
+                        key={day}
+                        type="button"
+                        aria-pressed={form.weekdays.includes(day)}
+                        aria-label={t(`pipelines.wizardV2.step5.weekday.${day}`)}
+                        onClick={() => toggleWeekday(day)}
+                        className={cn(chipClass(form.weekdays.includes(day)), 'h-8 w-10')}
+                      >
+                        {t(`pipelines.wizardV2.step5.sched.weekdayShort.${day}`)}
+                      </button>
+                    ))}
                   </div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {customMode === 'daily' && (
-            <label className="block max-w-xs space-y-1.5">
-              <span className="block text-xs font-medium">
-                {t('pipelines.wizardV2.step5.runTimeLabel', 'Giờ chạy')}
-              </span>
-              <Input
-                data-testid="schedule-daily-time"
-                type="time"
-                value={parsed.mode === 'daily' ? timeValue(parsed) : '02:00'}
-                onChange={(event) => {
-                  // A cleared time box gives '' → split → [NaN]: the cron became
-                  // "undefined 0 * * *". Ignore until a full HH:MM is present.
-                  if (!/^\d{1,2}:\d{2}$/.test(event.target.value)) return;
-                  const [hour, minute] = event.target.value.split(':').map(Number);
-                  updateCron(`${minute} ${hour} * * *`);
-                }}
-                className="max-w-[180px]"
-              />
-            </label>
-          )}
-
-          {customMode === 'weekly' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5">
-                <span className="block text-xs font-medium">
-                  {t('pipelines.wizardV2.step5.weekdayLabel', 'Ngày chạy')}
-                </span>
-                <select
-                  data-testid="schedule-weekday"
-                  value={parsed.mode === 'weekly' ? parsed.weekday : 1}
-                  onChange={(event) => {
-                    const weekday = Number(event.target.value);
-                    const current = parsed.mode === 'weekly'
-                      ? parsed
-                      : { hour: 2, minute: 0 };
-                    updateCron(`${current.minute} ${current.hour} * * ${weekday}`);
-                  }}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                >
-                  {[1, 2, 3, 4, 5, 6, 0].map((weekday) => (
-                    <option key={weekday} value={weekday}>
-                      {t(`pipelines.wizardV2.step5.weekday.${weekday}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1.5">
-                <span className="block text-xs font-medium">
-                  {t('pipelines.wizardV2.step5.runTimeLabel', 'Giờ chạy')}
-                </span>
-                <Input
-                  data-testid="schedule-weekly-time"
-                  type="time"
-                  value={parsed.mode === 'weekly' ? timeValue(parsed) : '02:00'}
-                  onChange={(event) => {
-                    // A cleared time box gives '' → split → [NaN]: the cron became
-                    // "undefined 0 * * *". Ignore until a full HH:MM is present.
-                    if (!/^\d{1,2}:\d{2}$/.test(event.target.value)) return;
-                    const [hour, minute] = event.target.value.split(':').map(Number);
-                    const weekday = parsed.mode === 'weekly' ? parsed.weekday : 1;
-                    updateCron(`${minute} ${hour} * * ${weekday}`);
-                  }}
-                />
-              </label>
-            </div>
-          )}
-
-          {customMode === 'monthly' && (
-            <div className="space-y-3">
-              <div className="space-y-2">
-                <span className="block text-xs font-medium">
-                  {t('pipelines.wizardV2.step5.monthDaysLabel', 'Ngày trong tháng')}
-                </span>
-                <div data-testid="schedule-month-presets" className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => updateMonthly({ days: Array.from({ length: 10 }, (_, i) => String(i + 1)) })}
-                    className="rounded-md border bg-background px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                  >
-                    {t('pipelines.wizardV2.step5.monthPreset1to10', 'Ngày 1–10')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateMonthly({ days: Array.from({ length: 15 }, (_, i) => String(i + 1)) })}
-                    className="rounded-md border bg-background px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                  >
-                    {t('pipelines.wizardV2.step5.monthPreset1to15', 'Ngày 1–15')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateMonthly({ days: ['1'] })}
-                    className="rounded-md border bg-background px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                  >
-                    {t('pipelines.wizardV2.step5.monthPresetDay1', 'Chỉ mùng 1')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleMonthDay(LAST_DAY)}
-                    aria-pressed={monthDays.includes(LAST_DAY)}
-                    className={cn(
-                      'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                      monthDays.includes(LAST_DAY)
-                        ? 'border-primary bg-primary/10 font-medium text-primary'
-                        : 'bg-background text-muted-foreground hover:bg-accent/50',
-                    )}
-                  >
-                    {t('pipelines.wizardV2.step5.monthlyLastDayButton', 'Ngày cuối tháng')}
-                  </button>
-                </div>
-
-                <div
-                  data-testid="schedule-month-days"
-                  className="grid w-fit grid-cols-7 gap-1"
-                >
-                  {Array.from({ length: 31 }, (_, index) => String(index + 1)).map(
-                    (day) => {
-                      const active = monthDays.includes(day);
-                      return (
+                {form.dayMode === 'monthdays' && (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[10, 15].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => patch({ monthDays: Array.from({ length: n }, (_, i) => String(i + 1)) })}
+                          className="rounded-md border bg-background px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                        >
+                          {t('pipelines.wizardV2.step5.sched.monthFirstDays', 'Ngày 1–{{n}}', { n })}
+                        </button>
+                      ))}
+                    </div>
+                    <div data-testid="schedule-month-days" className="grid w-fit grid-cols-7 gap-1">
+                      {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((day) => (
                         <button
                           key={day}
                           type="button"
+                          aria-pressed={form.monthDays.includes(day)}
                           onClick={() => toggleMonthDay(day)}
-                          aria-pressed={active}
-                          className={cn(
-                            'h-8 w-8 rounded-md border text-xs transition-colors sm:w-9',
-                            active
-                              ? 'border-primary bg-primary/10 font-medium text-primary'
-                              : 'bg-card text-muted-foreground hover:bg-accent/40',
-                          )}
+                          className={cn(chipClass(form.monthDays.includes(day)), 'h-8 w-8 sm:w-9')}
                         >
                           {day}
                         </button>
-                      );
-                    },
-                  )}
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {t(
-                    'pipelines.wizardV2.step5.monthlyLastDayHint',
-                    'Bấm từng ngày hoặc chọn nhanh khoảng ngày phía trên. “Ngày cuối tháng” tự đúng cho tháng 28, 30 hay 31 ngày.',
-                  )}
-                </p>
-              </div>
-
-              <div className="space-y-2 border-t pt-3">
-                <span className="block text-xs font-medium">
-                  {t('pipelines.wizardV2.step5.monthlyCadenceLabel', 'Tần suất trong các ngày đã chọn')}
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    data-testid="schedule-monthly-cadence-fixed"
-                    onClick={() => updateMonthly({ cadence: 'fixed' })}
-                    aria-pressed={monthlyCadence === 'fixed'}
-                    className={cn(
-                      'rounded-md border px-3 py-1.5 text-xs transition-colors',
-                      monthlyCadence === 'fixed'
-                        ? 'border-primary bg-primary/10 font-medium text-primary'
-                        : 'bg-card text-muted-foreground hover:bg-accent/40',
-                    )}
-                  >
-                    {t('pipelines.wizardV2.step5.monthlyCadenceFixed', '1 lần / ngày (giờ cố định)')}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="schedule-monthly-cadence-repeat"
-                    onClick={() =>
-                      updateMonthly({
-                        cadence: 'repeat',
-                        intervalUnit: monthlyCadence === 'repeat' ? monthlyIntervalUnit : 'hour',
-                        intervalHours: monthlyCadence === 'repeat' ? monthlyIntervalHours : 1,
-                        minute: monthlyCadence === 'repeat' ? monthlyMinute : 0,
-                      })
-                    }
-                    aria-pressed={monthlyCadence === 'repeat'}
-                    className={cn(
-                      'rounded-md border px-3 py-1.5 text-xs transition-colors',
-                      monthlyCadence === 'repeat'
-                        ? 'border-primary bg-primary/10 font-medium text-primary'
-                        : 'bg-card text-muted-foreground hover:bg-accent/40',
-                    )}
-                  >
-                    {t('pipelines.wizardV2.step5.monthlyCadenceRepeat', 'Lặp lại nhiều lần trong ngày')}
-                  </button>
-                </div>
-
-                {monthlyCadence === 'fixed' ? (
-                  <label className="block max-w-xs space-y-1.5">
-                    <span className="block text-xs font-medium">
-                      {t('pipelines.wizardV2.step5.runTimeLabel', 'Giờ chạy')}
-                    </span>
-                    <Input
-                      data-testid="schedule-monthly-time"
-                      type="time"
-                      value={`${pad2(monthlyHour)}:${pad2(monthlyMinute)}`}
-                      onChange={(event) => {
-                        if (!/^\d{1,2}:\d{2}$/.test(event.target.value)) return;
-                        const [hour, minute] = event.target.value.split(':').map(Number);
-                        updateMonthly({ cadence: 'fixed', hour, minute });
-                      }}
-                      className="max-w-[180px]"
-                    />
-                  </label>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="space-y-1.5">
-                        <span className="block text-xs font-medium">
-                          {t('pipelines.wizardV2.step5.everyHoursLabel', 'Chạy mỗi')}
-                        </span>
-                        <select
-                          data-testid="schedule-monthly-interval"
-                          value={intervalSelectValue(
-                            monthlyIntervalUnit,
-                            monthlyIntervalMinutes,
-                            monthlyIntervalHours,
-                          )}
-                          onChange={(event) => {
-                            const picked = parseIntervalSelectValue(event.target.value);
-                            updateMonthly({
-                              cadence: 'repeat',
-                              intervalUnit: picked.unit,
-                              intervalMinutes: picked.unit === 'minute' ? picked.value : monthlyIntervalMinutes,
-                              intervalHours: picked.unit === 'hour' ? picked.value : monthlyIntervalHours,
-                              minute: picked.unit === 'minute' ? 0 : monthlyMinute,
-                            });
-                          }}
-                          className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                        >
-                          <optgroup label={t('pipelines.wizardV2.step5.intervalGroupMinutes', 'Theo phút')}>
-                            {INTERVAL_MINUTES.map((mins) => (
-                              <option key={`${mins}m`} value={`${mins}m`}>
-                                {t('pipelines.wizardV2.step5.minutesOption', '{{count}} phút', { count: mins })}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label={t('pipelines.wizardV2.step5.intervalGroupHours', 'Theo giờ')}>
-                            {INTERVAL_HOURS.map((hours) => (
-                              <option key={hours} value={String(hours)}>
-                                {t('pipelines.wizardV2.step5.hoursOption', '{{count}} giờ', { count: hours })}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </select>
-                      </label>
-
-                      {monthlyIntervalUnit === 'hour' && (
-                        <label className="space-y-1.5">
-                          <span className="block text-xs font-medium">
-                            {t('pipelines.wizardV2.step5.minuteOffsetLabel', 'Chạy vào phút')}
-                          </span>
-                          <select
-                            data-testid="schedule-monthly-minute-offset"
-                            value={monthlyMinute}
-                            onChange={(event) =>
-                              updateMonthly({ cadence: 'repeat', minute: Number(event.target.value) })
-                            }
-                            className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                          >
-                            {minuteOffsetChoices(monthlyMinute).map((minute) => (
-                              <option key={minute} value={minute}>{pad2(minute)}</option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
+                      ))}
+                      <button
+                        type="button"
+                        data-testid="schedule-month-last-day"
+                        aria-pressed={form.monthDays.includes(LAST_DAY)}
+                        onClick={() => toggleMonthDay(LAST_DAY)}
+                        className={cn(chipClass(form.monthDays.includes(LAST_DAY)), 'col-span-4 h-8 px-2')}
+                      >
+                        {t('pipelines.wizardV2.step5.sched.lastDay', 'Cuối tháng')}
+                      </button>
                     </div>
-
-                    <div className="space-y-2">
-                      <span className="block text-xs font-medium">
-                        {t('pipelines.wizardV2.step5.hourWindowLabel', 'Khung giờ áp dụng')}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => updateMonthly({ cadence: 'repeat', hourWindow: null })}
-                          aria-pressed={!monthlyHourWindow}
-                          className={cn(
-                            'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                            !monthlyHourWindow
-                              ? 'border-primary bg-primary/10 font-medium text-primary'
-                              : 'bg-card text-muted-foreground hover:bg-accent/40',
-                          )}
-                        >
-                          {t('pipelines.wizardV2.step5.hourWindowAllDay', 'Cả ngày (00:00 – 23:59)')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateMonthly({
-                              cadence: 'repeat',
-                              hourWindow: monthlyHourWindow ?? { start: 7, end: 22 },
-                            })
-                          }
-                          aria-pressed={!!monthlyHourWindow}
-                          className={cn(
-                            'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                            monthlyHourWindow
-                              ? 'border-primary bg-primary/10 font-medium text-primary'
-                              : 'bg-card text-muted-foreground hover:bg-accent/40',
-                          )}
-                        >
-                          {t('pipelines.wizardV2.step5.hourWindowRange', 'Giới hạn khung giờ')}
-                        </button>
-                      </div>
-
-                      {monthlyHourWindow && (
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span>{t('pipelines.wizardV2.step5.hourFrom', 'Từ')}</span>
-                          <select
-                            data-testid="schedule-monthly-hour-start"
-                            value={monthlyHourWindow.start}
-                            onChange={(event) => {
-                              const start = Number(event.target.value);
-                              updateMonthly({
-                                cadence: 'repeat',
-                                hourWindow: { start, end: Math.max(start, monthlyHourWindow.end) },
-                              });
-                            }}
-                            className="h-8 rounded-md border bg-background px-2 text-xs"
-                          >
-                            {HOUR_OPTIONS.map((h) => (
-                              <option key={h} value={h}>{`${pad2(h)}:00`}</option>
-                            ))}
-                          </select>
-                          <span>{t('pipelines.wizardV2.step5.hourTo', 'đến')}</span>
-                          <select
-                            data-testid="schedule-monthly-hour-end"
-                            value={monthlyHourWindow.end}
-                            onChange={(event) => {
-                              const end = Number(event.target.value);
-                              updateMonthly({
-                                cadence: 'repeat',
-                                hourWindow: { start: Math.min(monthlyHourWindow.start, end), end },
-                              });
-                            }}
-                            className="h-8 rounded-md border bg-background px-2 text-xs"
-                          >
-                            {HOUR_OPTIONS.map((h) => (
-                              <option key={h} value={h}>{`${pad2(h)}:59`}</option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t('pipelines.wizardV2.step5.sched.lastDayHint', '“Cuối tháng” tự đúng cho tháng 28, 30 hay 31 ngày.')}
+                    </p>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
+              </Row>
 
-          {customMode === 'advanced' && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pipeline-cron-expression" className="text-xs">
-                  {t('pipelines.wizardV2.step5.advancedCronLabel', 'Biểu thức Cron')}
-                </Label>
-                <Input
-                  id="pipeline-cron-expression"
-                  data-testid="schedule-cron-input"
-                  value={value.cron_expression ?? ''}
-                  onChange={(event) => updateCron(event.target.value)}
-                  placeholder="0 * 1-10 * *"
-                  className={cn(
-                    'max-w-sm font-mono text-xs',
-                    cronCheck && !cronCheck.valid && value.cron_expression?.trim()
-                      ? 'border-destructive focus-visible:ring-destructive/40'
-                      : '',
-                  )}
+              <Row label={t('pipelines.wizardV2.step5.sched.timesLabel', 'Giờ chạy')}>
+                <Choice<TimeMode>
+                  testId="schedule-time-mode"
+                  value={form.timeMode}
+                  onChange={pickTimeMode}
+                  options={[
+                    { value: 'fixed', label: t('pipelines.wizardV2.step5.sched.timeMode.fixed', 'Giờ cố định') },
+                    { value: 'repeat', label: t('pipelines.wizardV2.step5.sched.timeMode.repeat', 'Lặp lại trong ngày') },
+                  ]}
                 />
-                {cronCheck && !cronCheck.valid && value.cron_expression?.trim() && (
-                  <p className="flex items-start gap-1.5 text-[11px] text-destructive">
-                    <XCircle className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span>{cronCheck.error}</span>
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-                {(['minute', 'hour', 'dom', 'month', 'dow'] as const).map((kind, idx) => (
-                  <div key={kind} className="rounded-md border bg-muted/30 px-2 py-1.5 text-[11px]">
-                    <div className="text-muted-foreground">
-                      {t(`pipelines.wizardV2.step5.cronFieldLabel.${kind}`, kind)}
+                {form.timeMode === 'repeat' ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span>{t('pipelines.wizardV2.step5.sched.every', 'Mỗi')}</span>
+                    <select
+                      data-testid="schedule-step"
+                      aria-label={t('pipelines.wizardV2.step5.sched.every', 'Mỗi')}
+                      value={`${form.step}${form.stepUnit === 'minute' ? 'm' : 'h'}`}
+                      onChange={(event) => pickStep(event.target.value)}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                    >
+                      <optgroup label={t('pipelines.wizardV2.step5.sched.groupMinutes', 'Theo phút')}>
+                        {STEP_MINUTES.map((n) => (
+                          <option key={`${n}m`} value={`${n}m`}>
+                            {t('pipelines.wizardV2.step5.sched.minutes', '{{count}} phút', { count: n })}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label={t('pipelines.wizardV2.step5.sched.groupHours', 'Theo giờ')}>
+                        {STEP_HOURS.map((n) => (
+                          <option key={`${n}h`} value={`${n}h`}>
+                            {t('pipelines.wizardV2.step5.sched.hours', '{{count}} giờ', { count: n })}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                    <span>{t('pipelines.wizardV2.step5.sched.from', 'từ')}</span>
+                    {form.stepUnit === 'minute' ? (
+                      <select
+                        data-testid="schedule-start"
+                        aria-label={t('pipelines.wizardV2.step5.sched.fromLabel', 'Lần chạy đầu')}
+                        value={form.startHour}
+                        onChange={(event) => pickStart(Number(event.target.value))}
+                        className="h-8 rounded-md border bg-background px-2 text-xs"
+                      >
+                        {HOURS.map((h) => <option key={h} value={h}>{`${pad2(h)}:00`}</option>)}
+                      </select>
+                    ) : (
+                      <Input
+                        data-testid="schedule-start-time"
+                        aria-label={t('pipelines.wizardV2.step5.sched.fromLabel', 'Lần chạy đầu')}
+                        type="time"
+                        value={startLabel(form)}
+                        onChange={(event) => {
+                          // A cleared time box gives '' — wait for a full HH:MM.
+                          const match = event.target.value.match(/^(\d{1,2}):(\d{2})$/);
+                          if (match) pickStart(Number(match[1]), Number(match[2]));
+                        }}
+                        className="h-8 w-[7.5rem] text-xs"
+                      />
+                    )}
+                    <span>{t('pipelines.wizardV2.step5.sched.to', 'đến')}</span>
+                    <select
+                      data-testid="schedule-end"
+                      aria-label={t('pipelines.wizardV2.step5.sched.toLabel', 'Lần chạy cuối')}
+                      value={form.endHour}
+                      onChange={(event) => patch({ endHour: Number(event.target.value) })}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                    >
+                      {endChoices.map((h) => <option key={h} value={h}>{endLabel(form, h)}</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div data-testid="schedule-fixed-hours" className="flex flex-wrap gap-1">
+                      {HOURS.map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          aria-pressed={form.hours.includes(h)}
+                          onClick={() => toggleHour(h)}
+                          className={cn(chipClass(form.hours.includes(h)), 'h-8 w-[3.25rem] tabular-nums')}
+                        >
+                          {`${pad2(h)}:${pad2(form.minute)}`}
+                        </button>
+                      ))}
                     </div>
-                    <div className="font-mono font-semibold text-foreground">
-                      {cronTokens[idx] ?? '—'}
-                    </div>
-                    <div className="truncate text-[10px] text-muted-foreground">
-                      {explainCronField(cronTokens[idx] ?? '', kind, t)}
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      <span>{t('pipelines.wizardV2.step5.sched.fixedHint', 'Bấm chọn 1 hoặc nhiều giờ. Đổi phút cho tất cả:')}</span>
+                      <select
+                        data-testid="schedule-fixed-minute"
+                        aria-label={t('pipelines.wizardV2.step5.sched.minuteLabel', 'Phút')}
+                        value={form.minute}
+                        onChange={(event) => patch({ minute: Number(event.target.value) })}
+                        className="h-7 rounded-md border bg-background px-1.5 text-xs text-foreground"
+                      >
+                        {minuteChoices.map((m) => <option key={m} value={m}>{`:${pad2(m)}`}</option>)}
+                      </select>
                     </div>
                   </div>
-                ))}
-              </div>
+                )}
+              </Row>
+            </>
+          )}
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-muted-foreground">
-                  {t('pipelines.wizardV2.step5.advancedExamplesLabel', 'Ví dụ bấm để điền nhanh:')}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ADVANCED_EXAMPLES.map((ex) => (
-                    <button
-                      key={ex.cron}
-                      type="button"
-                      onClick={() => updateCron(ex.cron)}
-                      className="rounded-md border bg-background px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                    >
-                      <span>{t(ex.labelKey, ex.fallback)}</span>{' '}
-                      <code className="font-mono text-[10px] text-primary">({ex.cron})</code>
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {showCron && (
+            <div className="space-y-1.5">
+              <label htmlFor="pipeline-cron-expression" className="block text-xs font-medium">
+                {t('pipelines.wizardV2.step5.sched.cronLabel', 'Biểu thức cron (phút giờ ngày tháng thứ)')}
+              </label>
+              <Input
+                id="pipeline-cron-expression"
+                data-testid="schedule-cron-input"
+                value={value.cron_expression ?? ''}
+                onChange={(event) => setCron(event.target.value)}
+                placeholder="0 7 * * 1-5"
+                className={cn(
+                  'max-w-sm font-mono text-xs',
+                  invalid && value.cron_expression?.trim() ? 'border-destructive focus-visible:ring-destructive/40' : '',
+                )}
+              />
+              {invalid && value.cron_expression?.trim() ? (
+                <p className="flex items-start gap-1.5 text-[11px] text-destructive">
+                  <XCircle className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span>{cronCheck?.error}</span>
+                </p>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  {t('pipelines.wizardV2.step5.sched.cronHint', 'Ví dụ: 0 7 * * 1-5 = 07:00 từ Thứ 2 đến Thứ 6.')}
+                </p>
+              )}
+              {!form && (
+                <p className="text-[11px] text-muted-foreground">
+                  {t('pipelines.wizardV2.step5.sched.cronNotForm', 'Lịch này không chọn được bằng form. Bấm “Chọn bằng form” sẽ đặt lại thành 02:00 mỗi ngày.')}
+                </p>
+              )}
             </div>
           )}
+
+          <button
+            type="button"
+            data-testid="schedule-cron-toggle"
+            onClick={() => (showCron ? backToForm() : setCronOpen(true))}
+            className="text-[11px] text-primary underline-offset-2 hover:underline"
+          >
+            {showCron
+              ? t('pipelines.wizardV2.step5.sched.formLink', '‹ Chọn bằng form')
+              : t('pipelines.wizardV2.step5.sched.cronLink', 'Nhập cron trực tiếp ›')}
+          </button>
         </div>
       )}
 
@@ -1444,22 +514,19 @@ export default function ScheduleSection({
         data-testid="schedule-friendly-preview"
         className={cn(
           'flex items-start gap-2 rounded-md border px-3 py-2.5 text-xs',
-          cronCheck && !cronCheck.valid && value.schedule_type === 'cron'
-            ? 'border-destructive/40 bg-destructive/5'
-            : 'border-primary/20 bg-primary/5',
+          invalid ? 'border-destructive/40 bg-destructive/5' : 'border-primary/20 bg-primary/5',
         )}
       >
-        {cronCheck && !cronCheck.valid && value.schedule_type === 'cron' ? (
+        {invalid ? (
           <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
         ) : (
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
         )}
         <div>
           <div className="font-medium text-foreground">{friendlyDescription}</div>
-          {value.schedule_type === 'cron' && cronCheck?.valid && customMode !== 'advanced' && (
+          {value.schedule_type === 'cron' && cronCheck?.valid && !showCron && (
             // Showing the expression the form just produced is how an operator
-            // learns the syntax for the day they need something this UI does
-            // not cover.
+            // learns the syntax for the day they need something it cannot say.
             <div className="mt-0.5 text-muted-foreground">
               {t('pipelines.wizardV2.step5.cronEquivalent', 'Tương đương cron')}:{' '}
               <code data-testid="schedule-cron-equivalent" className="font-mono">
