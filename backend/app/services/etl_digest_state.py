@@ -285,7 +285,12 @@ def _table_state(result: dict | None, run: dict | None, required: list[str]) -> 
 
 
 def _evaluate_occurrence(config: dict, spec: dict, at: datetime, matching: list[dict], now: datetime,
-                         deployment: str, default_deadline_minutes: int) -> dict:
+                         deployment: str, default_deadline_minutes: int,
+                         settled: dict[str, str] | None = None) -> dict:
+    """``settled``: tables this occurrence owes nothing, with why — their slice
+    was loaded earlier in the same cycle. Used only for a table no run of this
+    occurrence attempted."""
+    settled = settled or {}
     table_ids = [str(key) for key in spec.get("table_ids", config.get("table_ids") or ["__pipeline__"])]
     table_ids = list(dict.fromkeys(table_ids))
     created = config.get("table_created_at") or {}
@@ -330,6 +335,12 @@ def _evaluate_occurrence(config: dict, spec: dict, at: datetime, matching: list[
     for key in table_ids:
         result, run = latest.get(key, (None, None))
         table_required = list(dict.fromkeys([*required, *(extra_required.get(key) or [])]))
+        if result is None and run is None and key in settled:
+            tables.append({"table_id": key, "state": "ready", "reason": settled[key], "published": None,
+                           "checks": {}, "reconciliation_status": None, "reconciliation_unmatch_count": None,
+                           "reconciliation_error_count": None, "required_checks": [], "run_id": None,
+                           "settled_in_cycle": True})
+            continue
         state, reason, checks = _table_state(result, run, table_required)
         raw_reconciliation = {
             **((run or {}).get("checks") or {}), **((result or {}).get("checks") or {}),

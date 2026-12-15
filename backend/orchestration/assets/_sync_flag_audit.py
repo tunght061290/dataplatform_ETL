@@ -120,6 +120,57 @@ def _occurrence_utc(meta: dict) -> Optional[datetime]:
     return None
 
 
+def _waiting_spans(runs: Iterable[dict]) -> dict[str, list[tuple[date, datetime, Optional[datetime]]]]:
+    """Per pipeline: the day and the span each run the scheduler folds into sat waiting.
+
+    When an occurrence comes while a whole-pipeline scheduled run of the same
+    day is still queued with nothing read, the scheduler creates no second run:
+    the waiting one starts later and brings the same data
+    (`pipeline_scheduler._unstarted_scheduled_run`, from 11/12/2026). The same
+    rule is read here from the run's own times. The span ends when the run
+    started, read its first row or ended, whichever came first; ``None`` while
+    it still waits. 12/12/2026: 110 such occurrences were reported as lost.
+    """
+    tz = sf._tz()
+    spans: dict[str, list[tuple[date, datetime, Optional[datetime]]]] = {}
+    for run in runs:
+        meta = sf._json(run.get("metadata"))
+        request = sf._json(meta.get("trigger_request"))
+        # Key present or absent, as the scheduler's `metadata->'k' IS NULL` reads it.
+        if (
+            run.get("triggered_by") != "schedule"
+            or run.get("parent_run_id") is not None
+            or run.get("is_retry")
+            or "scheduler_run_key" not in meta
+            or not meta.get("scheduled_occurrence")
+            or "scheduled_readiness" in meta
+            or "backfill_campaign_id" in meta
+            or "table_ordinals" in request
+            or "table_ids" in request
+            or run.get("created_at") is None
+        ):
+            continue
+        try:
+            occurrence = datetime.fromisoformat(str(meta["scheduled_occurrence"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        occurrence = occurrence if occurrence.tzinfo else occurrence.replace(tzinfo=timezone.utc)
+        ends = [t for t in (run.get("started_at"), run.get("data_started_at"), run.get("finished_at")) if t]
+        spans.setdefault(str(run["pipeline_id"]), []).append(
+            (occurrence.astimezone(tz).date(), run["created_at"], min(ends) if ends else None)
+        )
+    return spans
+
+
+def _folded(spans: Iterable[tuple[date, datetime, Optional[datetime]]], fire: datetime) -> bool:
+    """Whether a run of the same day was waiting, unstarted, when ``fire`` came."""
+    day = fire.astimezone(sf._tz()).date()
+    return any(
+        run_day == day and created <= fire and (until is None or fire < until)
+        for run_day, created, until in spans
+    )
+
+
 def lost_occurrences(pipelines: Iterable[dict], runs: Iterable[dict], since: datetime,
                      now: datetime, deferrable: Optional[Callable[[dict, datetime], bool]] = None,
                      ) -> list[Finding]:
@@ -128,10 +179,13 @@ def lost_occurrences(pipelines: Iterable[dict], runs: Iterable[dict], since: dat
     Judged from the pipeline's last change on, so the cron is the one in force.
     A source set skips the evenings nothing is owed by design and is left to
     the PENDING check. So does an occurrence whose every table the gate may
-    leave to another occurrence of the same slice (``deferrable``).
+    leave to another occurrence of the same slice (``deferrable``), and one the
+    scheduler folded into a run still waiting to start (``_waiting_spans``).
     """
     from croniter import croniter
 
+    runs = list(runs)
+    waiting = _waiting_spans(runs)
     pipelines = list(pipelines)
     crons = {str(p["id"]): p["cron_expression"] for p in pipelines}
     served: dict[str, set[datetime]] = {}
@@ -176,6 +230,8 @@ def lost_occurrences(pipelines: Iterable[dict], runs: Iterable[dict], since: dat
             if fire > until:
                 break
             if fire in served.get(str(p["id"]), set()):
+                continue
+            if _folded(waiting.get(str(p["id"]), ()), fire):
                 continue
             if deferrable is not None and deferrable(p, fire):
                 continue
@@ -307,7 +363,8 @@ async def _context(pg: asyncpg.Connection, since: date) -> dict[str, Any]:
     runs = [dict(r) for r in await pg.fetch(
         """
         SELECT r.id, r.pipeline_id, r.run_number, r.status, r.triggered_by, r.parent_run_id,
-               r.created_at, r.finished_at, r.metadata, p.name AS pipeline_name,
+               r.created_at, r.finished_at, r.started_at, r.data_started_at, r.is_retry,
+               r.metadata, p.name AS pipeline_name,
                EXISTS (SELECT 1 FROM pipeline_table_runs tr WHERE tr.run_id = r.id) AS has_tables,
                ARRAY(SELECT DISTINCT upper(tr.sink_table) FROM pipeline_table_runs tr
                      WHERE tr.run_id = r.id) AS sink_tables

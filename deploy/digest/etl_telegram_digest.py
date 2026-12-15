@@ -253,11 +253,15 @@ def format_report(snapshots, day, now, *, scope=None):
     healed = [(label, job) for label, snap in chosen.items() for job in snap.get("jobs", [])
               if job["state"] == "ready" and job.get("recovered")]
     if healed:
-        lines.extend(["", "ĐÃ TỰ PHỤC HỒI"])
+        # A failed run someone re-ran by hand counts as done too (12/12/2026);
+        # the line says who ran it again.
+        by_hand = any(job.get("recovered_by") == "manual" for _, job in healed)
+        lines.extend(["", "ĐÃ PHỤC HỒI" if by_hand else "ĐÃ TỰ PHỤC HỒI"])
         for label, job in healed[:5]:
             name = " ".join(str(job["pipeline_name"]).split())[:85]
             prefix = ""
-            lines.append(f"• {prefix}{name}: lần đầu lỗi, đã tự chạy lại thành công")
+            how = "đã chạy lại tay thành công" if job.get("recovered_by") == "manual" else "đã tự chạy lại thành công"
+            lines.append(f"• {prefix}{name}: lần đầu lỗi, {how}")
         if len(healed) > 5:
             lines.append(f"… còn {len(healed)-5} job.")
     if upcoming:

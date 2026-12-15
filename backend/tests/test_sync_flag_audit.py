@@ -299,3 +299,67 @@ def test_json_null_is_no_snapshot_in_the_flag_sql():
     for module in (sf, audit, period_service):
         assert not re.search(r"snapshot_config\s+IS\s+(NOT\s+)?NULL", inspect.getsource(module), re.I), module
     assert Pipeline.__table__.c.snapshot_config.type.none_as_null is True
+
+
+# A 15-minute pipeline whose run waited (#1295 queued 16:30-18:01 behind #1294,
+# #1296 queued 18:15-19:10) had every occurrence in between reported as never
+# created, though the scheduler folded each into the waiting run.
+QUARTER = {"id": "p-1", "name": "QUARTER_HOURLY_FULLLOAD", "cron_expression": "*/15 * * * *",
+           "created_at": datetime(2026, 9, 1, tzinfo=UTC), "updated_at": datetime(2026, 12, 1, tzinfo=UTC),
+           "has_checks": False}
+QUARTER_SINCE = datetime(2026, 12, 12, 9, 20, tzinfo=UTC)
+
+
+def _waiting(number, occurrence, created, started=None, finished=None, **meta):
+    meta.setdefault("scheduler_run_key", f"pipeline-cron-at-p-1-{occurrence}")
+    return _run(number, "schedule", "success" if started else "failed", occurrence=occurrence,
+                metadata=meta, created_at=created, started_at=started, data_started_at=None,
+                finished_at=finished, is_retry=False, parent_run_id=None)
+
+
+def _quarter_runs(**meta):
+    return [
+        _waiting(1295, "2026-12-12T09:30:00+00:00", datetime(2026, 12, 12, 9, 30, 28, tzinfo=UTC),
+                 finished=datetime(2026, 12, 12, 11, 1, 1, tzinfo=UTC), **meta),
+        _waiting(1296, "2026-12-12T11:15:00+00:00", datetime(2026, 12, 12, 11, 15, 33, tzinfo=UTC),
+                 started=datetime(2026, 12, 12, 12, 10, 16, tzinfo=UTC),
+                 finished=datetime(2026, 12, 12, 12, 30, tzinfo=UTC), **meta),
+    ]
+
+
+def test_occurrences_folded_into_a_waiting_run_are_not_lost():
+    # Judged up to 12:10 (now - 30'): 09:45-11:00 waited in #1295, 11:30-12:00 in #1296.
+    assert audit.lost_occurrences([QUARTER], _quarter_runs(), QUARTER_SINCE,
+                                  datetime(2026, 12, 12, 12, 40, tzinfo=UTC)) == []
+
+
+def test_an_occurrence_after_the_waiting_run_started_is_still_lost():
+    found = audit.lost_occurrences([QUARTER], _quarter_runs(), QUARTER_SINCE,
+                                   datetime(2026, 12, 12, 13, 0, tzinfo=UTC))
+    assert [f.key for f in found] == ["lost:p-1:2026-12-12T12:15:00+00:00",
+                                      "lost:p-1:2026-12-12T12:30:00+00:00"]
+
+
+@pytest.mark.parametrize("meta", [
+    {"trigger_request": {"table_ids": ["t-1"]}},
+    {"trigger_request": {"table_ordinals": [0]}},
+    {"backfill_campaign_id": "c-1"},
+    {"scheduled_readiness": {"occurrence": "2026-12-12T09:30:00+00:00"}},
+])
+def test_only_a_run_the_scheduler_folds_into_serves_other_occurrences(meta):
+    found = audit.lost_occurrences([QUARTER], _quarter_runs(**meta), QUARTER_SINCE,
+                                   datetime(2026, 12, 12, 12, 40, tzinfo=UTC))
+    assert "lost:p-1:2026-12-12T09:45:00+00:00" in {f.key for f in found}
+
+
+def test_a_waiting_retry_or_a_run_of_another_day_serves_nothing():
+    retry = _quarter_runs()
+    retry[0]["is_retry"] = True
+    found = audit.lost_occurrences([QUARTER], retry, QUARTER_SINCE, datetime(2026, 12, 12, 12, 40, tzinfo=UTC))
+    assert "lost:p-1:2026-12-12T09:45:00+00:00" in {f.key for f in found}
+
+    # 23:45 on 12/12 in Vietnam, still waiting after midnight: 13/12 is another run date.
+    late = _waiting(1300, "2026-12-12T16:45:00+00:00", datetime(2026, 12, 12, 16, 45, 20, tzinfo=UTC))
+    found = audit.lost_occurrences([QUARTER], [late], datetime(2026, 12, 12, 16, 40, tzinfo=UTC),
+                                   datetime(2026, 12, 12, 17, 31, tzinfo=UTC))
+    assert [f.key for f in found] == ["lost:p-1:2026-12-12T17:00:00+00:00"]

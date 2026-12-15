@@ -49,9 +49,16 @@ def _normal_daily(expression):
 
 
 def _automatic(run, by_id, visited=None):
+    """Whether the run does an automatic job's own work.
+
+    Besides the automatic triggers, an operator's re-run of a failed automatic
+    run: it finishes that run's work for the same day (seven jobs re-run by
+    hand after a sink incident otherwise stayed "failed" all day).
+    A manual run of its own, a T0 or a history reload still does not count.
+    """
     meta = _metadata(run)
     trigger = str(run.get("triggered_by") or "").lower()
-    if trigger not in AUTOMATIC:
+    if trigger not in AUTOMATIC and trigger != "manual":
         return False
     text = " ".join(str(value or "") for value in (
         run.get("run_scope"), run.get("scope"), run.get("trigger_reason"),
@@ -64,7 +71,9 @@ def _automatic(run, by_id, visited=None):
                     or request.get("backfill_tables") or run.get("scope") == "backfill"
                     or str(run.get("run_scope") or "").lower() == "backfill")
     parent_id = str(run.get("parent_run_id") or "")
-    if trigger == "auto_retry":
+    if trigger in {"auto_retry", "manual"}:
+        # The collector marks a retry that reloads exactly its parent's slice
+        # (`_automatic_retry_slice`, `_manual_retry_slice`).
         if backfill and not run.get("backfill_is_retry_slice"):
             return False
         seen = set() if visited is None else visited
@@ -82,7 +91,8 @@ def _identity(run, by_id, visited=None):
     meta = _metadata(run)
     explicit = _datetime(run.get("scheduled_occurrence") or meta.get("scheduled_occurrence")
                          or (meta.get("scheduled_readiness") or {}).get("occurrence"))
-    if explicit is not None and run.get("triggered_by") != "auto_retry":
+    # A retry, automatic or by hand, does its parent's occurrence.
+    if explicit is not None and run.get("triggered_by") not in ("auto_retry", "manual"):
         return explicit
     parent_id = str(run.get("parent_run_id") or "")
     seen = set() if visited is None else visited
@@ -99,7 +109,7 @@ def _retry_day_matches(run, by_id, selected_day):
     """A new automatic retry must not repurpose yesterday's manual/data work."""
     allowed_days = selected_day if isinstance(selected_day, set) else {selected_day}
     seen = set()
-    while run.get("triggered_by") == "auto_retry":
+    while run.get("triggered_by") in ("auto_retry", "manual"):
         parent_id = str(run.get("parent_run_id") or "")
         if not parent_id or parent_id in seen or len(seen) > 32:
             return False
@@ -109,6 +119,34 @@ def _retry_day_matches(run, by_id, selected_day):
         if parent_day is not None and parent_day not in allowed_days:
             return False
     return True
+
+
+def _cycle_settled(pipe, at, tz):
+    """Tables a start-condition table's schedule does not owe at ``at``, with why.
+
+    The scheduler's rule (`readiness_schedule_gate`, `shared_period`) for a
+    table with a start condition whose slice several occurrences in a row
+    load: while a later occurrence loads the same slice, a source not ready
+    yet is asked once and the table is left to it. The cycle's last
+    occurrence still owes it. Without this, a monthly slice loaded on one of
+    its evenings kept every other evening's report waiting for that table,
+    and the day never closed. Whether the source has finished the slice is
+    the scheduler's to ask; the report reads only what was collected.
+    """
+    from types import SimpleNamespace
+
+    from app.modules.pipeline.readiness_template import shared_period
+
+    cron = pipe.get("cron_expression")
+    out = {}
+    for tid, info in (pipe.get("cycle_tables") or {}).items():
+        if not cron:
+            break
+        table = SimpleNamespace(sync_mode=info.get("sync_mode"), watermark_initial=info.get("watermark_initial"),
+                                watermark_value_kind=info.get("watermark_value_kind"))
+        if shared_period(table, cron, at.astimezone(tz))[1]:
+            out[str(tid)] = "lát cắt này còn được nạp ở các lượt sau trong kỳ, khi nguồn sẵn sàng"
+    return out
 
 
 def _snapshot_delay(pipe):
@@ -320,8 +358,10 @@ def build_daily_jobs(
 
     An automatic legacy run with today's business date can serve its unique
     scheduled time without an exact historical scheduler identifier. Manual,
-    T0 and standalone backfill activity never contributes to this view. An
-    automatic subset retry can repair its automatic parent's same data.
+    T0 and standalone backfill activity never contributes to this view, except
+    an operator's re-run of a failed automatic run. An automatic subset retry
+    can repair its automatic parent's same data. A table the scheduler leaves
+    to a later occurrence of the same slice is not owed yet (`_cycle_settled`).
     """
     _aware(now, "now")
     if max_snapshot_age_seconds < 0 or default_deadline_minutes < 0:
@@ -410,7 +450,8 @@ def build_daily_jobs(
             result = {"state": "not_due" if times else "unknown", "tables": [], "tables_ready": 0,
                       "tables_expected": len(pipe.get("table_ids") or ["__pipeline__"]), "run_ids": [], "recovered": False}
         else:
-            result = _evaluate_occurrence(pipe, {}, latest, grouped[latest], now, deployment, default_deadline_minutes)
+            result = _evaluate_occurrence(pipe, {}, latest, grouped[latest], now, deployment, default_deadline_minutes,
+                                          settled=_cycle_settled(pipe, latest, tz))
             if result["state"] == "missing" and any(at == latest for at, _ in ambiguous):
                 result["state"] = "unknown"
             if any(run.get("waiting_readiness") for run in grouped[latest]) and result["state"] in {"missing", "unknown"}:
@@ -435,6 +476,10 @@ def build_daily_jobs(
             "overdue": bool(deadline and now >= deadline and result["state"] not in {"ready", "not_due"}),
             "tables": result["tables"], "tables_ready": result["tables_ready"], "tables_expected": result["tables_expected"],
             "run_ids": result["run_ids"], "recovered": result["recovered"],
+            # Who brought a failed job back: the platform, or someone re-running it by hand.
+            "recovered_by": ("manual" if any(str(r.get("triggered_by") or "").lower() == "manual"
+                                             for r in grouped[latest]) else "auto")
+                            if latest and result["recovered"] else None,
             "run_number": grouped[latest][-1].get("run_number") if latest and grouped[latest] else None,
             "depends_on_pipeline_id": pipe.get("depends_on_pipeline_id"),
             "source_wait": source_wait,

@@ -100,6 +100,67 @@ def _automatic_retry_slice(run: dict[str, Any], all_runs: dict[str, dict[str, An
     return False
 
 
+def _manual_retry_slice(run: dict[str, Any], all_runs: dict[str, dict[str, Any]],
+                        tables: Mapping[str, dict[str, Any]], pipe: dict[str, Any], tz: ZoneInfo) -> bool:
+    """An operator's re-run of a failed scheduled run that reloads exactly its slice.
+
+    Catch-up runs after a sink incident name, per table, the range the failed
+    run was asked to load. An operator could ask for any range, so each one
+    must be the slice the table's own watermark gives for the scheduled root's
+    day; anything else is a history reload.
+    """
+    if run.get("triggered_by") != "manual" or not run.get("parent_run_id"):
+        return False
+    request = _json(_json(run.get("run_metadata", run.get("metadata"))).get("trigger_request"))
+    entries = request.get("backfill_tables")
+    if request.get("backfill_from") or not isinstance(entries, list) or not entries:
+        return False
+    seen = {str(run["id"])}
+    current = run
+    for _ in range(64):
+        parent_id = str(current.get("parent_run_id") or "")
+        if not parent_id:
+            break
+        if parent_id in seen:
+            return False
+        seen.add(parent_id)
+        current = all_runs.get(parent_id)
+        if current is None or str(current.get("pipeline_id")) != str(run["pipeline_id"]):
+            return False
+        if current.get("triggered_by") not in {"schedule", "event", "reconcile", "auto_retry", "manual"}:
+            return False
+    else:
+        return False
+    meta = _json(current.get("run_metadata", current.get("metadata")))
+    root_request = _json(meta.get("trigger_request"))
+    if (current.get("triggered_by") not in {"schedule", "event", "reconcile"}
+            or root_request.get("backfill_from") or root_request.get("backfill_tables")
+            or meta.get("scope") == "backfill" or meta.get("run_scope") == "backfill"):
+        return False
+    occurrence = _time(meta.get("scheduled_occurrence") or _json(meta.get("scheduled_readiness")).get("occurrence"))
+    if occurrence is None:
+        return False
+    from types import SimpleNamespace
+
+    from app.modules.pipeline.readiness_template import window_of_table
+
+    day = occurrence.astimezone(tz).date()
+    for entry in entries:
+        table = tables.get(str((entry or {}).get("table_id"))) if isinstance(entry, dict) else None
+        if table is None or str(table.get("pipeline_id")) != str(run["pipeline_id"]):
+            return False
+        try:
+            window = window_of_table(SimpleNamespace(
+                sync_mode=table.get("sync_mode") or pipe.get("sync_mode"),
+                watermark_initial=table.get("watermark_initial"),
+                watermark_value_kind=table.get("watermark_value_kind")), run_date=day)
+        except Exception:  # noqa: BLE001 — a slice that cannot be worked out proves nothing
+            return False
+        if window is None or (str(entry.get("backfill_from")), str(entry.get("backfill_to"))) != tuple(map(str, window)):
+            return False
+    return True
+
+
 def _config(pipe: dict[str, Any], tables: list[dict[str, Any]]) -> dict[str, Any]:
     snapshot = _json(pipe.get("snapshot_config"))
     direct = snapshot.get("kind") in {"snapshot_ssh", "hrm_snapshot"} and snapshot.get("operating_mode", "direct") == "direct"
@@ -404,6 +465,20 @@ def normalize_digest_snapshot(
         table_list = sorted(by_pipeline[str(pipe["id"])], key=lambda t: t.get("ordinal") or 0)
         normalized = _config(pipe, table_list)
         normalized["start_conditions"] = checks_by_pipeline.get(str(pipe["id"]), [])
+        # What the scheduler reads to leave a start-condition table to another
+        # occurrence of its slice (`etl_daily_jobs._cycle_settled`).
+        conditions = normalized["start_conditions"]
+        gated_whole = any(c["table_id"] is None for c in conditions)
+        gated_own = {c["table_id"] for c in conditions if c["table_id"]}
+        cycle_tables = {
+            str(t["id"]): {"sync_mode": t.get("sync_mode") or pipe.get("sync_mode"),
+                           "watermark_initial": t.get("watermark_initial"),
+                           "watermark_value_kind": t.get("watermark_value_kind")}
+            for t in table_list
+            if gated_whole or str(t["id"]) in gated_own
+        }
+        if cycle_tables and normalized["table_ids"] != ["__pipeline__"]:
+            normalized["cycle_tables"] = cycle_tables
         normalized["revisions"] = []
         ordered_revisions = sorted(by_revision[str(pipe["id"])], key=lambda r: (
             _time(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc), int(r.get("version") or 0),
@@ -479,7 +554,8 @@ def normalize_digest_snapshot(
                                      or meta.get("scope") == "backfill" or meta.get("run_scope") == "backfill")
         output["backfill_is_retry_slice"] = bool(request.get("backfill_tables") and not request.get("backfill_from")
                                                  and meta.get("scope") != "backfill" and meta.get("run_scope") != "backfill"
-                                                 and _automatic_retry_slice(run, raw_run_by_id))
+                                                 and (_automatic_retry_slice(run, raw_run_by_id)
+                                                      or _manual_retry_slice(run, raw_run_by_id, current_tables, pipe, tz)))
         if output["is_backfill"] and not output["backfill_is_retry_slice"]:
             output["scope"] = "backfill"
         if meta.get("scope") is not None:
