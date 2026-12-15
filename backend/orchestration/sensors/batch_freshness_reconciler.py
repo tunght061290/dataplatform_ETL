@@ -36,6 +36,12 @@ Bounded deliberately:
 * Attempts spaced out, longer each time, so a short outage on the source
   cannot use up the whole budget within minutes.
 * Source-busy and in-flight refusals defer without consuming an attempt.
+* The lake catalog down is not the pipeline's fault: a reload started while
+  the Iceberg REST catalog does not answer cannot write anything, and a few
+  of them spend an occurrence's whole budget before it is back, so every gap
+  then has to be started by hand. No reload starts while the catalog does
+  not answer; when it answers again, every gap is reloaded at the next tick
+  with its budget intact, and the run pools space them out.
 * A table whose start condition (readiness check) still fails is not reloaded:
   the run would wait out its check and fail, as three blind catch-ups did for
   every late BI flag (01/11/2026). The condition is probed every
@@ -90,6 +96,7 @@ _TRIGGERED_BY = "reconcile"
 # source is late by hours and a half-hourly look is plenty.
 _SOURCE_POLL = timedelta(minutes=30)
 _SOURCE_PROBE_PREFIX = "dp:reconcile:source-probe:"
+_PROBE_TIMEOUT_SEC = 30.0
 
 _START_CONDITIONS_SQL = """
 SELECT t.id AS table_id, t.ordinal, COALESCE(t.sync_mode, p.sync_mode) AS sync_mode,
@@ -128,12 +135,34 @@ async def _fetch_schedules() -> list[dict[str, Any]]:
                       FROM pipeline_table_runs ptr
                      WHERE ptr.pipeline_table_id = pt.id
                        AND ptr.status = 'success') AS last_success_at,
+                   -- A success nobody started by hand — or a re-run by hand
+                   -- of a run the schedule started (its parent chain reaches
+                   -- a schedule/event/reconcile run of this pipeline), which
+                   -- loads that run's own work. A reload of history
+                   -- (backfill_from) never counts.
                    (SELECT max(ptr.finished_at)
                       FROM pipeline_table_runs ptr
                       JOIN pipeline_runs r ON r.id = ptr.run_id
                      WHERE ptr.pipeline_table_id = pt.id
                        AND ptr.status = 'success'
-                       AND r.triggered_by <> 'manual') AS automatic_success_at,
+                       AND (r.triggered_by <> 'manual'
+                            OR (r.parent_run_id IS NOT NULL
+                                AND COALESCE(r.metadata->'trigger_request'->>'backfill_from', '') = ''
+                                AND EXISTS (
+                                    WITH RECURSIVE chain AS (
+                                        SELECT a.id, a.parent_run_id, a.pipeline_id, a.triggered_by, 1 AS depth
+                                          FROM pipeline_runs a
+                                         WHERE a.id = r.parent_run_id
+                                        UNION ALL
+                                        SELECT b.id, b.parent_run_id, b.pipeline_id, b.triggered_by, c.depth + 1
+                                          FROM pipeline_runs b
+                                          JOIN chain c ON b.id = c.parent_run_id
+                                         WHERE c.depth < 10
+                                    )
+                                    SELECT 1 FROM chain
+                                     WHERE chain.pipeline_id = r.pipeline_id
+                                       AND chain.triggered_by IN ('schedule', 'event', 'reconcile')
+                                )))) AS automatic_success_at,
                    pt.created_at       AS joined_at,
                    (SELECT count(*) FROM pipeline_runs r
                      WHERE r.pipeline_id = p.id
@@ -235,7 +264,10 @@ def owed_occurrence(
 
 
 def _automatic_success(row: dict[str, Any]) -> Optional[datetime]:
-    """Latest success from a run nobody started by hand.
+    """Latest success from a run nobody started by hand, or from a re-run by
+    hand of a run the schedule started. A pipeline whose first scheduled runs
+    all failed on a sink incident, and whose catch-ups were re-runs by hand,
+    was otherwise never caught up by this sensor.
 
     Rows built without the column (older callers, tests of other rules) fall
     back to any success, which is what the check used before.
@@ -399,6 +431,37 @@ async def _attempts_since(pipeline_id: str, due_at: datetime) -> int:
         await conn.close()
 
 
+async def _catalog_ready() -> tuple[bool, str]:
+    """Whether the Iceberg REST catalog every load writes through answers.
+
+    Any answer below 500 counts: a refused token or a missing warehouse is a
+    configuration problem the runs will report, not an outage to wait out.
+    No answer within the timeout, a closed connection or a 5xx means down.
+    pyiceberg's REST client has no timeout, so the probe calls the catalog's
+    config endpoint itself.
+    """
+    import httpx
+
+    url = f"{settings.ICEBERG_REST_URI.rstrip('/')}/v1/config"
+    headers = (
+        {"Authorization": f"Bearer {settings.ICEBERG_REST_TOKEN}"}
+        if settings.ICEBERG_REST_TOKEN else {}
+    )
+    try:
+        async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT_SEC) as client:
+            resp = await client.get(
+                url, params={"warehouse": settings.ICEBERG_REST_WAREHOUSE},
+                headers=headers,
+            )
+    except httpx.TimeoutException:
+        return False, f"không trả lời trong {int(_PROBE_TIMEOUT_SEC)} giây"
+    except httpx.HTTPError as exc:
+        return False, str(exc)[:200] or type(exc).__name__
+    if resp.status_code >= 500:
+        return False, f"HTTP {resp.status_code}"
+    return True, ""
+
+
 async def _last_attempt_at(pipeline_id: str, due_at: datetime) -> Optional[datetime]:
     """When this occurrence's latest reconcile run ended (or started, if live)."""
     conn = await asyncpg.connect(run_db.asyncpg_dsn())
@@ -552,6 +615,18 @@ async def _run() -> dict[str, int]:
     now = datetime.now(ZoneInfo(settings.APP_TIMEZONE))
     candidates = _behind(await _fetch_schedules(), now)
     summary["behind"] = len(candidates)
+    if candidates:
+        ready, why = await _catalog_ready()
+        if not ready:
+            # Nothing would load; try again next tick without spending an
+            # attempt, and go the moment it answers.
+            summary["deferred"] += len(candidates)
+            logger.warning(
+                "freshness_reconcile_lake_catalog_down",
+                behind=len(candidates), reason=why,
+                pipelines=[candidate["name"] for candidate in candidates][:12],
+            )
+            return summary
     for candidate in candidates:
         attempts = await _attempts_since(
             candidate["pipeline_id"], candidate["due_at"]

@@ -20,6 +20,16 @@ from app.core.config import settings
 from app.services.batch_schedule import previous_occurrence
 from orchestration.sensors import batch_freshness_reconciler as rec
 
+
+@pytest.fixture(autouse=True)
+def _catalog_answers(monkeypatch):
+    # The loop asks the lake catalog first; the suite has none. Its own tests:
+    # test_reconcile_rerun_and_catalog_outage.py.
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(rec, "_catalog_ready", AsyncMock(return_value=(True, "")))
+
+
 TZ = ZoneInfo(settings.APP_TIMEZONE)
 DAILY_0330 = "30 3 * * *"
 
@@ -357,6 +367,9 @@ async def test_a_retry_too_soon_after_the_last_is_deferred_not_spent(
     monkeypatch.setattr(
         rec, "_last_attempt_at", AsyncMock(return_value=now - timedelta(minutes=minutes_ago))
     )
+    # No start condition: the test is about spacing, not the source (and the
+    # suite's database has no tables outside a db_session test).
+    monkeypatch.setattr(rec, "_start_conditions", AsyncMock(return_value=[]))
     enqueue = AsyncMock(return_value="run-1")
     monkeypatch.setattr(rec, "_enqueue", enqueue)
 
