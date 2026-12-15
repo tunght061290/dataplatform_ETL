@@ -66,6 +66,17 @@ export default function RunsTab({ pipelineId, selectedRunId, onSelectRun }: Prop
       <CardHeader className="space-y-3">
         <CardTitle className="text-base">
           {t('pipelines.detail.runs.totalRuns', { n: total })}
+          {/* The page lives in the URL and the pager sits below the table:
+              without this, page 2 looked like "newest first starts at 10:45". */}
+          {totalPages > 1 && (
+            <span
+              className={`ml-2 text-sm font-normal tabular-nums ${
+                page > 1 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
+              }`}
+            >
+              · {t('pipelines.detail.runs.page', { page, total: totalPages })}
+            </span>
+          )}
         </CardTitle>
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs">

@@ -284,7 +284,17 @@ export default function PipelineDetailPage() {
       if (manual) setIsRefreshing(false);
     }
   }, [id, qc]);
-  const onRefresh = () => { void refreshAll(true); };
+  const onRefresh = () => {
+    // Back to the newest runs: a refresh kept the run history on the page
+    // in the URL, so it never showed the runs that had just finished. Only
+    // the button does this; the automatic refresh leaves the page alone.
+    if (searchParams.has('runPage')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('runPage');
+      setSearchParams(next, { replace: true });
+    }
+    void refreshAll(true);
+  };
   // The whole page refreshes itself — every 10 s while a run is in flight,
   // every 30 s otherwise — and only while the tab is visible. Operators used
   // to sit on a stale page until they thought of the "Làm mới" button.
