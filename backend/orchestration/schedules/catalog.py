@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from app.core.config import settings
 from app.models.catalog import CatalogCrawlRun
 from app.models.connection import Connection
+from app.services.catalog_crawler import CRAWLABLE_DB_TYPES
 from app.modules.settings.service import SettingsService
 
 
@@ -75,10 +76,14 @@ def _due_fire_time(cron: str, tick_time: datetime) -> datetime | None:
 async def _emit_run_requests(session: AsyncSession, fire_time: datetime) -> list[RunRequest]:
     """Per-tick: lấy source connections + tạo crawl_run pending + RunRequest."""
     requests: list[RunRequest] = []
-    # Connection.roles là ARRAY(String) — '@>' contains check
+    # Connection.roles là ARRAY(String) — '@>' contains check. Only types the
+    # crawler reads: a snapshot_folder/file source failed its run every night.
     conns = (
         await session.execute(
-            select(Connection).where(Connection.roles.contains(["source"]))
+            select(Connection).where(
+                Connection.roles.contains(["source"]),
+                Connection.db_type.in_(CRAWLABLE_DB_TYPES),
+            )
         )
     ).scalars().all()
     if not conns:

@@ -19,6 +19,7 @@ from app.repositories.catalog_repository import (
     SourceTableCacheRepository,
 )
 from app.repositories.connection_repository import ConnectionRepository
+from app.services.catalog_crawler import CRAWLABLE_DB_TYPES
 from app.services.catalog_service import CatalogService
 
 
@@ -32,6 +33,7 @@ async def main() -> int:
             await db.execute(
                 select(Connection)
                 .where(Connection.roles.any("source"))
+                .where(Connection.db_type.in_(CRAWLABLE_DB_TYPES))
                 .order_by(Connection.db_type, Connection.name)
             )
         ).scalars().all()

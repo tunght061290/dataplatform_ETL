@@ -76,6 +76,29 @@ async def test_consecutive_ticks_in_one_process_both_emit_crawls(db_session, adm
 
 
 @pytest.mark.asyncio
+async def test_scan_skips_sources_the_crawler_cannot_read(db_session, admin_user, monkeypatch):
+    """15/12/2026: a snapshot_folder source failed its catalog run every
+    night ("catalog_crawler chưa support db_type=snapshot_folder")."""
+    conn, _ = await _add_sources(db_session, admin_user)
+    ct, iv = encrypt_password("pwd")
+    folder = Connection(
+        name="sched_folder", slug="sched_folder", db_type="snapshot_folder", host="sftp",
+        port=22, database_name="", username="u", encrypted_password=ct, password_iv=iv,
+        roles=["source"], created_by=admin_user.id, last_test_status="untested",
+        extra={"kind": "snapshot_folder"},
+    )
+    db_session.add(folder)
+    await db_session.commit()
+    monkeypatch.setattr(settings, "CATALOG_SCHEDULE_ENABLED", True)
+    monkeypatch.setattr(settings, "CATALOG_SCHEDULE_CRON", "0 2 * * *")
+
+    requests = await asyncio.to_thread(catalog_sync_schedule, _tick_at(2, 0))
+    ids = {r.tags["connection_id"] for r in requests}
+    assert str(conn.id) in ids
+    assert str(folder.id) not in ids
+
+
+@pytest.mark.asyncio
 async def test_disabled_flag_skips_the_tick(monkeypatch):
     monkeypatch.setattr(settings, "CATALOG_SCHEDULE_ENABLED", False)
     monkeypatch.setattr(settings, "CATALOG_SCHEDULE_CRON", "*/5 * * * *")

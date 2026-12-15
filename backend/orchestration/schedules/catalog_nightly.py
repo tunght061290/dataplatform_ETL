@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.catalog import CatalogCrawlRun
 from app.models.connection import Connection
+from app.services.catalog_crawler import CRAWLABLE_DB_TYPES
 
 
 async def _emit_nightly_run_requests() -> list[RunRequest]:
@@ -24,7 +25,10 @@ async def _emit_nightly_run_requests() -> list[RunRequest]:
     async with AsyncSessionLocal() as session:
         conns = (
             await session.execute(
-                select(Connection).where(Connection.roles.contains(["source"]))
+                select(Connection).where(
+                    Connection.roles.contains(["source"]),
+                    Connection.db_type.in_(CRAWLABLE_DB_TYPES),
+                )
             )
         ).scalars().all()
 

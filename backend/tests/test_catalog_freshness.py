@@ -454,3 +454,26 @@ async def test_snapshot_failure_suppresses_new_tables_diff(
     assert result["tables_crawled"] == 2
     assert fired["n"] == 0
     assert result["new_tables"] == []
+
+
+@pytest.mark.asyncio
+async def test_sources_without_a_catalog_are_never_crawled(
+    db_session: AsyncSession, src_conn: Connection, monkeypatch
+):
+    """15/12/2026: a snapshot_folder source reached catalog_sync_op and failed
+    there. Manual refresh refuses it up front; the lazy paths skip it."""
+    from app.core.exceptions import ValidationException
+
+    src_conn.db_type = "snapshot_folder"
+    await db_session.commit()
+    launched = {"n": 0}
+
+    async def _launch(*a, **kw):
+        launched["n"] += 1
+        return "dagster-run-xyz"
+
+    monkeypatch.setattr("app.services.catalog_service._launch_dagster_job", _launch)
+    with pytest.raises(ValidationException, match="snapshot_folder"):
+        await _svc(db_session).trigger_refresh(src_conn.id)
+    assert await _svc(db_session).trigger_refresh_if_stale(src_conn.id) is None
+    assert launched["n"] == 0

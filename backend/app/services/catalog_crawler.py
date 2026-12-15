@@ -43,7 +43,11 @@ from app.services.catalog_oracle_views import (
 
 logger = structlog.get_logger()
 
-_SUPPORTED = {"postgresql", "mysql", "oracle", "sqlserver"}
+# The connection types this module can read a catalog from. Every crawl
+# trigger (schedules, manual refresh, post-test auto-crawl) filters on it, so
+# a file/snapshot source never becomes a catalog run that can only fail.
+CRAWLABLE_DB_TYPES = frozenset({"postgresql", "mysql", "oracle", "sqlserver"})
+_SUPPORTED = CRAWLABLE_DB_TYPES
 _MYSQL_SYS_SCHEMAS = ("mysql", "information_schema", "performance_schema", "sys")
 _SQLSERVER_SYS_SCHEMAS = (
     "sys", "INFORMATION_SCHEMA", "guest", "db_owner", "db_accessadmin",

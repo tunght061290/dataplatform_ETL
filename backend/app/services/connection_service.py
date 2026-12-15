@@ -428,10 +428,12 @@ class ConnectionService:
         # ngay sau đó (mirror Fivetran/Airbyte UX). Chỉ áp dụng cho source
         # connection (sink không cần catalog). Fire-and-forget: KHÔNG await
         # crawl, KHÔNG cản trả Test response. Skip nếu cache còn tươi.
+        from app.services.catalog_crawler import CRAWLABLE_DB_TYPES
+
         if (
             result.success
             and "source" in (locked.roles or [])
-            and locked.db_type in {"postgresql", "oracle", "mysql", "sqlserver"}
+            and locked.db_type in CRAWLABLE_DB_TYPES
         ):
             try:
                 from app.repositories.catalog_repository import (

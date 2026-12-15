@@ -33,7 +33,7 @@ from app.repositories.catalog_repository import (
 )
 from app.repositories.connection_repository import ConnectionRepository
 from app.repositories.pipeline_table_repository import PipelineTableRepository
-from app.services.catalog_crawler import crawl_source
+from app.services.catalog_crawler import CRAWLABLE_DB_TYPES, crawl_source
 from app.services.catalog_oracle_views import VIEW, include_views
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -111,6 +111,11 @@ class CatalogService:
         if not conn:
             raise NotFoundException(
                 f"Connection {connection_id} không tồn tại"
+            )
+        if conn.db_type not in CRAWLABLE_DB_TYPES:
+            raise ValidationException(
+                f"Kết nối loại {conn.db_type} không có danh mục bảng để quét; "
+                "chỉ quét được nguồn PostgreSQL, MySQL, Oracle, SQL Server."
             )
 
         # [SAFETY 2026-06-02] crawl_filter.schema_includes là TÙY CHỌN để thu
@@ -247,6 +252,8 @@ class CatalogService:
         # (đường manual KHÔNG đi qua đây). Tránh test connection / mở catalog vô
         # tình bắn 1 query ALL_TAB_COLUMNS nặng vào DB nguồn.
         conn = await self.conn_repo.get_by_id(connection_id)
+        if conn and conn.db_type not in CRAWLABLE_DB_TYPES:
+            return None  # nothing to crawl; trigger_refresh would refuse it
         if conn and (conn.crawl_filter or {}).get("auto_crawl_disabled"):
             logger.info(
                 "catalog_autocrawl_skip_heavy_source",

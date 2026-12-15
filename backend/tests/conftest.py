@@ -26,8 +26,8 @@ def _isolate_from_production() -> None:
 
     External systems are pointed at a closed local port for the same reason:
     the suite runs on the API container's network, so an unmocked call to
-    StarRocks, SeaTunnel, Redis or the Iceberg catalog would otherwise reach
-    the live one. Failing fast is the intended outcome.
+    StarRocks, SeaTunnel, Redis, the Iceberg catalog or Dagster would otherwise
+    reach the live one. Failing fast is the intended outcome.
     """
     configured = os.environ.get("DATABASE_URL", "")
     test_url = os.environ.get("TEST_DATABASE_URL") or (
@@ -63,6 +63,11 @@ def _isolate_from_production() -> None:
         "ICEBERG_REST_URI": f"http://{closed}",
         "STARROCKS_FE_HTTP_HOST": closed.split(":")[0],
         "STARROCKS_FE_HTTP_PORT": closed.split(":")[1],
+        # Inside a stack container the default is the live webserver: a test
+        # that tested a source connection launched a real catalog_sync_job
+        # there (19 failed runs in Dec 2026, for connections that existed
+        # only in the test DB).
+        "DAGSTER_GRAPHQL_URL": f"http://{closed}/graphql",
     }.items():
         os.environ[key] = value
 
