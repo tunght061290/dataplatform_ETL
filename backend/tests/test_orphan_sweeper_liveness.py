@@ -98,7 +98,7 @@ async def _mk_run(
     return rid
 
 
-async def _sweep(db) -> set:
+async def _sweep(db, *, dagster_known=True, queued_run_ids=(), queued_dagster_ids=()) -> set:
     res = await db.execute(
         text(_SWEEP_SQL),
         {
@@ -114,6 +114,9 @@ async def _sweep(db) -> set:
             "stuck_label": (
                 f"stuck in-flight >{STUCK_INFLIGHT_THRESHOLD_MIN} min"
             ),
+            "dagster_known": dagster_known,
+            "queued_run_ids": [str(r) for r in queued_run_ids],
+            "queued_dagster_ids": [str(r) for r in queued_dagster_ids],
         },
     )
     return {row[0] for row in res.fetchall()}
@@ -226,3 +229,100 @@ async def test_a_queued_run_waiting_for_its_source_is_not_reaped(db_session):
     reaped = await _sweep(db_session)
     assert waiting not in reaped
     assert abandoned in reaped
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "queued"])
+async def test_a_run_whose_job_is_still_in_the_dagster_queue_is_not_reaped(db_session, status):
+    """11/12/2026: a jammed run queue kept a daily full load's job waiting
+    over 30 minutes, and the sweeper marked the run orphaned — the day's load
+    lost to a queue. A job Dagster still holds in its queue has no worker that
+    could have died; it is waiting for a slot."""
+    pid = await _mk_pipeline(db_session)
+    by_id = await _mk_run(db_session, pid, status=status, started_min_ago=45)
+    by_job = await _mk_run(db_session, pid, status=status, started_min_ago=45)
+    job_id = str(uuid.uuid4())
+    await db_session.execute(
+        text("UPDATE pipeline_runs SET dagster_run_id=:j WHERE id=:id"),
+        {"j": job_id, "id": str(by_job)},
+    )
+    abandoned = await _mk_run(db_session, pid, status=status, started_min_ago=45)
+    reaped = await _sweep(
+        db_session, queued_run_ids=[by_id], queued_dagster_ids=[job_id],
+    )
+    assert by_id not in reaped
+    assert by_job not in reaped
+    assert abandoned in reaped
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_queue_leaves_queued_runs_for_the_next_tick(db_session):
+    """Reaping blind is what lost the loads; waiting one tick costs nothing.
+    Other branches (dead running runs) are not held back."""
+    pid = await _mk_pipeline(db_session)
+    queued = await _mk_run(db_session, pid, status="queued", started_min_ago=45)
+    dead = await _mk_run(
+        db_session, pid, status="running", started_min_ago=40, heartbeat_min_ago=20,
+    )
+    reaped = await _sweep(db_session, dagster_known=False)
+    assert queued not in reaped
+    assert dead in reaped
+
+
+class _Run:
+    def __init__(self, run_id, tags=None, run_config=None):
+        self.run_id = run_id
+        self.tags = tags or {}
+        self.run_config = run_config or {}
+
+
+class _Record:
+    def __init__(self, run):
+        self.dagster_run = run
+
+
+class _Instance:
+    def __init__(self, runs=None, fail=False):
+        self.runs = runs or []
+        self.fail = fail
+        self.filters = None
+
+    def get_run_records(self, filters):
+        if self.fail:
+            raise RuntimeError("storage unavailable")
+        self.filters = filters
+        return [_Record(r) for r in self.runs]
+
+
+def test_queued_jobs_name_their_platform_runs_every_way_they_can():
+    """Scheduler dispatches name the run in op config and run key, API
+    dispatches and ingest jobs in the `pipeline_run_id` tag."""
+    from uuid import NAMESPACE_URL, uuid5
+
+    from dagster import DagsterRunStatus
+
+    from orchestration.sensors.orphan_run_sweeper import _queued_platform_runs
+
+    key = "pipeline-cron-at-p-2026-12-11T01:30:00+00:00"
+    instance = _Instance([
+        _Run("d1", tags={"dagster/run_key": key}, run_config={"ops": {
+            "dispatch_pipeline_trigger": {"config": {"pipeline_run_id": "env-a"}}}}),
+        _Run("d2", tags={"pipeline_run_id": "env-b"}),
+        _Run("d3", run_config={"ops": {
+            "source_readiness_check": {"config": {"pipeline_run_id": "env-c"}}}}),
+    ])
+    platform_ids, dagster_ids = _queued_platform_runs(instance)
+    assert set(platform_ids) == {"env-a", "env-b", "env-c", str(uuid5(NAMESPACE_URL, key))}
+    assert set(dagster_ids) == {"d1", "d2", "d3"}
+    assert set(instance.filters.statuses) == {
+        DagsterRunStatus.QUEUED, DagsterRunStatus.NOT_STARTED, DagsterRunStatus.STARTING,
+    }
+    # STARTED stays with the heartbeat rule: a started job can die.
+    assert DagsterRunStatus.STARTED not in instance.filters.statuses
+
+
+def test_an_unreadable_queue_is_reported_as_unknown():
+    from orchestration.sensors.orphan_run_sweeper import _queued_platform_runs
+
+    assert _queued_platform_runs(_Instance(fail=True)) is None
+    assert _queued_platform_runs(_Instance([])) == ([], [])

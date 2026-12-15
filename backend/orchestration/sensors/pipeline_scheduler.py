@@ -107,6 +107,53 @@ async def _persist_scheduled_envelope(
         ))
 
 
+async def _unstarted_scheduled_run(session, pipeline_id, occurrence: str):
+    """The pipeline's scheduled run that has not started reading the source
+    yet and loads the same day as ``occurrence``, if there is one.
+
+    Such a run starts after this occurrence's time, so it already brings the
+    data this occurrence would: a second run is the same work again. Without
+    this, a pipeline on a 15-minute schedule whose run was held up added a
+    run, and a dispatch waiting in a Dagster slot, every 15 minutes; on
+    11/12/2026 four of them filled every slot.
+
+    Only a whole-pipeline run of the schedule's own: a table subset, a retry,
+    a catch-up, a backfill or a person's run serves something else. Only the
+    same day (APP_TIMEZONE), because the run date — the slice of a windowed
+    load — is the occurrence's date. A plain read, no lock: a dispatch can
+    hold the run's row while it prepares, and the scheduler must not wait on
+    it.
+    """
+    rows = (await session.execute(text(
+        """
+        SELECT id, run_number, metadata->>'scheduled_occurrence' AS occurrence
+        FROM pipeline_runs
+        WHERE pipeline_id = :pid
+          AND status IN ('queued', 'pending')
+          AND data_started_at IS NULL
+          AND triggered_by = 'schedule'
+          AND parent_run_id IS NULL
+          AND NOT is_retry
+          AND metadata->'scheduler_run_key' IS NOT NULL
+          AND metadata->'scheduled_occurrence' IS NOT NULL
+          AND metadata->'scheduled_readiness' IS NULL
+          AND metadata->'backfill_campaign_id' IS NULL
+          AND metadata->'trigger_request'->'table_ordinals' IS NULL
+          AND metadata->'trigger_request'->'table_ids' IS NULL
+        ORDER BY created_at DESC
+        """
+    ), {'pid': pipeline_id})).mappings().all()
+    tz = ZoneInfo(settings.APP_TIMEZONE)
+    day = datetime.fromisoformat(occurrence).astimezone(tz).date()
+    for row in rows:
+        try:
+            if datetime.fromisoformat(row['occurrence']).astimezone(tz).date() == day:
+                return row
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 async def _pending_scheduler_requests(session):
     from app.models.pipeline_run import PipelineRun
     rows = (await session.scalars(select(PipelineRun).where(
@@ -268,6 +315,7 @@ async def _collect_due_and_fire(
         "deferred_source": 0,
         "deferred_transient": 0,
         "race_skip": 0,
+        "coalesced": 0,
         "errors": 0,
         "event_due": 0,
         "event_initialized": 0,
@@ -410,6 +458,20 @@ async def _collect_due_and_fire(
                             # nine hours; the run date is that cron time, not
                             # the day the hold let it go.
                             fired = occurrence_at(cron_expr, now).astimezone(timezone.utc).isoformat()
+                            waiting = await _unstarted_scheduled_run(session, pipeline_id, fired)
+                            if waiting is not None:
+                                # The watermark has advanced; the run already
+                                # queued serves this occurrence too.
+                                summary["coalesced"] += 1
+                                logger.info(
+                                    "pipeline_scheduler_coalesced",
+                                    pipeline_id=str(pipeline_id),
+                                    occurrence=fired,
+                                    into_run_id=str(waiting['id']),
+                                    into_run_number=waiting['run_number'],
+                                    into_occurrence=waiting['occurrence'],
+                                )
+                                continue
                             # Keyed by the time that fired. The key used to
                             # name the next time instead, which an edited cron
                             # can share with an older occurrence: `0 18 2,10`
@@ -664,7 +726,8 @@ def pipeline_scheduler(context: SensorEvaluationContext):
         f"initialized={summary['initialized']} "
         f"event_due={summary['event_due']} "
         f"event_initialized={summary['event_initialized']} "
-        f"race_skip={summary['race_skip']} errors={summary['errors']}"
+        f"race_skip={summary['race_skip']} coalesced={summary['coalesced']} "
+        f"errors={summary['errors']}"
     )
     if requests:
         return requests

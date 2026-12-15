@@ -16,7 +16,40 @@ run_coordinator:
   module: dagster._core.run_coordinator
   class: QueuedRunCoordinator
   config:
-    max_concurrent_runs: 4
+    # One pool per kind of run instead of four shared slots. A pipeline
+    # dispatch (pipeline_trigger_job) waits for its source or for the
+    # pipeline's previous run *inside* its run (RetryRequested keeps it
+    # STARTED), so it holds a slot while it waits. With four shared slots, a
+    # slow sink made loads slow, frequent schedules kept dispatching, four
+    # waiting dispatches filled every slot, and the loads they waited for
+    # stayed queued: a deadlock that outlived the slowdown (seen 11/12/2026
+    # on a sibling deployment, 40 minutes without a load). With separate
+    # pools a load never waits behind a dispatch.
+    #   ingest   (dataplatform_pipeline_job)  4 — the same load ceiling as
+    #            before on sources, SeaTunnel and the lake
+    #   dispatch (pipeline_trigger_job)       4
+    #   catalog  (scheduled crawls)           2
+    # The total is the sum of the pools, so every pool can always fill its
+    # own slots; untagged jobs (sweeps, cleanups) are short and wait on
+    # nothing. Each run costs ~200-400 MB in the daemon (DAGSTER_MEM_LIMIT,
+    # 8G by default). Pools are set on the jobs (`@job(tags={"dp/slot": ...})`),
+    # so every launch path is covered.
+    max_concurrent_runs: 10
+    # Manual batch runs must not sit in the default multi-second dequeue
+    # cadence. One second keeps API→worker latency bounded without busy-spin.
+    dequeue_interval_seconds: 1
+    tag_concurrency_limits:
+      - key: "dp/slot"
+        value: "ingest"
+        limit: 4
+      - key: "dp/slot"
+        value: "dispatch"
+        limit: 4
+      # A scheduled crawl queues one run per connection; at most two at a
+      # time still finishes before the loads need the catalog. A manual
+      # "Quét ngay" carries no tag and is not held back.
+      - key: "dp/catalog_sync"
+        limit: 2
 
 # Run monitoring — auto-fail runs stuck in STARTING/CANCELING so a failed
 # launch can't permanently occupy a concurrency slot. The 4-slot Queued

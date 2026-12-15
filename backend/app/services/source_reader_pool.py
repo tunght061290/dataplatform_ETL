@@ -24,9 +24,23 @@ that ends gives its readers back by ending; nothing else has to be released.
 
 A run in flight without a recorded count (started before this) is counted as
 holding the whole budget.
+
+Runs turned away for readers take their turns in the order they were queued
+(14/12/2026). Each waiter asks again every two minutes, and until then the
+one that happened to ask first after the source freed up got it: that
+morning DAILY_LARGE, queued at 08:49, took the source at 08:51
+from DAILY_WIDE, waiting since 08:45, which then waited 35
+minutes more; on 12/12 WIDE gave up after 90 minutes of losing that race. A
+run now leaves the readers to every earlier waiter that could start with
+them (`turns_ahead`), and still starts beside them when there is room for
+both. A smaller run may use readers an earlier waiter cannot use yet, unless
+that waiter has waited half an hour: then nobody behind it starts, so the
+readers come free for it. A waiter counts only while it keeps asking
+(`WAITER_FRESH_SECONDS`), so one whose dispatch died holds nobody back.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 from uuid import UUID
@@ -36,6 +50,18 @@ from sqlalchemy import text
 from app.core.config import settings
 
 IN_FLIGHT = ("pending", "queued", "running", "waiting_source", "canceling")
+
+# A waiter asks again every two minutes (`pipeline_trigger`), after planning
+# that can itself take a minute or two on a slow dictionary. One that has not
+# asked for ten minutes is no longer waiting: its dispatch died, or is itself
+# queued behind other dispatches.
+WAITER_FRESH_SECONDS = 600
+# After half an hour of waiting, nobody behind a waiter starts until it has
+# its readers, even where they would fit beside the runs in flight.
+WAITER_STRICT_AFTER_SECONDS = 1800
+
+# Waits recorded before the need was kept on the run say it in their reason.
+_REASON_NEED_RE = re.compile(r"cần (\d+)")
 
 
 @dataclass(frozen=True)
@@ -113,3 +139,111 @@ async def source_reader_usage(
         used += held
         holders.append(f"{row['name']} #{row['run_number']} ({held} luồng)")
     return used, holders
+
+
+@dataclass(frozen=True)
+class Waiter:
+    """A run on the source that was turned away for readers and asks again."""
+
+    label: str
+    # The readers it needs to start (its largest job).
+    need: int
+    # Readers it holds now: one while it plans an attempt, none in between.
+    holding: int
+    waited_seconds: float
+
+
+@dataclass(frozen=True)
+class Turns:
+    # Readers the earlier waiters that can start now will take first.
+    reserved: int
+    # Those waiters, oldest first.
+    first: tuple[Waiter, ...]
+    # An earlier waiter that cannot start yet and has waited too long for
+    # anyone behind it to start.
+    blocker: Optional[Waiter]
+
+
+def turns_ahead(*, budget: int, used: int, waiters: Iterable[Waiter]) -> Turns:
+    """What the waiters queued before a run claim ahead of it, oldest first.
+
+    ``used`` counts every run in flight but the one asking, including what
+    the waiters hold while they plan.
+    """
+    budget = max(1, int(budget))
+    used = max(0, int(used))
+    reserved = 0
+    first: list[Waiter] = []
+    for waiter in waiters:
+        need = min(max(1, int(waiter.need)), budget)
+        others = used - waiter.holding + reserved
+        if need <= budget - others:
+            reserved += need - waiter.holding
+            first.append(waiter)
+        elif waiter.waited_seconds >= WAITER_STRICT_AFTER_SECONDS:
+            return Turns(reserved=reserved, first=tuple(first), blocker=waiter)
+    return Turns(reserved=reserved, first=tuple(first), blocker=None)
+
+
+def waiter_need(awaiting: Any) -> Optional[int]:
+    """The readers a waiting run asked for, when its wait was for readers."""
+    if not isinstance(awaiting, dict):
+        return None
+    need = awaiting.get("need")
+    if isinstance(need, int) and not isinstance(need, bool) and need > 0:
+        return need
+    if "need" in awaiting:
+        # Recorded by this version: a wait for something other than readers.
+        return None
+    match = _REASON_NEED_RE.search(str(awaiting.get("reason") or ""))
+    return int(match.group(1)) if match else None
+
+
+async def waiters_ahead(
+    session: Any, connection_id: UUID, *, budget: int, run_id: Optional[UUID] = None,
+) -> list[Waiter]:
+    """Runs on this source waiting for readers that were queued before ``run_id``.
+
+    Without ``run_id`` (a run created at its launch) every waiter is ahead.
+    """
+    rows = (await session.execute(text(
+        """
+        SELECT r.run_number, p.name,
+               r.metadata->'awaiting_source' AS awaiting,
+               COALESCE(r.metadata->>'source_claimed', 'true') <> 'false' AS claimed,
+               r.metadata->>'source_readers' AS readers,
+               EXTRACT(EPOCH FROM NOW() - COALESCE(
+                   CAST(r.metadata->'awaiting_source'->>'since' AS timestamptz),
+                   r.created_at)) AS waited
+        FROM pipeline_runs r JOIN pipelines p ON p.id = r.pipeline_id
+        WHERE p.source_connection_id = :connection_id
+          AND r.status = 'queued'
+          AND jsonb_typeof(r.metadata->'awaiting_source') = 'object'
+          AND r.heartbeat_at > NOW() - make_interval(secs => :fresh)
+          AND (CAST(:me AS uuid) IS NULL OR EXISTS (
+              SELECT 1 FROM pipeline_runs m
+              WHERE m.id = CAST(:me AS uuid)
+                AND (r.created_at, r.id) < (m.created_at, m.id)))
+        ORDER BY r.created_at, r.id
+        """
+    ), {
+        "connection_id": connection_id,
+        "fresh": WAITER_FRESH_SECONDS,
+        "me": str(run_id) if run_id else None,
+    })).mappings().all()
+    waiters: list[Waiter] = []
+    for row in rows:
+        need = waiter_need(row["awaiting"])
+        if need is None:
+            continue
+        raw = row["readers"]
+        holding = 0
+        if row["claimed"]:
+            holding = int(raw) if raw is not None and str(raw).isdigit() else budget
+        waiters.append(Waiter(
+            label=f"{row['name']} #{row['run_number']}",
+            need=need,
+            holding=holding,
+            waited_seconds=float(row["waited"] or 0),
+        ))
+    return waiters

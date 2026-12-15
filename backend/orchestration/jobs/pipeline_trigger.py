@@ -194,6 +194,10 @@ async def _mark_waiting_for_source(
     attempt: int,
     message: str,
     max_attempts: int = _SOURCE_BUSY_MAX_RETRIES,
+    *,
+    release_reader: bool = False,
+    reader_wait: bool = False,
+    reader_need: Optional[int] = None,
 ) -> None:
     """Say the queued run is alive and why it has not started.
 
@@ -201,6 +205,17 @@ async def _mark_waiting_for_source(
     heartbeat is fresh; waiting for a source can legitimately take 90. The
     reason is kept on the run so the UI can say "waiting for the source" rather
     than showing a run that is simply stuck.
+
+    A run turned away for want of readers gives back the one it holds while it
+    plans (`release_reader`); its next attempt takes it again. Kept, it counted
+    against every other waiter: on 05/11/2026 five runs of one source each held
+    one and each needed eight of ten, so none could ever start.
+
+    A wait for readers (`reader_wait`) keeps the readers the run needs, or
+    the ones it last asked for when this refusal came before it knew them:
+    runs queued after it leave it its turn (`source_reader_pool.turns_ahead`).
+    Any other wait clears them, so a run that cannot start for another reason
+    holds nobody back.
     """
     if not run_id:
         return
@@ -218,15 +233,26 @@ async def _mark_waiting_for_source(
                         'since', COALESCE(metadata->'awaiting_source'->>'since', NOW()::text),
                         'attempt', $2::int,
                         'max_attempts', $4::int,
-                        'reason', $3::text
+                        'reason', $3::text,
+                        'need', CASE
+                            WHEN $6::boolean AND $7::int IS NOT NULL THEN to_jsonb($7::int)
+                            WHEN $6::boolean AND jsonb_typeof(
+                                metadata->'awaiting_source'->'need') = 'number'
+                            THEN metadata->'awaiting_source'->'need'
+                            ELSE 'null'::jsonb END
                     )
-                )
+                ) || CASE WHEN $5::boolean
+                          THEN jsonb_build_object('source_claimed', false)
+                          ELSE '{}'::jsonb END
             WHERE id = $1::uuid AND status IN ('queued', 'pending')
             """,
             run_id,
             attempt,
             message[:500],
             max_attempts,
+            release_reader,
+            reader_wait,
+            reader_need,
         )
     finally:
         await conn.close()
@@ -372,9 +398,13 @@ def dispatch_pipeline_trigger(
             f"Nguồn đang bận, chờ tới lượt "
             f"({context.retry_number + 1}/{_SOURCE_BUSY_MAX_RETRIES}): {exc}"
         )
+        detail = getattr(exc, "detail", None) or {}
         try:
             asyncio.run(_mark_waiting_for_source(
-                config.pipeline_run_id, context.retry_number + 1, str(exc)
+                config.pipeline_run_id, context.retry_number + 1, str(exc),
+                release_reader=True,
+                reader_wait=bool(detail.get("reader_wait")),
+                reader_need=detail.get("reader_need"),
             ))
         except Exception as touch_exc:  # noqa: BLE001 — the retry matters more
             context.log.warning(f"Không ghi được trạng thái chờ nguồn: {touch_exc}")
@@ -412,6 +442,11 @@ def dispatch_pipeline_trigger(
     return run_id
 
 
-@job(name="pipeline_trigger_job")
+# A dispatch waits for its turn inside its run (RetryRequested keeps the run
+# STARTED), so it holds a Dagster slot while it waits. In a shared pool,
+# waiting dispatches can take every slot while the loads they wait for never
+# start. Its own pool (`dp/slot`, dagster.yaml) means a load never waits
+# behind a dispatch.
+@job(name="pipeline_trigger_job", tags={"dp/slot": "dispatch"})
 def pipeline_trigger_job():
     dispatch_pipeline_trigger()

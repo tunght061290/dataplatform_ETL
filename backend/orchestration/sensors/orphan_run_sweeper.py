@@ -174,9 +174,21 @@ WITH orphans AS (
         -- pipeline_trigger._SOURCE_BUSY_*). Judged by creation time alone it
         -- was reaped at 30 minutes, and the dispatcher, finding it failed,
         -- then dropped that day's load without a word.
+        --
+        -- [2026-12-11] Nor while Dagster still holds the run's job in its
+        -- queue: a queued job is waiting for a slot, not dead, and it touches
+        -- nothing until it starts. On 11/12 (sibling deployment) a jammed
+        -- queue kept two daily loads' jobs waiting over 30 minutes and they
+        -- were reaped here — the day's load lost to a queue. `:dagster_known`
+        -- is false when the queue could not be read: this branch then waits
+        -- for the next tick rather than reaping blind.
         OR  (pr.status IN ('pending','queued')
              AND COALESCE(pr.heartbeat_at, pr.started_at, pr.created_at)
-                 < NOW() - make_interval(mins => :stuck_thr))
+                 < NOW() - make_interval(mins => :stuck_thr)
+             AND CAST(:dagster_known AS boolean)
+             AND NOT (pr.id::text = ANY(CAST(:queued_run_ids AS text[]))
+                      OR COALESCE(pr.dagster_run_id, '')
+                         = ANY(CAST(:queued_dagster_ids AS text[]))))
           )
 ),
 parent_upd AS (
@@ -406,7 +418,61 @@ async def _stop_seatunnel_jobs(job_ids: list, run_ids: Optional[list] = None) ->
     return stopped
 
 
-async def _sweep_once() -> dict[str, int]:
+# Dagster statuses of a job that is waiting to start, not running: it has no
+# worker yet, so it cannot have died, and the coordinator will start it (or
+# fail it, which makes it terminal). STARTED is judged by heartbeat as before.
+_QUEUED_DAGSTER_STATUSES = (
+    DagsterRunStatus.QUEUED,
+    DagsterRunStatus.NOT_STARTED,
+    DagsterRunStatus.STARTING,
+)
+# Ops whose config names the platform run (dispatch and ingest jobs).
+_RUN_ID_CONFIG_OPS = (
+    "dispatch_pipeline_trigger", "source_readiness_check", "ingest_pipeline",
+)
+
+
+def _queued_platform_runs(instance) -> Optional[tuple[list[str], list[str]]]:
+    """Platform runs whose Dagster job is still waiting in the run queue.
+
+    Returns ``(platform run ids, Dagster run ids)``, or None when the queue
+    cannot be read. A queued job names its platform run in one of three
+    places: the `pipeline_run_id` tag (API dispatch, ingest), its op config
+    (scheduler dispatch, ingest), or its run key, from which the scheduler
+    derives the run's id. The run's own `dagster_run_id` is matched too.
+    """
+    from uuid import NAMESPACE_URL, uuid5
+
+    try:
+        records = instance.get_run_records(
+            filters=RunsFilter(statuses=list(_QUEUED_DAGSTER_STATUSES))
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error("orphan_sweeper_queue_read_failed", error=str(exc)[:300])
+        return None
+    platform_ids: set[str] = set()
+    dagster_ids: set[str] = set()
+    for rec in records:
+        run = rec.dagster_run
+        dagster_ids.add(run.run_id)
+        tags = run.tags or {}
+        if tags.get("pipeline_run_id"):
+            platform_ids.add(str(tags["pipeline_run_id"]))
+        if tags.get("dagster/run_key"):
+            platform_ids.add(str(uuid5(NAMESPACE_URL, tags["dagster/run_key"])))
+        ops = (run.run_config or {}).get("ops") or {}
+        for op_name in _RUN_ID_CONFIG_OPS:
+            value = ((ops.get(op_name) or {}).get("config") or {}).get("pipeline_run_id")
+            if value:
+                platform_ids.add(str(value))
+    return sorted(platform_ids), sorted(dagster_ids)
+
+
+async def _sweep_once(
+    queued: Optional[tuple[list[str], list[str]]] = None,
+) -> dict[str, int]:
+    """One sweep. ``queued`` is `_queued_platform_runs`' answer; None (queue
+    unreadable) leaves queued/pending runs alone this tick."""
     summary = {
         "orphans_found": 0,
         "tables_reconciled": 0,
@@ -449,6 +515,9 @@ async def _sweep_once() -> dict[str, int]:
                             f"stuck in-flight >{STUCK_INFLIGHT_THRESHOLD_MIN} "
                             "min (orchestrator died before terminal write)"
                         ),
+                        "dagster_known": queued is not None,
+                        "queued_run_ids": list(queued[0]) if queued else [],
+                        "queued_dagster_ids": list(queued[1]) if queued else [],
                     },
                 )
                 orphan_ids = [row[0] for row in result.fetchall()]
@@ -603,7 +672,9 @@ def orphan_run_sweeper(context: SensorEvaluationContext):
     the orphan threshold.
     """
     try:
-        summary: dict[str, Any] = asyncio.run(_sweep_once())
+        summary: dict[str, Any] = asyncio.run(
+            _sweep_once(_queued_platform_runs(context.instance))
+        )
     except Exception as exc:  # noqa: BLE001
         context.log.error(f"orphan_run_sweeper fatal: {exc}")
         return SkipReason(f"sweeper error: {exc}")

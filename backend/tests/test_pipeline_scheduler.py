@@ -315,3 +315,174 @@ async def test_an_occurrence_added_by_a_cron_edit_gets_its_run(db_session, admin
     assert runs[0].run_metadata['scheduled_occurrence'] == '2026-11-01T11:00:00+00:00'
     assert runs[0].run_metadata['scheduler_run_key'] == f'pipeline-cron-at-{pipe.id}-2026-11-01T11:00:00+00:00'
     assert [r.run_config['ops']['dispatch_pipeline_trigger']['config']['pipeline_run_id'] for r in requests] == [str(runs[0].id)]
+
+
+async def _false_coro() -> bool:
+    return False
+
+
+async def _quarter_hour_pipeline(db_session, admin_user, name, next_run_at):
+    from app.models.connection import Connection
+    from app.models.pipeline import Pipeline
+
+    conn = Connection(name=f'{name}-src', slug=f'{name}-src', db_type='postgresql', host='unreachable', port=5432, database_name='source', username='test', roles=['source'])
+    db_session.add(conn)
+    await db_session.flush()
+    pipe = Pipeline(name=name, source_connection_id=conn.id, source_table='A', sink_table='A', status='active', schedule_type='cron', cron_expression='*/15 * * * *', next_run_at=next_run_at, created_by=admin_user.id)
+    db_session.add(pipe)
+    await db_session.commit()
+    return pipe
+
+
+async def _runs_of(db_session, pipe):
+    from app.models.pipeline_run import PipelineRun
+    from sqlalchemy import select
+
+    return (await db_session.scalars(
+        select(PipelineRun).where(PipelineRun.pipeline_id == pipe.id)
+        .order_by(PipelineRun.run_number)
+        .execution_options(populate_existing=True)
+    )).all()
+
+
+@pytest.mark.asyncio
+async def test_a_held_up_quarter_hour_schedule_keeps_one_run_waiting_not_one_per_tick(db_session, admin_user, monkeypatch):
+    """11/12/2026 (sibling deployment): the sink stalled, runs on a 15-minute
+    schedule were held up, and every tick added another run whose dispatch then waited
+    in a Dagster slot — four of them took every slot. A run that has not
+    started reading yet already brings what a later occurrence of the same day
+    would, so the later occurrence joins it."""
+    from zoneinfo import ZoneInfo
+
+    vn = ZoneInfo('Asia/Ho_Chi_Minh')
+    first = datetime(2026, 12, 11, 8, 30, 5, tzinfo=vn)
+    pipe = await _quarter_hour_pipeline(db_session, admin_user, 'q15-coalesce', datetime(2026, 12, 11, 8, 30, tzinfo=vn))
+
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: first)
+    requests = []
+    await scheduler._collect_due_and_fire(native_requests=requests)
+    runs = await _runs_of(db_session, pipe)
+    assert len(runs) == 1 and runs[0].status == 'queued'
+
+    # 08:45 and 09:00: the 08:30 run is still waiting for its turn.
+    for minute in ((8, 45), (9, 0)):
+        tick = datetime(2026, 12, 11, *minute, 5, tzinfo=vn)
+        monkeypatch.setattr(scheduler, '_now_app_tz', lambda t=tick: t)
+        requests = []
+        summary = await scheduler._collect_due_and_fire(native_requests=requests)
+        assert summary['coalesced'] == 1
+        assert summary['triggered'] == 0
+        await db_session.refresh(pipe)
+        assert pipe.next_run_at > tick
+        runs = await _runs_of(db_session, pipe)
+        assert len(runs) == 1
+        # The waiting run is still offered to Dagster (same run key: deduped).
+        assert [r.run_config['ops']['dispatch_pipeline_trigger']['config']['pipeline_run_id'] for r in requests] == [str(runs[0].id)]
+
+    # A run that has begun reading gets the next occurrence its own run: its
+    # data predates that occurrence.
+    runs[0].status = 'running'
+    from datetime import datetime as _dt
+    runs[0].data_started_at = _dt(2026, 12, 11, 9, 1, tzinfo=vn)
+    await db_session.commit()
+    tick = datetime(2026, 12, 11, 9, 15, 5, tzinfo=vn)
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: tick)
+    summary = await scheduler._collect_due_and_fire(native_requests=[])
+    assert summary['coalesced'] == 0
+    runs = await _runs_of(db_session, pipe)
+    assert len(runs) == 2 and runs[1].status == 'queued'
+    assert runs[1].run_metadata['scheduled_occurrence'] == '2026-12-11T02:15:00+00:00'
+
+
+@pytest.mark.asyncio
+async def test_a_pending_run_not_yet_reading_also_takes_the_occurrence(db_session, admin_user, monkeypatch):
+    """'pending' = prepared, its load job queued in Dagster; nothing read yet."""
+    from zoneinfo import ZoneInfo
+
+    vn = ZoneInfo('Asia/Ho_Chi_Minh')
+    pipe = await _quarter_hour_pipeline(db_session, admin_user, 'q15-pending', datetime(2026, 12, 11, 10, 0, tzinfo=vn))
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: datetime(2026, 12, 11, 10, 0, 5, tzinfo=vn))
+    await scheduler._collect_due_and_fire(native_requests=[])
+    runs = await _runs_of(db_session, pipe)
+    runs[0].status = 'pending'
+    await db_session.commit()
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: datetime(2026, 12, 11, 10, 15, 5, tzinfo=vn))
+    summary = await scheduler._collect_due_and_fire(native_requests=[])
+    assert summary['coalesced'] == 1
+    assert len(await _runs_of(db_session, pipe)) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_occurrence_of_a_new_day_is_never_folded_into_yesterdays_run(db_session, admin_user, monkeypatch):
+    """The run date is the occurrence's date: yesterday's run cuts yesterday's
+    slice, so today's occurrence needs its own run."""
+    from zoneinfo import ZoneInfo
+
+    vn = ZoneInfo('Asia/Ho_Chi_Minh')
+    pipe = await _quarter_hour_pipeline(db_session, admin_user, 'q15-midnight', datetime(2026, 12, 10, 23, 45, tzinfo=vn))
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: datetime(2026, 12, 10, 23, 45, 5, tzinfo=vn))
+    await scheduler._collect_due_and_fire(native_requests=[])
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: datetime(2026, 12, 11, 0, 0, 5, tzinfo=vn))
+    summary = await scheduler._collect_due_and_fire(native_requests=[])
+    assert summary['coalesced'] == 0
+    runs = await _runs_of(db_session, pipe)
+    assert len(runs) == 2
+    assert runs[1].run_metadata['scheduled_occurrence'] == '2026-12-10T17:00:00+00:00'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['manual', 'auto_retry', 'table_subset', 'retry_flag'])
+async def test_only_the_schedules_own_whole_pipeline_run_takes_an_occurrence(db_session, admin_user, monkeypatch, kind):
+    """A person's run, a retry or a table subset serves something else; the
+    occurrence keeps its own run."""
+    from uuid import uuid4
+    from zoneinfo import ZoneInfo
+
+    from app.models.pipeline_run import PipelineRun
+
+    vn = ZoneInfo('Asia/Ho_Chi_Minh')
+    pipe = await _quarter_hour_pipeline(db_session, admin_user, f'q15-{kind}', datetime(2026, 12, 11, 11, 0, tzinfo=vn))
+    meta = {
+        'scheduler_run_key': f'k-{uuid4()}',
+        'scheduled_occurrence': '2026-12-11T03:45:00+00:00',
+        'trigger_request': {'triggered_by': 'schedule', 'reason': 'scheduled run'},
+    }
+    triggered_by, is_retry = 'schedule', False
+    if kind in ('manual', 'auto_retry'):
+        triggered_by = kind
+    elif kind == 'table_subset':
+        meta['trigger_request']['table_ordinals'] = [1]
+    else:
+        is_retry = True
+    db_session.add(PipelineRun(pipeline_id=pipe.id, run_number=1, status='queued', triggered_by=triggered_by, is_retry=is_retry, run_metadata=meta))
+    await db_session.commit()
+    monkeypatch.setattr(scheduler, '_now_app_tz', lambda: datetime(2026, 12, 11, 11, 0, 5, tzinfo=vn))
+    summary = await scheduler._collect_due_and_fire(native_requests=[])
+    assert summary['coalesced'] == 0
+    assert len(await _runs_of(db_session, pipe)) == 2
+
+
+def test_loads_and_dispatches_have_their_own_dagster_slots():
+    """11/12/2026: four dispatches waiting for their turn held all four shared
+    slots and the loads they waited for could not start. A load must never
+    wait behind a dispatch; the load ceiling stays four."""
+    from pathlib import Path
+
+    import yaml
+
+    from orchestration.definitions import dataplatform_pipeline_job
+    from orchestration.jobs.pipeline_trigger import pipeline_trigger_job
+
+    assert dataplatform_pipeline_job.tags.get('dp/slot') == 'ingest'
+    assert pipeline_trigger_job.tags.get('dp/slot') == 'dispatch'
+    # What the sensor path reads (run_tags) and the GraphQL path reads (tags).
+    assert dataplatform_pipeline_job.run_tags.get('dp/slot') == 'ingest'
+    assert pipeline_trigger_job.run_tags.get('dp/slot') == 'dispatch'
+
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / 'orchestration' / 'dagster.yaml').read_text())
+    coord = cfg['run_coordinator']['config']
+    limits = {(l['key'], l.get('value')): l['limit'] for l in coord['tag_concurrency_limits']}
+    assert limits[('dp/slot', 'ingest')] == 4
+    assert limits[('dp/slot', 'dispatch')] >= 1
+    # Every pool can fill its own slots at once.
+    assert coord['max_concurrent_runs'] >= sum(limits.values())

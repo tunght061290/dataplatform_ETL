@@ -75,7 +75,14 @@ from orchestration.sensors.sensor_watchdog import sensor_watchdog
 from orchestration.sensors.runtime_watchdog import runtime_watchdog
 
 
-@job(name=settings.DAGSTER_JOB_NAME, executor_def=in_process_executor)
+# `dp/slot` puts every run of this job in the ingest pool of dagster.yaml,
+# whatever launched it (sensor, API, retry). Job tags are copied onto each
+# run at creation, so no launch path can forget it.
+@job(
+    name=settings.DAGSTER_JOB_NAME,
+    executor_def=in_process_executor,
+    tags={"dp/slot": "ingest"},
+)
 def dataplatform_pipeline_job():
     # The readiness op answers ready=True at once for a pipeline without
     # checks (~50 ms), so it always gates ingest_pipeline.

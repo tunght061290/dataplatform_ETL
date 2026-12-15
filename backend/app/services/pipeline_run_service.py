@@ -148,8 +148,16 @@ def _source_busy_exception(
         f"run #{busy_run.run_number} ({busy_run.status}). Hệ thống "
         "tuần tự hóa các pipeline cùng connection để không vượt "
         "ngân sách JDBC session/I/O đã thống nhất với DBA."
-        + (f" {detail}" if detail else "")
+        + (f" {detail}" if detail else ""),
+        detail=dict(_READER_WAIT),
     )
+
+
+# Carried by a refusal for want of source readers. The dispatch keeps the
+# run's place among the waiters and the readers it needs (`reader_need`,
+# when known) on the run, so later runs leave it its turn
+# (`source_reader_pool.turns_ahead`).
+_READER_WAIT = {"reader_wait": True}
 
 
 
@@ -887,6 +895,7 @@ class PipelineRunService:
 
         Called with the connection row locked, once the run's jobs are known.
         The count is written on the run, which gives it back by ending.
+        Runs queued before it and turned away for readers get theirs first.
         """
         from app.services.codegen.seatunnel_generator import independent_table_jobs
         from app.services.source_reader_pool import (
@@ -894,6 +903,8 @@ class PipelineRunService:
             run_reader_need,
             source_reader_budget,
             source_reader_usage,
+            turns_ahead,
+            waiters_ahead,
         )
 
         independent = bool(independent_table_jobs(pipe)) and len(list(waves)) > 1
@@ -903,11 +914,45 @@ class PipelineRunService:
             self.run_repo.session, pipe.source_connection_id,
             budget=budget, exclude_run_id=exclude_run_id,
         )
-        readers = allocate(budget=budget, used=used, need=need, independent=independent)
-        if readers is None:
+        refusal = {**_READER_WAIT, "reader_need": int(need.floor)}
+        busy = (
+            f"DB nguồn đang dùng {used}/{budget} luồng đọc ({'; '.join(holders[:4])}); "
+            f"lượt này cần {need.floor}"
+        )
+        # Runs queued earlier and turned away for readers go first.
+        turns = turns_ahead(
+            budget=budget, used=used,
+            waiters=await waiters_ahead(
+                self.run_repo.session, pipe.source_connection_id,
+                budget=budget, run_id=exclude_run_id,
+            ),
+        )
+        if turns.blocker is not None:
+            waiter = turns.blocker
             raise SourceConnectionBusyException(
-                f"DB nguồn đang dùng {used}/{budget} luồng đọc ({'; '.join(holders[:4])}); "
-                f"lượt này cần {need.floor} — sẽ chạy khi nguồn trả đủ luồng."
+                f"Nhường nguồn cho {waiter.label} đang chờ "
+                f"{int(waiter.waited_seconds // 60)} phút (cần {waiter.need} luồng): "
+                f"không lượt nào sau nó được chạy trước. {busy} — sẽ chạy khi tới lượt.",
+                detail=refusal,
+            )
+        readers = allocate(
+            budget=budget, used=used + turns.reserved, need=need, independent=independent,
+        )
+        if readers is None:
+            if turns.first and allocate(
+                budget=budget, used=used, need=need, independent=independent,
+            ) is not None:
+                ahead = "; ".join(
+                    f"{w.label} (chờ {int(w.waited_seconds // 60)} phút, cần {w.need} luồng)"
+                    for w in turns.first[:4]
+                )
+                raise SourceConnectionBusyException(
+                    f"Nhường lượt cho run chờ trước trên cùng nguồn: {ahead}. "
+                    f"{busy} — sẽ chạy khi tới lượt.",
+                    detail=refusal,
+                )
+            raise SourceConnectionBusyException(
+                f"{busy} — sẽ chạy khi nguồn trả đủ luồng.", detail=refusal,
             )
         return {
             "source_claimed": True,

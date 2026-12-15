@@ -118,6 +118,8 @@ async def _emit_run_requests(session: AsyncSession, fire_time: datetime) -> list
                     "trigger_source": "schedule",
                     "scheduled_at": now.isoformat(),
                     "cron_fire_time": fire_time.isoformat(),
+                    # dagster.yaml: at most two scheduled crawls at a time.
+                    "dp/catalog_sync": "schedule",
                 },
             )
         )
