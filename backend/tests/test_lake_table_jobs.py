@@ -330,6 +330,25 @@ async def test_the_source_budget_limits_jobs_at_once_in_the_operators_order(monk
 
 
 @pytest.mark.asyncio
+async def test_table_jobs_are_let_in_longest_first_by_their_last_run(monkeypatch):
+    """One job at a time: the table that took longest last time starts first,
+    a never-loaded one before it; ties keep the operator's order."""
+    world = _World(monkeypatch, _waves(5, readers=2), {
+        f"BSS_T{i}": ["RUNNING", "FINISHED"] for i in range(5)
+    }, budget=2)
+    monkeypatch.setattr(settings, "BATCH_TABLE_JOBS_LONGEST_FIRST", True)
+    monkeypatch.setattr(world.st.db, "recent_table_seconds", AsyncMock(return_value={
+        "BSS_T0": 5.0, "BSS_T1": 5.0, "BSS_T2": 90.0, "BSS_T3": 30.0,
+    }))
+    ctx, _ = world.ctx()
+    await world.st._run_all_waves(ctx, world.cfg)
+    assert world.max_running == 1
+    submits = [e[1] for e in world.events if e[0] == "submit"]
+    assert submits == ["BSS_T4", "BSS_T2", "BSS_T3", "BSS_T0", "BSS_T1"]
+    assert world.st.db.mark_terminal.await_args.kwargs["status"] == "success"
+
+
+@pytest.mark.asyncio
 async def test_a_table_needing_more_than_the_budget_still_runs_alone(monkeypatch):
     world = _World(monkeypatch, [_wave("BIG", readers=12), _wave("SMALL", readers=1)], {
         "BIG": ["RUNNING", "FINISHED"], "SMALL": ["FINISHED"],

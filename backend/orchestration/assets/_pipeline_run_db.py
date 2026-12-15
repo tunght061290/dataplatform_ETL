@@ -1942,6 +1942,47 @@ async def close_table_runs(
         await conn.close()
 
 
+async def recent_table_seconds(
+    pipeline_id: str, run_id: str, tables: list[str], *, runs: int = 10,
+) -> dict[str, float]:
+    """Seconds each table's read and load took in its latest successful run.
+
+    Looks at the pipeline's last ``runs`` runs only (two weeks at most), so the
+    cost stays bounded whatever the history. Keys are upper-case base names; a
+    table with no successful run among them is absent.
+    """
+    names = sorted({str(t).upper() for t in tables if t})
+    if not names:
+        return {}
+    conn = await asyncpg.connect(asyncpg_dsn())
+    try:
+        rows = await conn.fetch(
+            """
+            WITH recent AS (
+                SELECT id FROM pipeline_runs
+                WHERE pipeline_id = $1::uuid AND id <> $2::uuid
+                  AND created_at > NOW() - INTERVAL '14 days'
+                ORDER BY created_at DESC
+                LIMIT $4
+            )
+            SELECT DISTINCT ON (upper(tr.sink_table)) upper(tr.sink_table) AS sink_table,
+                   EXTRACT(EPOCH FROM (tr.finished_at - tr.started_at)) AS seconds
+            FROM pipeline_table_runs tr JOIN recent r ON r.id = tr.run_id
+            WHERE tr.status = 'success'
+              AND tr.started_at IS NOT NULL AND tr.finished_at IS NOT NULL
+              AND upper(tr.sink_table) = ANY($3::text[])
+            ORDER BY upper(tr.sink_table), tr.finished_at DESC
+            """,
+            pipeline_id, run_id, names, int(runs),
+        )
+    finally:
+        await conn.close()
+    return {
+        str(r["sink_table"]): max(float(r["seconds"] or 0), 0.0)
+        for r in rows
+    }
+
+
 async def close_unstarted_table_runs(run_id: str, status: str, error_message: str) -> int:
     """Close the tables no table job closed: never started, or left open by a stop."""
     conn = await asyncpg.connect(asyncpg_dsn())

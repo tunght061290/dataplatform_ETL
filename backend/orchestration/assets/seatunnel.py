@@ -3132,8 +3132,8 @@ async def _run_table_jobs(
 ) -> dict[str, Any]:
     """Load each table as a job of its own, side by side, each done when it is.
 
-    The run's one-time setup runs first. Then table jobs start in the
-    operator's order while the source has readers to spare
+    The run's one-time setup runs first. Then table jobs start longest
+    first (`_table_job_start_order`) while the source has readers to spare
     (`table_job_reader_budget`, at most `BATCH_TABLE_JOBS_MAX_PARALLEL` jobs),
     and each is published the moment it finishes. A failed table fails
     alone; the run ends `partial_success` when others landed — the way dbt
@@ -3159,6 +3159,10 @@ async def _run_table_jobs(
         f"{len(waves)} bảng, mỗi bảng một job: tối đa {max_parallel} job cùng lúc, "
         f"{budget} luồng đọc nguồn"
     )
+    # Admission is first come, first served, so the order the jobs are let in
+    # is the order they get readers in. Each keeps its own index: labels,
+    # ordinals and outcomes are unchanged.
+    order = await _table_job_start_order(context, cfg, waves)
     admission = asyncio.Condition()
     watermark_lock = asyncio.Lock()
     canceled = asyncio.Event()
@@ -3178,7 +3182,7 @@ async def _run_table_jobs(
         def admitted() -> bool:
             if canceled.is_set():
                 return True
-            if state["next"] != index:
+            if state["next"] >= len(order) or order[state["next"]] != index:
                 return False
             # A table needing more than the whole budget still runs, alone.
             return state["running"] < max_parallel and (
@@ -3251,6 +3255,69 @@ async def _run_table_jobs(
         context, cfg, outcomes, errors, started_ts, canceled=canceled.is_set(),
         job_totals=job_totals,
     )
+
+
+async def _table_job_start_order(
+    context: OpExecutionContext, cfg: IngestPipelineConfig, waves: list[str],
+) -> list[int]:
+    """The order to start a run's table jobs in: longest first.
+
+    A run lasts as long as its last table. Started in the operator's order, a
+    long table listed last starts when the others are done and runs alone at
+    the end (a sibling deployment, 09/12/2026: a 684k-row table, 26th of 26,
+    started at 2'09" and ended the run at 3'15"). Started first, it runs while
+    the short ones share the other slots. Each table is ranked by how long its
+    read and load took in its latest successful run; a table with no such run
+    goes first, as it may be large. Any failure to rank keeps the operator's
+    order.
+    """
+    natural = list(range(len(waves)))
+    if len(waves) < 2 or not settings.BATCH_TABLE_JOBS_LONGEST_FIRST:
+        return natural
+    try:
+        sinks: dict[int, list[str]] = {
+            index: [
+                _gate.base_table_name(t).upper()
+                for t in (_gate.wave_sink_tables(hocon) or [])
+            ]
+            for index, hocon in enumerate(waves)
+        }
+        seconds = await asyncio.wait_for(
+            db.recent_table_seconds(
+                cfg.pipeline_id, cfg.pipeline_run_id,
+                [t for names in sinks.values() for t in names],
+            ),
+            timeout=15,
+        ) or {}
+    except Exception as exc:  # noqa: BLE001 — ordering is an optimisation
+        context.log.warning(f"Không xếp được thứ tự bảng, giữ thứ tự cấu hình: {exc}")
+        return natural
+    if not seconds:
+        # No history at all (a new pipeline): nothing to rank by.
+        return natural
+
+    def estimate(index: int) -> Optional[float]:
+        known = [seconds[t] for t in sinks[index] if t in seconds]
+        if not sinks[index] or len(known) < len(sinks[index]):
+            return None  # a table never loaded: possibly the largest
+        return max(known)
+
+    estimates = {index: estimate(index) for index in natural}
+    order = sorted(
+        natural,
+        key=lambda i: (estimates[i] is not None, -(estimates[i] or 0.0), i),
+    )
+    if order != natural:
+        head = ", ".join(
+            f"{'/'.join(sinks[i]) or i + 1} "
+            f"({'chưa có lần trước' if estimates[i] is None else f'{estimates[i]:.0f}s'})"
+            for i in order[:5]
+        )
+        context.log.info(
+            "Thứ tự chạy: bảng lâu nhất (theo lần chạy trước) bắt đầu trước — "
+            f"{head}{' …' if len(order) > 5 else ''}"
+        )
+    return order
 
 
 async def _finish_table_jobs_run(

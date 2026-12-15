@@ -200,6 +200,11 @@ class Settings(BaseSettings):
     # Table jobs in flight at once, whatever the source allows (AWS DMS loads
     # 8 tables per task by default, Qlik Replicate 5).
     BATCH_TABLE_JOBS_MAX_PARALLEL: int = 8
+    # Start a run's table jobs longest first (by each table's latest
+    # successful read + load), not in the operator's order: a long table
+    # listed last ran alone at the end of every run. Tables never loaded go
+    # first. False keeps the operator's order.
+    BATCH_TABLE_JOBS_LONGEST_FIRST: bool = True
     # Reserved input for the weighted-wave coordinator.  It is published to
     # the UI/config contract now, but must not be treated as an execution
     # guarantee until the coordinator submits table subsets as separate waves.
