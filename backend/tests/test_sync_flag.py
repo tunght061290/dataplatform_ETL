@@ -410,6 +410,58 @@ def test_a_snapshot_run_flags_each_current_table():
     assert bad["DIFF_COUNT"] == -1 and "không khớp" in bad["ERROR_MESSAGE"]
 
 
+def _people_run(status, selected):
+    return _run(
+        run_status=status, run_started_at=_utc(16, 0, 1), run_finished_at=_utc(16, 14, 6),
+        pipeline_name="People snapshot", source_system="PEOPLE",
+        run_error="1 file lỗi — team: out of memory",
+        metadata={"source_code": "PEOPLE", "target_database": "raw_daily", "selected_tables": selected,
+                  "table_reconciliation": [
+                      {"table": "department", "matched": True, "source_rows": 10, "current_rows": 10},
+                      {"table": "employee", "matched": True, "source_rows": 20, "current_rows": 20},
+                  ]},
+    )
+
+
+def test_a_failed_snapshot_owes_its_unloaded_files_a_failed_attempt():
+    """One file of a snapshot failed out of memory; its table had no attempt
+    at all, so its history never showed the failure."""
+    run = _people_run("failed", ["department", "employee", "team"])
+    attempts = {a.values["TARGET_TABLE"]: a.values for a in sf._snapshot_attempts(run, DAY)}
+    lost = attempts["PEOPLE_PUBLIC_TEAM"]
+    assert (lost["STATUS"], lost["FLAG_DONE"], lost["SOURCE_COUNT"]) == ("FAILED", 0, None)
+    assert "out of memory" in lost["ERROR_MESSAGE"]
+    assert len(attempts) == 3
+    # A successful run owes nothing for files it did not reconcile.
+    ok = _people_run("success", ["department", "employee", "team"])
+    assert len(sf._snapshot_attempts(ok, DAY)) == 2
+
+
+def test_the_snapshot_table_list_prefers_the_files_found():
+    assert sf._snapshot_tables({"selected_tables": ["a", "b", "a"], "table_reconciliation": [{"table": "a"}]}) == ["a", "b"]
+    assert sf._snapshot_tables({"selected_tables": [], "table_reconciliation": [{"table": "x"}, {"bad": 1}]}) == ["x"]
+    assert sf._snapshot_tables({}) == []
+
+
+@pytest.mark.asyncio
+async def test_a_retry_of_some_files_does_not_shrink_the_snapshot_table_list():
+    """A retry of one file listed only that file, and the flags of every other
+    table of the snapshot were pruned. The list comes from a whole-snapshot run."""
+    import inspect
+
+    source = inspect.getsource(sf._scheduled)
+    assert "'selected_files'" in source and "jsonb_array_length" in source
+    snapshot = {
+        "name": "PEOPLE_DAILY_SNAPSHOT", "source_system": "PEOPLE", "pipeline_created_at": _vn(1, 9),
+        "snapshot_config": json.dumps({"kind": "snapshot_ssh", "operating_mode": "direct",
+                                       "expected_windows": ["1200", "2300"], "source_code": "PEOPLE"}),
+        "last_meta": json.dumps({"run_scope": "all_files", "selected_tables": ["a", "b", "c"],
+                                 "table_reconciliation": [{"table": "a"}, {"table": "b"}]}),
+    }
+    out = await sf._scheduled(_SchedConn([], snapshots=[snapshot]), [date(2026, 10, 19)])
+    assert {key[0] for key in out} == {"PEOPLE_PUBLIC_A", "PEOPLE_PUBLIC_B", "PEOPLE_PUBLIC_C"}
+
+
 def test_a_running_snapshot_has_no_end_yet():
     attempts = sf._snapshot_attempts(_snapshot_run(status="running"), DAY)
     assert {a.values["STATUS"] for a in attempts} == {"RUNNING"}

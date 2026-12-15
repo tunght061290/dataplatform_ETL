@@ -553,13 +553,20 @@ async def test_each_table_flag_is_written_when_it_starts_and_when_it_ends(monkey
     ctx, _ = world.ctx()
     await world.st._run_all_waves(ctx, world.cfg)
     writes = world.flag_writes
-    t0 = [w for w in writes if w[0] == ("BSS_T0",)]
-    t1 = [w for w in writes if w[0] == ("BSS_T1",)]
+
+    # Requests made while a write is pending join it (`_flag_sync`), so one
+    # write may carry several tables: follow each table through the writes
+    # that include it.
+    def seen(table):
+        return [(i, w[1][table]) for i, w in enumerate(writes) if w[0] and table in w[0]]
+
+    t0, t1 = seen("BSS_T0"), seen("BSS_T1")
     # Started (RUNNING), then ended with the table's own outcome.
-    assert t0[0][1] == {"BSS_T0": "running"} and t0[-1][1] == {"BSS_T0": "success"}
-    assert t1[-1][1] == {"BSS_T1": "failed"}
-    # T0's final flag was written before T1 ended: it did not wait for the run.
-    assert writes.index(t0[-1]) < writes.index(t1[-1])
+    assert t0[0][1] == "running" and t0[-1][1] == "success"
+    assert t1[-1][1] == "failed"
+    # T0's final flag was written no later than T1's: it did not wait for the run.
+    assert t0[-1][0] <= t1[-1][0]
+    assert t0[-1][0] < len(writes) - 1
     # And the run ends with one write of all its tables, unstarted ones included.
     assert writes[-1][0] is None
 

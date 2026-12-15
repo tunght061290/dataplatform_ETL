@@ -2883,23 +2883,53 @@ _RUN_TOTAL_KEYS = ("rows_read", "rows_written", "rows_errored", "bytes_read", "b
 # events happened: each rebuilds its rows from the records as they stand when
 # it starts, so a table's "started" write can never overtake its "finished".
 _flag_chain: Optional[asyncio.Task] = None
+# The write queued behind the one in progress, not started yet: what it will
+# cover ({run_id: tables, None = all of the run's}) and its event loop.
+_flag_queued: Optional[dict[str, Any]] = None
 
 
 def _flag_sync(run_id: str, tables: Optional[list[str]] = None) -> None:
-    """Write the sync flags of these tables (all of the run's when None), in order."""
-    global _flag_chain
+    """Write the sync flags of these tables (all of the run's when None), in order.
+
+    One write at a time; a request made while one is in progress joins the
+    write queued behind it rather than queuing one more. That write reads the
+    records when it starts, after every request it took, so the order holds.
+    One write per table used to queue faster than writes finished: a 26-table
+    run every 15 minutes left 26 writes of ~8 s each, and its process ran 3½
+    minutes past its last table, holding a Dagster run slot, only to write
+    them.
+    """
+    global _flag_chain, _flag_queued
     previous = _flag_chain
     loop = asyncio.get_running_loop()
     if previous is not None and previous.get_loop() is not loop:
         previous = None  # left by an earlier event loop
+    queued = _flag_queued
+    if queued is not None and queued["loop"] is loop:
+        scope: dict[str, Optional[set[str]]] = queued["runs"]
+        if tables is None:
+            scope[run_id] = None
+        elif run_id not in scope:
+            scope[run_id] = set(tables)
+        elif scope[run_id] is not None:
+            scope[run_id].update(tables)
+        return
+    entry: dict[str, Any] = {
+        "loop": loop, "runs": {run_id: None if tables is None else set(tables)},
+    }
+    _flag_queued = entry
 
     async def _write() -> None:
+        global _flag_queued
         if previous is not None:
             try:
                 await previous
             except BaseException:  # noqa: BLE001 — one write never blocks the next
                 pass
-        await _sync_flag.sync_runs([run_id], tables)
+        if _flag_queued is entry:
+            _flag_queued = None  # from here on, a request queues the next write
+        for rid, scope in entry["runs"].items():
+            await _sync_flag.sync_runs([rid], None if scope is None else sorted(scope))
 
     _flag_chain = asyncio.ensure_future(_write())
 

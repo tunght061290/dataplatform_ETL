@@ -170,9 +170,17 @@ class Attempt:
 
 
 def _base(name: str) -> str:
+    return _base_of(str(name or ""))
+
+
+@functools.lru_cache(maxsize=65536)
+def _base_of(name: str) -> str:
+    # A pure function of the name, asked hundreds of thousands of times per
+    # flag write (every metadata key of every table run): 2.7 s of regex for
+    # one 26-table pipeline that runs every 15 minutes.
     from orchestration.assets._source_session_gate import base_table_name
 
-    return base_table_name(str(name or "")).upper()
+    return base_table_name(name).upper()
 
 
 def _table_entry(mapping: dict, table: str) -> dict:
@@ -282,9 +290,11 @@ def _days_served(tr: asyncpg.Record, meta: dict, root_meta: dict, data_date: dat
 
 def _build_attempt(
     tr: asyncpg.Record, run: asyncpg.Record, data_date: date, intents: dict,
-    root_meta: Optional[dict] = None,
+    root_meta: Optional[dict] = None, *, meta: Optional[dict] = None,
 ) -> Attempt:
-    meta = _json(run["metadata"])
+    # ``meta`` is the run's metadata already parsed, shared read-only by its
+    # table runs (`collect_attempts`); parsed here when not given.
+    meta = _json(run["metadata"]) if meta is None else meta
     table = str(tr["sink_table"] or "").upper()
     status = _STATUS.get(str(tr["status"] or "").lower(), str(tr["status"] or "").upper())
     window = _table_entry(meta.get("ingest_windows") or {}, table)
@@ -444,19 +454,47 @@ def _with_stand_ins(attempt: Attempt) -> list[Attempt]:
 
 
 
+def _snapshot_tables(meta: dict) -> list[str]:
+    """The tables a snapshot run covered: the files it found, else those it reconciled."""
+    found = [str(name) for name in (meta.get("selected_tables") or []) if name]
+    if found:
+        return list(dict.fromkeys(found))
+    items = meta.get("table_reconciliation")
+    return list(dict.fromkeys(
+        str(item["table"]) for item in (items if isinstance(items, list) else [])
+        if isinstance(item, dict) and item.get("table")
+    ))
+
+
 def _snapshot_attempts(run: asyncpg.Record, data_date: date) -> list[Attempt]:
     """A snapshot pipeline's run (HRM): one attempt per table of its reconciliation.
 
     It loads raw, current and history tables itself and records each table's
     counts in ``metadata.table_reconciliation``, not in table runs. The flag
     names the current table, the one consumers read.
+
+    A run that failed or was cancelled also owes an attempt for each file it
+    found but did not reconcile: a run that lost one file to an out-of-memory
+    error otherwise left nothing about it in that table's history.
     """
     meta = _json(run["metadata"])
     items = meta.get("table_reconciliation")
+    run_status = _STATUS.get(str(run["run_status"] or "").lower(), str(run["run_status"] or "").upper())
+    if run_status in ("FAILED", "CANCELED"):
+        reconciled = {
+            str(item["table"]).casefold() for item in (items if isinstance(items, list) else [])
+            if isinstance(item, dict) and item.get("table")
+        }
+        missing = [
+            {"table": name, "_unloaded": True}
+            for name in (meta.get("selected_tables") or [])
+            if name and str(name).casefold() not in reconciled
+        ]
+        if missing:
+            items = [*(items if isinstance(items, list) else []), *missing]
     if not isinstance(items, list):
         return []
     code = str(meta.get("source_code") or "").upper()
-    run_status = _STATUS.get(str(run["run_status"] or "").lower(), str(run["run_status"] or "").upper())
     started, ended = run["run_started_at"], run["run_finished_at"]
     if run_status in ("RUNNING", "QUEUED"):
         ended = None
@@ -469,6 +507,8 @@ def _snapshot_attempts(run: asyncpg.Record, data_date: date) -> list[Attempt]:
         matched = item.get("matched")
         status = run_status
         error = None
+        if item.get("_unloaded"):
+            error = (str(run.get("run_error") or "") or "Lượt snapshot dừng trước khi nạp bảng này.")[:4000]
         if run_status == "SUCCESS" and matched is False:
             status, error = "FAILED", "Số dòng nguồn và đích không khớp sau khi nạp snapshot"
         source = _int(item.get("source_rows"))
@@ -776,15 +816,24 @@ async def collect_attempts(conn: asyncpg.Connection, run_ids: Iterable[str]) -> 
         intents[(str(row["run_id"]), row["base_table"])] = row
     out = []
     with_tables: set[str] = set()
+    # A run's metadata is parsed once for all its table runs, not once per
+    # table run: it carries per-table maps for every table of the run, so
+    # parsing it per table run cost O(tables²) — 4.2 s of the 7.2 s each flag
+    # write of a 26-table pipeline took. Read-only below.
+    metas: dict[str, dict] = {}
     for tr in await conn.fetch(_TABLE_RUN_SQL, list(runs)):
         run = runs.get(str(tr["run_id"]))
         if run is None:
             continue
-        with_tables.add(str(run["id"]))
-        day, root_meta = chains[str(run["id"])]
+        rid = str(run["id"])
+        with_tables.add(rid)
+        day, root_meta = chains[rid]
         if tr.get("is_source_set"):
             day = _source_set_flag_day(run.get("pipeline_cron"), day)
-        out += _with_stand_ins(_build_attempt(tr, run, day, intents, root_meta))
+        meta = metas.get(rid)
+        if meta is None:
+            meta = metas[rid] = _json(run["metadata"])
+        out += _with_stand_ins(_build_attempt(tr, run, day, intents, root_meta, meta=meta))
 
     def snapshot(run: asyncpg.Record) -> bool:
         return bool(run.get("is_snapshot")) or "table_reconciliation" in _json(run["metadata"])
@@ -1031,13 +1080,18 @@ async def _scheduled(
         """
         SELECT p.name, p.snapshot_config, c.name AS source_system,
                p.created_at AS pipeline_created_at,
-               -- The table list comes from the newest run that reconciled at least
-               -- one table: a run that failed before reconciling records an empty
-               -- list, and taking it dropped every HRM table's flags (24/11/2026,
-               -- 38 tables x 2 days pruned on both stores).
+               -- The table list comes from the newest run over the whole snapshot
+               -- that knew its files. A run that failed before reconciling records
+               -- an empty list, and a retry of the failed files only lists those:
+               -- taking either pruned the flags of every other table of the
+               -- snapshot (38 tables x 2 days on both stores, then 37 again).
                (SELECT r.metadata FROM pipeline_runs r WHERE r.pipeline_id = p.id
-                  AND jsonb_typeof(r.metadata->'table_reconciliation') = 'array'
-                  AND jsonb_array_length(r.metadata->'table_reconciliation') > 0
+                  AND r.metadata ? 'table_reconciliation'
+                  AND COALESCE(r.metadata->>'run_scope', 'all_files') <> 'selected_files'
+                  AND ((jsonb_typeof(r.metadata->'selected_tables') = 'array'
+                        AND jsonb_array_length(r.metadata->'selected_tables') > 0)
+                    OR (jsonb_typeof(r.metadata->'table_reconciliation') = 'array'
+                        AND jsonb_array_length(r.metadata->'table_reconciliation') > 0))
                 ORDER BY r.created_at DESC LIMIT 1) AS last_meta
         FROM pipelines p LEFT JOIN connections c ON c.id = p.source_connection_id
         WHERE p.status = 'active' AND jsonb_typeof(p.snapshot_config) = 'object'
@@ -1070,9 +1124,8 @@ async def _scheduled(
                 continue
             last = _json(row["last_meta"])
             code = str(config.get("source_code") or last.get("source_code") or "").upper()
-            for item in last.get("table_reconciliation") or []:
-                if not isinstance(item, dict) or not item.get("table"):
-                    continue
+            for name in _snapshot_tables(last):
+                item = {"table": name}
                 table = f"{code}_PUBLIC_{str(item['table']).upper()}" if code else str(item["table"]).upper()
                 out.setdefault((table, day), {
                     "EXPECTED_START": fire,
