@@ -67,6 +67,7 @@ class SnapshotService:
         source_tables: list[str] | None = None,
         user_id: UUID | None,
         triggered_by: str = "manual",
+        parent_run_id: UUID | None = None,
         window: str | None = None,
         pool=None,
         job_id: str | None = None,
@@ -132,6 +133,7 @@ class SnapshotService:
             status="pending",
             triggered_by=triggered_by,
             triggered_by_user=user_id,
+            parent_run_id=parent_run_id,
             run_metadata={
                 "kind": "snapshot_ssh",
                 "stage": "queued",

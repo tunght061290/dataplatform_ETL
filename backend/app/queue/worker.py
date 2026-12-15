@@ -19,7 +19,11 @@ from app.modules.monitoring.health_checker import health_check_cron, runtime_hea
 from app.queue.pool import _redis_settings  # reuse DB-1 derivation logic
 from app.queue.tasks.audit_logs import index_access_log, index_query_log
 from app.queue.tasks.batch_publish import batch_orphan_table_sweep, batch_publish_healer
-from app.queue.tasks.snapshot_sync import snapshot_window_schedule, run_snapshot_sync
+from app.queue.tasks.snapshot_sync import (
+    run_snapshot_sync,
+    snapshot_failed_retry,
+    snapshot_window_schedule,
+)
 from app.queue.tasks.metadata_backup import metadata_backup
 from app.queue.tasks.period_audit import period_audit
 from app.queue.tasks.sync_flag import sync_flag_audit, sync_flag_maintenance
@@ -96,6 +100,9 @@ class WorkerSettings:
         # Every minute: queue the Snapshot SSH pipelines whose delivery window
         # (plus their configured delay) is now.
         cron(snapshot_window_schedule, second={0}, timeout=60),
+        # Every 5 minutes: auto-retry recently failed direct Snapshot SSH runs
+        # on transient errors (failed files only when known, max 2 attempts).
+        cron(snapshot_failed_retry, minute=set(range(2, 60, 5)), second={15}, timeout=60),
         cron(batch_orphan_table_sweep, minute={17}, second={0}, timeout=300),
         # Every 5 minutes: the recent days' sync flags rebuilt from Postgres;
         # a store is sent only the rows it was not sent yet (new seeds, a

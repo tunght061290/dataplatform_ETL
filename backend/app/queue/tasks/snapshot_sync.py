@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from uuid import UUID
@@ -953,3 +955,380 @@ async def _enqueue_window(ctx: dict, window: str | None = None) -> dict[str, int
 async def snapshot_window_schedule(ctx: dict) -> dict[str, int]:
     """Hourly entry point: queue whichever pipelines deliver at this hour."""
     return await _enqueue_window(ctx)
+
+
+# ── Bounded auto-retry for transient direct Snapshot SSH failures ──────────
+# A lock, a dropped connection or an SSH timeout can fail one file of a
+# snapshot mid-run. Re-running only the failed files after a short backoff
+# heals the snapshot without waiting hours for the next window, while
+# non-transient issues (schema drift, missing or invalid files, auth, a count
+# mismatch) stay failed for an operator to review.
+SNAPSHOT_AUTO_RETRY_MAX_ATTEMPTS = 2
+SNAPSHOT_AUTO_RETRY_BACKOFF_MINUTES: tuple[int, ...] = (10, 20)
+SNAPSHOT_AUTO_RETRY_MAX_AGE_HOURS = 4
+
+_NON_TRANSIENT_MARKERS: tuple[str, ...] = (
+    "schema",
+    "metadata",
+    "drift",
+    "thiếu file",
+    "thiếu cột",
+    "không có file",
+    "không khớp",
+    "manifest",
+    "checksum",
+    "access denied",
+    "authentication",
+    "permission denied",
+    "mật khẩu",
+    "password",
+    "fingerprint",
+    "bị hủy",
+    "canceled",
+    "cancelled",
+    "execution lock",
+    "đang giữ",
+    "đã tồn tại",
+    "bảng đích",
+    "telegram",
+    "không hợp lệ",
+    "sai định dạng",
+    "mismatch",
+    "bảng lệch",
+)
+
+_TRANSIENT_MARKERS: tuple[str, ...] = (
+    # MySQL-protocol (StarRocks) lock and connection errors, as pymysql
+    # renders them: "(code, 'message')".
+    "(1205,",
+    "(1213,",
+    "(1040,",
+    "(2003,",
+    "(2006,",
+    "(2013,",
+    "lock wait timeout",
+    "deadlock",
+    "metadata lock",
+    "lost connection",
+    "server has gone away",
+    "too many connections",
+    "can't connect to mysql",
+    # SSH / SFTP / socket / HTTP / network drops
+    "timed out",
+    "timeout",
+    "connection reset",
+    "broken pipe",
+    "connection refused",
+    "network is unreachable",
+    "temporarily unavailable",
+    "service unavailable",
+    "ssh protocol banner",
+    "unexpected eof",
+    "socket",
+    # Oracle quality-log transient drops
+    "ora-00028",
+    "ora-01555",
+    "ora-03113",
+    "ora-03114",
+    "ora-03135",
+    "ora-12541",
+    "ora-12170",
+    "dpy-4011",
+    "dpy-4024",
+)
+
+_PRE_SNAPSHOT_STAGES = frozenset({
+    "queued", "enqueue", "connecting_source", "discovering_snapshot", None, "",
+})
+
+# MySQL connection errors carry "(using password: YES)" whatever went wrong;
+# a real auth failure still says "access denied", so the boilerplate is not
+# read as a password problem. "metadata lock" is a lock, not metadata.
+_USING_PASSWORD_BOILERPLATE_RE = re.compile(r"\busing password:\s*(?:yes|no)\b")
+
+
+@dataclass(frozen=True)
+class SnapshotRetryPlan:
+    snapshot_key: str | None
+    window: str | None
+    source_tables: list[str] | None
+    force: bool
+    attempt: int
+    parent_run_id: UUID
+
+
+def is_transient_snapshot_error(error_message: str | None) -> bool:
+    """True only when `error_message` clearly indicates a transient infra failure."""
+    msg = (error_message or "").strip().lower()
+    if not msg:
+        return False
+    haystack = _USING_PASSWORD_BOILERPLATE_RE.sub("", msg).replace("metadata lock", "")
+    if any(marker in haystack for marker in _NON_TRANSIENT_MARKERS):
+        return False
+    return any(marker in msg for marker in _TRANSIENT_MARKERS)
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _count_chain_auto_retries(latest_run: Any, recent_runs: list[Any]) -> int:
+    """Count how many `auto_retry` runs are already in `latest_run`'s lineage."""
+    by_id = {r.id: r for r in recent_runs}
+    by_id[latest_run.id] = latest_run
+    count = 0
+    seen: set[Any] = set()
+    cur = latest_run
+    while cur is not None and cur.id not in seen:
+        seen.add(cur.id)
+        if getattr(cur, "triggered_by", None) == "auto_retry":
+            count += 1
+        parent_id = getattr(cur, "parent_run_id", None)
+        cur = by_id.get(parent_id) if parent_id else None
+    return count
+
+
+def plan_snapshot_auto_retry(
+    *,
+    latest_run: Any | None,
+    recent_runs: list[Any],
+    latest_snapshot: Any | None,
+    snapshot_files: list[Any],
+    now: datetime | None = None,
+) -> tuple[SnapshotRetryPlan | None, str]:
+    """Decide whether a failed Snapshot SSH run should be auto-retried now.
+
+    Pure decision function returning ``(plan, reason)``. When ``plan`` is
+    ``None``, ``reason`` explains why no retry was scheduled.
+    """
+    now_utc = _as_utc(now) or datetime.now(timezone.utc)
+    if latest_run is None:
+        return None, "no_runs"
+    if getattr(latest_run, "status", None) != "failed":
+        return None, f"latest_status_{getattr(latest_run, 'status', 'unknown')}"
+    if getattr(latest_run, "triggered_by", None) not in {"schedule", "auto_retry"}:
+        return None, "not_automatic_run"
+    if not is_transient_snapshot_error(getattr(latest_run, "error_message", None)):
+        return None, "non_transient_error"
+
+    failed_at = _as_utc(
+        getattr(latest_run, "finished_at", None)
+        or getattr(latest_run, "created_at", None)
+    )
+    if failed_at is None:
+        return None, "missing_timestamp"
+    age = now_utc - failed_at
+    if age > timedelta(hours=SNAPSHOT_AUTO_RETRY_MAX_AGE_HOURS):
+        return None, "too_old"
+
+    prior_retries = _count_chain_auto_retries(latest_run, recent_runs)
+    next_attempt = prior_retries + 1
+    if next_attempt > SNAPSHOT_AUTO_RETRY_MAX_ATTEMPTS:
+        return None, "max_attempts_reached"
+
+    backoff_idx = min(next_attempt - 1, len(SNAPSHOT_AUTO_RETRY_BACKOFF_MINUTES) - 1)
+    required_wait = timedelta(minutes=SNAPSHOT_AUTO_RETRY_BACKOFF_MINUTES[backoff_idx])
+    if age < required_wait:
+        return None, "cooldown"
+
+    run_meta = getattr(latest_run, "run_metadata", None) or {}
+    run_id_str = str(latest_run.id)
+
+    # Case A: the snapshot was recorded and is this failed run's.
+    if latest_snapshot is not None:
+        snap_meta = getattr(latest_snapshot, "snapshot_metadata", None) or {}
+        snap_done = _as_utc(getattr(latest_snapshot, "completed_at", None))
+        if (
+            getattr(latest_snapshot, "state", None) == "gold_success"
+            and snap_done is not None
+            and snap_done >= failed_at
+        ):
+            return None, "already_succeeded"
+
+        snap_matches_run = (
+            getattr(latest_snapshot, "state", None) == "gold_failed"
+            and (
+                snap_meta.get("run_id") == run_id_str
+                or (snap_meta.get("last_retry") or {}).get("run_id") == run_id_str
+                or run_meta.get("snapshot_key") == latest_snapshot.snapshot_key
+                or run_meta.get("requested_snapshot") == latest_snapshot.snapshot_key
+            )
+        )
+        if snap_matches_run:
+            bad_files = [
+                f.source_table
+                for f in snapshot_files
+                if getattr(f, "state", None) in {"invalid", "missing", "mismatch"}
+            ]
+            if bad_files:
+                return None, "non_transient_file_state"
+            failed_tables = sorted(
+                {
+                    f.source_table
+                    for f in snapshot_files
+                    if getattr(f, "state", None) in {"load_failed", "loading"}
+                }
+            )
+            return (
+                SnapshotRetryPlan(
+                    snapshot_key=latest_snapshot.snapshot_key,
+                    window=None,
+                    source_tables=failed_tables or None,
+                    force=True,
+                    attempt=next_attempt,
+                    parent_run_id=latest_run.id,
+                ),
+                "retry_failed_files" if failed_tables else "retry_failed_snapshot",
+            )
+
+    # Case B: failed before the snapshot was recorded (e.g. an SSH or network
+    # timeout while connecting or discovering the snapshot folder).
+    stage = run_meta.get("stage")
+    if stage not in _PRE_SNAPSHOT_STAGES:
+        return None, f"unmatched_snapshot_stage_{stage}"
+
+    return (
+        SnapshotRetryPlan(
+            snapshot_key=run_meta.get("requested_snapshot") or None,
+            window=run_meta.get("window") or None,
+            source_tables=None,
+            force=False,
+            attempt=next_attempt,
+            parent_run_id=latest_run.id,
+        ),
+        "retry_pre_snapshot",
+    )
+
+
+def auto_retry_job_id(pipeline_id: Any, plan: SnapshotRetryPlan) -> str:
+    """The queue job id of a retry: one per failed run and attempt.
+
+    Not per window: the queue keeps a finished job's result for a day, so a
+    retry of the same window the next day would find yesterday's id taken,
+    and its run would fail to enqueue.
+    """
+    return f"snapshot:auto-retry:{pipeline_id}:{plan.parent_run_id}:a{plan.attempt}"
+
+
+async def snapshot_failed_retry(ctx: dict) -> dict[str, int]:
+    """Periodically auto-retry recently failed direct Snapshot SSH pipelines."""
+    from app.core.database import AsyncSessionLocal
+    from app.models.pipeline_run import PipelineRun
+    from app.models.snapshot import SnapshotFile, SnapshotInstance
+    from app.repositories.connection_repository import ConnectionRepository
+    from app.repositories.pipeline_repository import PipelineRepository
+    from app.repositories.snapshot_repository import SnapshotRepository
+    from app.services.snapshot_service import SnapshotService
+
+    async with AsyncSessionLocal() as session:
+        pipes = (
+            await session.execute(
+                select(Pipeline).where(
+                    Pipeline.status == "active",
+                    Pipeline.snapshot_config.is_not(None),
+                )
+            )
+        ).scalars().all()
+
+    checked = 0
+    queued = 0
+    skipped = 0
+    now_utc = datetime.now(timezone.utc)
+
+    for pipe in pipes:
+        cfg = pipe.snapshot_config if isinstance(pipe.snapshot_config, dict) else {}
+        if cfg.get("kind") not in {"snapshot_ssh", "hrm_snapshot"}:
+            continue
+        if cfg.get("operating_mode") != "direct":
+            continue
+        checked += 1
+        try:
+            async with AsyncSessionLocal() as session:
+                recent_runs = list(
+                    (
+                        await session.execute(
+                            select(PipelineRun)
+                            .where(PipelineRun.pipeline_id == pipe.id)
+                            .order_by(PipelineRun.created_at.desc())
+                            .limit(10)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                latest_run = recent_runs[0] if recent_runs else None
+                latest_snapshot = (
+                    await session.execute(
+                        select(SnapshotInstance)
+                        .where(SnapshotInstance.pipeline_id == pipe.id)
+                        .order_by(SnapshotInstance.observed_at.desc())
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                snap_files: list[SnapshotFile] = []
+                if latest_snapshot is not None:
+                    snap_files = list(
+                        (
+                            await session.execute(
+                                select(SnapshotFile).where(
+                                    SnapshotFile.snapshot_id == latest_snapshot.id
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+
+                plan, reason = plan_snapshot_auto_retry(
+                    latest_run=latest_run,
+                    recent_runs=recent_runs,
+                    latest_snapshot=latest_snapshot,
+                    snapshot_files=snap_files,
+                    now=now_utc,
+                )
+                if plan is None:
+                    skipped += 1
+                    continue
+
+                service = SnapshotService(
+                    SnapshotRepository(session),
+                    PipelineRepository(session),
+                    ConnectionRepository(session),
+                )
+                await service.queue_run(
+                    pipe.id,
+                    snapshot_key=plan.snapshot_key,
+                    force=plan.force,
+                    source_tables=plan.source_tables,
+                    user_id=None,
+                    triggered_by="auto_retry",
+                    parent_run_id=plan.parent_run_id,
+                    window=plan.window,
+                    pool=ctx["redis"],
+                    job_id=auto_retry_job_id(pipe.id, plan),
+                )
+                queued += 1
+                logger.info(
+                    "snapshot_auto_retry_queued",
+                    pipeline_id=str(pipe.id),
+                    pipeline_name=pipe.name,
+                    reason=reason,
+                    snapshot_key=plan.snapshot_key,
+                    source_tables=plan.source_tables,
+                    attempt=plan.attempt,
+                    parent_run_id=str(plan.parent_run_id),
+                )
+        except Exception as exc:  # one pipeline must not block the others
+            skipped += 1
+            logger.warning(
+                "snapshot_auto_retry_skipped",
+                pipeline_id=str(pipe.id),
+                pipeline_name=pipe.name,
+                error=str(exc),
+            )
+
+    return {"checked": checked, "queued": queued, "skipped": skipped}
