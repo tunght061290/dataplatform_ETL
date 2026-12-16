@@ -1,6 +1,6 @@
 """Snapshot SSH contracts shared by the inspector and the Iceberg loader.
 
-A snapshot source (HRM on server 40) delivers one timestamped folder per
+A snapshot source server delivers one timestamped folder per
 window: `information_schema_columns.csv` plus one pipe-delimited CSV per table.
 On the Iceberg lake every source table becomes three tables in one namespace:
 

@@ -34,8 +34,8 @@ from tests.test_snapshot_iceberg_20260925 import META, FakeStaged
 # ── paths and folder names ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize("raw, expected", [
-    (r"F:\FTP\HRM", "/F:/FTP/HRM"),
-    ("F:/FTP/HRM/", "/F:/FTP/HRM"),
+    (r"E:\Exports\HRM", "/E:/Exports/HRM"),
+    ("E:/Exports/HRM/", "/E:/Exports/HRM"),
     ("/data/exports", "/data/exports"),
 ])
 def test_paths_take_the_form_sftp_serves(raw, expected):

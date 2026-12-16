@@ -46,7 +46,7 @@ _SUPPORTED_TEST = {
     "oracle", "sqlserver",
     # [081 / 2026-06-10] non-DB types: file (local/s3), rest_api.
     "file", "rest_api",
-    # Snapshot SSH source (HRM on server 40): authenticate SSH and prove the
+    # Snapshot SSH source (a snapshot source server): authenticate SSH and prove the
     # metadata file can be read. A bare TCP probe is not an operable test.
     "snapshot_folder",
 }

@@ -1,4 +1,4 @@
-"""Snapshot SSH registry (HRM on server 40) for the Iceberg lake.
+"""Snapshot SSH registry (a snapshot source server) for the Iceberg lake.
 
 The models, API and service for Snapshot SSH pipelines were ported with the
 batch work (99b53e0), but the two tables they read and write never were, so a

@@ -33,7 +33,7 @@ SNAPSHOT_RE = re.compile(r"^\d{8}_\d{6}$")
 
 def sftp_path(path: str) -> str:
     """Normalise a configured path for SFTP: forward slashes, and a Windows
-    drive path (`F:\\FTP\\X`, `F:/FTP/X`) in the `/F:/FTP/X` form Windows
+    drive path (`E:\\Exports\\X`, `E:/Exports/X`) in the `/E:/Exports/X` form Windows
     OpenSSH serves."""
     value = (path or "").replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", value):

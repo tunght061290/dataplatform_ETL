@@ -85,7 +85,7 @@ class WorkerSettings:
     functions = [
         index_query_log,
         index_access_log,
-        # Snapshot SSH (HRM on server 40) can wait for a late export and then
+        # Snapshot SSH (a snapshot source server) can wait for a late export and then
         # stream ~760 MB of CSV into Iceberg; never retried automatically.
         func(run_snapshot_sync, timeout=43200, max_tries=1, keep_result=86400),
     ]

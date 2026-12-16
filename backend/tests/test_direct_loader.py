@@ -230,7 +230,7 @@ def test_file_observations_preserve_success_and_pin_error_to_one_csv() -> None:
     prepared = PreparedSnapshot(
         snapshot_key="20260817_120101",
         window="1200",
-        source_path=r"F:\FTP\HRM\20260817_120101",
+        source_path=r"E:\Exports\HRM\20260817_120101",
         metadata=metadata,
         metadata_text=text,
         schema_hash="schema",

@@ -52,9 +52,10 @@ run_coordinator:
         limit: 2
 
 # Run monitoring — auto-fail runs stuck in STARTING/CANCELING so a failed
-# launch can't permanently occupy a concurrency slot. The 4-slot Queued
-# coordinator silently blocked ALL pipeline scheduling for ~11h on
-# 2026-05-29 when stale runs filled every slot. NOTE: DefaultRunLauncher
+# launch can't permanently occupy a concurrency slot. On 2026-05-29 stale
+# runs filled every slot of the queued coordinator (then 4 shared slots,
+# now the pools above) and silently blocked ALL pipeline scheduling for
+# ~11h; a stuck run still holds its pool's slot. NOTE: DefaultRunLauncher
 # has no run-worker health check, so this does NOT reap STARTED runs whose
 # subprocess died — those still need the platform sweeper / manual clear.
 run_monitoring:

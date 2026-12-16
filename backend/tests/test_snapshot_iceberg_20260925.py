@@ -130,7 +130,7 @@ def test_a_header_only_csv_empties_the_tables(monkeypatch):
 def _prepared(tables):
     metadata = {t: META for t in tables}
     states = {f"{t}.csv": RemoteFileState(f"{t}.csv", True, 10, 1) for t in tables}
-    return PreparedSnapshot("20260925_120102", "1200", r"F:\FTP\HRM\20260925_120102",
+    return PreparedSnapshot("20260925_120102", "1200", r"E:\Exports\HRM\20260925_120102",
                             metadata, "", "h", "m", states)
 
 
@@ -176,7 +176,7 @@ def wired(monkeypatch):
     return state
 
 
-SOURCE = loader.SnapshotSourceConfig("h", 22, "u", "p", r"F:\FTP\HRM", "fp")
+SOURCE = loader.SnapshotSourceConfig("h", 22, "u", "p", r"E:\Exports\HRM", "fp")
 TARGET = SnapshotTargetConfig(database="raw", source_code="HRM")
 
 

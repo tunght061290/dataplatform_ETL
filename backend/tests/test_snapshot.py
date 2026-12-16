@@ -24,20 +24,20 @@ async def _admin_token(client: AsyncClient) -> str:
 
 def _connection_payload() -> dict:
     return {
-        "name": "HRM server 40 snapshot",
-        "slug": "hrm_server_40",
+        "name": "HRM snapshot source",
+        "slug": "hrm_snapshot_source",
         "db_type": "snapshot_folder",
-        "host": "10.0.0.40",
+        "host": "192.0.2.40",
         "port": 22,
         "database_name": "",
-        "username": "tunght",
+        "username": "snapshot_reader",
         "password": "ssh-test-secret",
         "roles": ["source"],
-        "description": "Direct source on server 40",
+        "description": "Direct snapshot source",
         "extra": {
             "kind": "snapshot_folder",
-            "remote_base_path": r"F:\FTP\HRM",
-            "ssh_fingerprint": "SHA256:s5YIMp9p4xMk21dbyr53S115SRHQZyBmEZ81uh9qvMw",
+            "remote_base_path": r"E:\Exports\HRM",
+            "ssh_fingerprint": "SHA256:HfIvNKI4izAs8kAIOwGN0JUNO9+IfBsAotcZyeOVPUw",
         },
     }
 
@@ -45,7 +45,7 @@ def _connection_payload() -> dict:
 def _pipeline_payload(connection_id: str) -> dict:
     return {
         "name": "HRM Snapshot Direct",
-        "description": "Worker 97 reads server 40 directly",
+        "description": "The worker reads the snapshot source server directly",
         "source_connection_id": connection_id,
         "sink_database": settings.LAKEHOUSE_DATABASE,
         "sink_schema": settings.LAKEHOUSE_DATABASE,
@@ -107,13 +107,13 @@ async def test_snapshot_connection_requires_encrypted_password(
     assert body["db_type"] == "snapshot_folder"
     assert body["extra"] == {
         "kind": "snapshot_folder",
-        "remote_base_path": r"F:\FTP\HRM",
+        "remote_base_path": r"E:\Exports\HRM",
         "metadata_file": "information_schema_columns.csv",
         "delimiter": "|",
         "encoding": "utf-8-sig",
         "null_marker": r"\N",
         "folder_format": "%Y%m%d_%H%M%S",
-        "ssh_fingerprint": "SHA256:s5YIMp9p4xMk21dbyr53S115SRHQZyBmEZ81uh9qvMw",
+        "ssh_fingerprint": "SHA256:HfIvNKI4izAs8kAIOwGN0JUNO9+IfBsAotcZyeOVPUw",
     }
     assert body["secret_configured"] is True
     assert "password" not in body
@@ -127,7 +127,7 @@ async def test_snapshot_connection_requires_ssh_fingerprint(
     payload = _connection_payload()
     payload["extra"] = {
         "kind": "snapshot_folder",
-        "remote_base_path": r"F:\FTP\HRM",
+        "remote_base_path": r"E:\Exports\HRM",
         "metadata_file": "information_schema_columns.csv",
         "delimiter": "|",
         "encoding": "utf-8-sig",
@@ -190,9 +190,9 @@ async def test_snapshot_ssh_uses_managed_database_and_keeps_source_code(
     connection_payload = _connection_payload()
     connection_payload.update(
         {
-            "name": "ERP snapshot server 248",
+            "name": "ERP snapshot source",
             "slug": "erp_snapshot_248",
-            "host": "10.0.0.31",
+            "host": "192.0.2.31",
             "username": "erp_reader",
             "description": "Another Windows SSH source",
         }
@@ -205,7 +205,7 @@ async def test_snapshot_ssh_uses_managed_database_and_keeps_source_code(
         "/api/v1/connections", headers=headers, json=connection_payload
     )
     assert conn_response.status_code == 201, conn_response.text
-    assert conn_response.json()["host"] == "10.0.0.31"
+    assert conn_response.json()["host"] == "192.0.2.31"
 
     pipeline_payload = _pipeline_payload(conn_response.json()["id"])
     pipeline_payload.update(
@@ -300,7 +300,7 @@ async def test_snapshot_observation_upsert_and_summary(
     observation = {
         "snapshot_key": "20260814_120102",
         "window": "1200",
-        "source_path": r"F:\FTP\HRM\20260814_120102",
+        "source_path": r"E:\Exports\HRM\20260814_120102",
         "state": "legacy_success",
         "manifest_hash": "manifest-v1",
         "schema_hash": "schema-v1",
@@ -371,7 +371,7 @@ async def test_snapshot_history_is_paged_newest_first(
             json={
                 "snapshot_key": key,
                 "window": "1200" if key.endswith("120102") else "2300",
-                "source_path": rf"F:\FTP\HRM\{key}",
+                "source_path": rf"E:\Exports\HRM\{key}",
                 "state": "legacy_success",
             },
         )
@@ -576,7 +576,7 @@ async def test_gold_success_requires_gold_counts_and_is_not_downgraded_by_legacy
     gold = {
         "snapshot_key": "20260814_120102",
         "window": "1200",
-        "source_path": r"F:\FTP\HRM\20260814_120102",
+        "source_path": r"E:\Exports\HRM\20260814_120102",
         "state": "gold_success",
         "schema_hash": "gold-schema-v1",
         "table_count": 38,
@@ -640,7 +640,7 @@ async def test_single_file_retry_merges_manifest_and_global_reconciliation(
     base = {
         "snapshot_key": "20260817_120101",
         "window": "1200",
-        "source_path": r"F:\FTP\HRM\20260817_120101",
+        "source_path": r"E:\Exports\HRM\20260817_120101",
         "manifest_hash": "manifest-v1",
         "schema_hash": "schema-v1",
         "table_count": 2,
