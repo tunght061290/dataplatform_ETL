@@ -17,6 +17,7 @@ import type {
   PipelineTable,
   PipelineUpdatePayload,
 } from '@/types/pipeline';
+import { normalizeSchemaConfig } from './schemaPolicy';
 
 export type EditSection = 'meta' | 'tables' | 'schedule' | 'readers';
 export const EDIT_SECTIONS: EditSection[] = ['meta', 'tables', 'schedule', 'readers'];
@@ -83,20 +84,49 @@ const TABLE_CONFIG_KEYS = [
   'field_mappings', 'source_set',
 ] as const;
 
+/**
+ * `null`, `''`, `[]` and `{}` all mean "not set". A save through the wizard
+ * writes the empty form of a field the server held as null, so without this
+ * the first save of a pipeline made outside the wizard read as "they changed
+ * the tables" when only the description had changed (15/12/2026).
+ */
+function unset(value: unknown): unknown {
+  if (value === undefined || value === null || value === '') return null;
+  if (Array.isArray(value)) return value.length ? value : null;
+  if (typeof value === 'object' && Object.keys(value as object).length === 0) return null;
+  return value;
+}
+
 function tableConfig(t: PipelineTable) {
   const row = t as unknown as Record<string, unknown>;
-  return TABLE_CONFIG_KEYS.map((key) => row[key] ?? null);
+  return TABLE_CONFIG_KEYS.map((key) => unset(row[key]));
+}
+
+/**
+ * The part of `mapping_rules` the form reads back: the rules and the schema
+ * policy as the form normalises it. `sink_schema` is derived from the sink on
+ * every save, and a null `mapping_rules` reads as the defaults.
+ */
+function mappingConfig(p: Pipeline) {
+  return [unset(p.mapping_rules?.rules), normalizeSchemaConfig(p.mapping_rules?.schema)];
+}
+
+/** The form reads a selector only in pattern mode; any other is "explicit tables". */
+function selectorConfig(p: Pipeline) {
+  const s = p.source_selector;
+  if (s?.mode !== 'pattern') return null;
+  return [unset(s.schema_name), unset(s.pattern), unset(s.exclude)];
 }
 
 /** One comparable string per section of a saved pipeline. */
 export function pipelineFingerprints(p: Pipeline): SectionFingerprints {
   const tables = [...(p.tables ?? [])].sort((a, b) => a.ordinal - b.ordinal).map(tableConfig);
   return {
-    meta: JSON.stringify([p.name, p.description ?? null]),
+    meta: JSON.stringify([p.name, unset(p.description)]),
     tables: JSON.stringify([
       p.source_connection_id,
-      p.source_selector ?? null,
-      p.mapping_rules ?? null,
+      selectorConfig(p),
+      mappingConfig(p),
       tables,
     ]),
     schedule: JSON.stringify([
