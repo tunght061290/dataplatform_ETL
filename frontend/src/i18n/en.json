@@ -1515,6 +1515,8 @@
         "primary": {
           "activateAndRun": "Activate & Run",
           "run": "Run now",
+          "runSelected_one": "Run {{count}} selected table",
+          "runSelected_other": "Run {{count}} selected tables",
           "running": "Running…",
           "waitingSource": "Waiting for source…",
           "draftHint": "Finish the wizard to activate this pipeline."

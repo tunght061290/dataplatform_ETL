@@ -64,3 +64,5 @@ export function useTableSelection(allIds: readonly string[]) {
 
   return { selected, toggle, setMany, clear };
 }
+
+export type TableSelection = ReturnType<typeof useTableSelection>;

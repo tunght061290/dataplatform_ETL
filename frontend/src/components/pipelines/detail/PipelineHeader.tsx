@@ -42,6 +42,9 @@ interface Props {
    *  ngay (operator dùng khi muốn xác nhận state mới nhất). */
   isRefreshing?: boolean;
   hasBlockingSchemaDrift?: boolean;
+  /** Tables ticked in the list below: the Run button then runs those only,
+   *  and says so. 0 = the whole pipeline. */
+  selectedCount?: number;
   onBack: () => void;
   onEdit: () => void;
   onPrimaryAction: () => void;
@@ -57,7 +60,7 @@ interface Props {
  *
  * Primary action contextual:
  * - inactive → "Kích hoạt & chạy" (single click activates + triggers)
- * - active + idle → "Chạy ngay"
+ * - active + idle → "Chạy ngay", or "Chạy N bảng đã chọn" with a selection
  * - active + run pending/running → disabled "Đang chạy…"
  * - draft → disabled (wizard chưa hoàn tất)
  */
@@ -74,6 +77,7 @@ export default function PipelineHeader({
   isCancelingRun = false,
   isRefreshing = false,
   hasBlockingSchemaDrift = false,
+  selectedCount = 0,
   onBack,
   onEdit,
   onPrimaryAction,
@@ -124,6 +128,8 @@ export default function PipelineHeader({
       return t('pipelines.detail.header.primary.activateAndRun');
     if (isCancelingRun) return t('pipelines.canceling', 'Đang hủy...');
     if (isRunInFlight) return t('pipelines.detail.header.primary.running');
+    if (selectedCount > 0)
+      return t('pipelines.detail.header.primary.runSelected', { count: selectedCount });
     return t('pipelines.detail.header.primary.run');
   })();
 

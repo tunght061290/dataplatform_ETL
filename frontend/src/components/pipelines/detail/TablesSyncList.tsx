@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import {
   AlertCircle,
   AlertTriangle,
@@ -20,19 +19,24 @@ import { Checkbox } from '@/components/ui/checkbox';
 import {
   useRunSubRuns,
   useTablesLastStatus,
-  useTriggerPipelineTables,
 } from '@/hooks/usePipelines';
-import { toastApiError } from '@/lib/apiError';
 import { formatCompact, formatNumber, formatRelative, formatAppDateTime } from '@/lib/formatters';
 import { hasRole } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
 import RetryFailedButton from '@/components/pipelines/RetryFailedButton';
 import type { Pipeline, PipelineRun, PipelineTableRun, RunStatus } from '@/types/pipeline';
-import { addedAfterRun, runTableIds, subRunsByTableId } from './runTables';
-import RunTablesConfirmDialog, { MAX_TABLES_PER_RUN } from './RunTablesConfirmDialog';
+import {
+  addedAfterRun,
+  runnableTable,
+  runTableIds,
+  subRunsByTableId,
+  type RunnableTable,
+  type StartingRun,
+} from './runTables';
+import { MAX_TABLES_PER_RUN } from './RunTablesConfirmDialog';
 import TableSelectionBar from './TableSelectionBar';
-import { useTableSelection } from './useTableSelection';
+import type { TableSelection } from './useTableSelection';
 
 type FilterKey = 'all' | 'success' | 'failed' | 'canceled' | 'running' | 'pending';
 
@@ -86,16 +90,11 @@ function statusToIcon(status: RowStatus) {
  *  rendering code. */
 type RowStatus = RunStatus | 'pending' | 'not_loaded' | 'publishing';
 
-interface Row {
+interface Row extends RunnableTable {
   key: string;
-  tableId: string;
   ordinal: number;
   /** When the table joined the pipeline — a run created before it skipped it. */
   createdAt?: string;
-  name: string;
-  sourceTable: string;
-  sinkTable: string;
-  syncMode: string;
   /** >1 while the new load waits in `<table>_vN` for its swap. */
   sinkVersion?: number;
   status: RowStatus;
@@ -116,37 +115,29 @@ interface RowSnapshot {
 
 interface Props {
   pipe: Pipeline;
+  /** The run being described: the executing one when a newer run is queued
+   *  behind it (`currentRun`). */
   latestRun: PipelineRun | undefined;
   isRunInFlight?: boolean;
-  /** Sink tables whose target lost its data while the checkpoint survived —
-   *  a normal incremental run would skip the history (same guard as the
-   *  page's main Run button). */
-  recoveryRequiredSinks?: string[];
+  /** A run just requested that the run list does not show yet. */
+  starting: StartingRun | null;
+  /** The page's table selection, shared with its Run button. null = tables
+   *  cannot be picked here. */
+  selection: TableSelection | null;
+  /** Ask to run these tables; the page confirms before anything is queued. */
+  onRunTables: (tables: RunnableTable[], fromSelection: boolean) => void;
 }
 
 export default function TablesSyncList({
   pipe,
   latestRun,
   isRunInFlight = false,
-  recoveryRequiredSinks = [],
+  starting,
+  selection,
+  onRunTables,
 }: Props) {
   const { t } = useTranslation();
-  const triggerTable = useTriggerPipelineTables();
   const user = useAuthStore((s) => s.user);
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
-  // Confirm trước khi chạy — trước đây click Play là chạy luôn, dễ trigger
-  // nhầm khi user chỉ muốn xem, hoặc reset checkpoint của bảng đang
-  // incremental. Dialog cảnh báo hành vi thật (incremental tiếp tục / full_load
-  // TRUNCATE) rồi mới enqueue. 1 bảng (Play ở dòng) hoặc nhiều bảng (thanh
-  // chọn) dùng chung dialog; `fromSelection` để xoá lựa chọn khi chạy xong.
-  const [confirm, setConfirm] = useState<{ rows: Row[]; fromSelection: boolean } | null>(
-    null,
-  );
-  // [2026-12-02] Chọn nhiều bảng để chạy cùng một run — trước đây phải bấm
-  // Play từng bảng, mỗi lần một run riêng (và run sau bị chặn khi run trước
-  // còn chạy).
-  const allTableIds = useMemo(() => pipe.tables.map((tb) => tb.id), [pipe.tables]);
-  const selection = useTableSelection(allTableIds);
   // [Phase 3.8 D-053 2026-05-14] Pipelines vài chục/trăm bảng → cần search +
   // filter theo status để inspect nhanh (vd: tìm 5 fail trong 100 bảng).
   const [query, setQuery] = useState('');
@@ -279,18 +270,10 @@ export default function TablesSyncList({
     if (pipe.tables.length === 0) return [];
     // Build base list từ pipe.tables (source_table → sink_table).
     const base: Row[] = pipe.tables.map((tb) => ({
+      ...runnableTable(tb),
       key: tb.id,
-      tableId: tb.id,
       ordinal: tb.ordinal,
       createdAt: tb.created_at,
-      name:
-        (tb.source_schema ? tb.source_schema + '.' : '') +
-        tb.source_table +
-        ' → ' +
-        tb.sink_table,
-      sourceTable: tb.source_table,
-      sinkTable: tb.sink_table,
-      syncMode: tb.sync_mode,
       sinkVersion: tb.sink_version,
       status: 'pending' as const,
     }));
@@ -298,22 +281,11 @@ export default function TablesSyncList({
     // ---------- helpers ----------
     // touchedSet == null → full run (ALL tables in run).
     // touchedSet != null → subset/retry (only ordinals in set).
-    // [2026-06-25] Optimistic-window guard: khi user bấm "Chạy ngay" (main
-    // button = full run), FE flip isOptimisticRunning=true ngay nhưng
-    // latestRun còn là run terminal trước (5s window đợi runs-poll). Nếu run
-    // trước là subset re-run (vd RetryFailedButton → retry_of_table_ordinals
-    // = [1]), touchedSet leak sang giai đoạn optimistic → chỉ ordinal 1 hiện
-    // 'running', các bảng khác fall vào baseline (✓ status cũ). Triệu chứng
-    // user thấy: "1 bảng quay trước, rồi 5s sau cả 4 bảng quay". Trong stale
-    // transition, main button chỉ trigger full run nên ta CỐ tình ignore
-    // touchedSet — tất cả bảng đều trong run mới.
-    const ignoreTouchedSet =
-      isRunInFlight && latestRun != null &&
-      ['success', 'failed', 'partial_success', 'canceled'].includes(
-        latestRun.status,
-      );
+    // Until the run list shows a run just requested, latestRun is still the
+    // previous one: its table list says nothing about the new run. The
+    // request itself does — the picked tables, or all of them.
     const isInThisRun = (r: Row) => {
-      if (ignoreTouchedSet) return true;
+      if (starting) return starting.tableIds === null || starting.tableIds.has(r.tableId);
       // The run's own table list; a table added or re-added since is not in it.
       if (latestRunTableIds) return latestRunTableIds.has(r.tableId);
       if (addedAfterRun(r.createdAt, latestRun)) return false;
@@ -380,16 +352,6 @@ export default function TablesSyncList({
       };
     };
 
-    // ---------- Stale sub_runs guard ----------
-    // When user triggers a new run, `runs` query (5s poll) may not yet reflect
-    // the new run. During that window `latestRun` is still the OLD terminal
-    // run, and `subRuns` contains OLD data (success/failed with rows from the
-    // previous run). Detect this by checking isRunInFlight (optimistic flag
-    // set by PipelineDetailPage immediately on click) against the actual
-    // latestRun status. If optimistic says "running" but latestRun is terminal,
-    // the data is stale — treat as no-sub-runs and show 'running' for all.
-    const latestRunTerminal = latestRun != null &&
-      _TERMINAL_STATUSES.includes(latestRun.status);
     // A run that ended failed or stopped leaves each table it covers in one of
     // two states: it has a table run (its own status), or the run never got to
     // it — a source check or dispatch refused the run before any table run was
@@ -403,16 +365,12 @@ export default function TablesSyncList({
       status: 'not_loaded' as const,
       error: null,
     });
-    // isRunInFlight includes the optimistic flag; isLatestRunInFlight is
-    // purely from latestRun.status. When isRunInFlight=true but
-    // latestRunTerminal=true → stale transition window.
-    const isStaleTransition = isRunInFlight && latestRunTerminal;
-
-    if (!subRuns || isStaleTransition) {
+    // While a requested run is starting, `subRuns` still holds the previous
+    // run's results: only the tables it was requested for spin.
+    if (!subRuns || starting) {
       return base.map((r) => {
         if (notInRun(r)) return fromStableOrBaseline(r);
-        // During stale transition, force all in-run tables to 'running'.
-        if (isStaleTransition) return { ...r, status: 'running' as RunStatus };
+        if (starting) return { ...r, status: 'running' as RunStatus };
         // Fallback: run is in-flight (pending/queued/waiting_source) →
         // show running for tables in this run.
         if (isLatestRunInFlight && isInThisRun(r))
@@ -448,7 +406,7 @@ export default function TablesSyncList({
     latestRun?.status,
     latestRun?.total_tables,
     isLatestRunInFlight,
-    isRunInFlight,
+    starting,
     touchedSet,
   ]);
 
@@ -514,63 +472,19 @@ export default function TablesSyncList({
     { key: 'pending', label: t('pipelines.detail.tables.statePending') },
   ];
   const runOneDisabled =
-    isRunInFlight || triggerTable.isPending || pipe.status !== 'active';
+    isRunInFlight || pipe.status !== 'active';
 
-  // Selecting only serves "run these": hidden where nothing can run — a
-  // single-table pipeline (its Play is enough), an inactive one, or a role
-  // the trigger endpoint refuses (same rule as RetryFailedButton).
   // The trigger endpoints take admin/de only; other roles see the state of a
   // row but no button that can only answer 403.
   const canRun = hasRole(user, 'admin', 'de');
-  const canSelect = pipe.tables.length > 1 && pipe.status === 'active' && canRun;
-  const selectedRows = rows.filter((r) => selection.selected.has(r.tableId));
+  const canSelect = selection !== null;
+  const selectedRows = rows.filter((r) => selection?.selected.has(r.tableId));
   const selectionBlockedReason = isRunInFlight
     ? t('pipelines.detail.tables.runSelectedBusy')
     : selectedRows.length > MAX_TABLES_PER_RUN
       ? t('pipelines.detail.tables.runSelectedTooMany', { max: MAX_TABLES_PER_RUN })
       : null;
 
-  const needsRecovery = (row: Row) =>
-    recoveryRequiredSinks.some((s) => s.toUpperCase() === row.sinkTable.toUpperCase());
-  const runTables = async (targets: Row[], fromSelection: boolean) => {
-    if (targets.length === 0) return;
-    setPendingIds(new Set(targets.map((r) => r.tableId)));
-    // The API caps `reason` at 500 characters; a long selection (or one long
-    // schema.table → sink name) must not turn a valid run into a 422.
-    const reasonFull =
-      targets.length === 1
-        ? `manual selected table run: ${targets[0].name}`
-        : `manual selected table run (${targets.length} tables): ` +
-          targets.map((r) => r.sourceTable).join(', ');
-    const reason = reasonFull.length > 500 ? `${reasonFull.slice(0, 499)}…` : reasonFull;
-    try {
-      const result = await triggerTable.mutateAsync({
-        id: pipe.id,
-        tableIds: targets.map((r) => r.tableId),
-        reason,
-      });
-      const runId = result.run_id.slice(0, 8);
-      toast.success(
-        targets.length === 1
-          ? t('pipelines.detail.tables.runOneToast', {
-              table: targets[0].sourceTable,
-              runId,
-            })
-          : t('pipelines.detail.tables.runManyToast', { count: targets.length, runId }),
-      );
-      if (fromSelection) selection.clear();
-    } catch (err: unknown) {
-      // Keep the selection: the operator fixes the cause and presses Run again.
-      toastApiError(
-        err,
-        targets.length === 1
-          ? t('pipelines.detail.tables.runOneFailed', 'Chạy lại bảng thất bại')
-          : t('pipelines.detail.tables.runManyFailed'),
-      );
-    } finally {
-      setPendingIds(new Set());
-    }
-  };
   const captionIndent = canSelect ? 'ml-11' : 'ml-5';
 
   return (
@@ -709,16 +623,16 @@ export default function TablesSyncList({
             </div>
           </div>
         )}
-        {canSelect && (
+        {selection && (
           <TableSelectionBar
             visibleIds={visibleIds}
             selected={selection.selected}
             total={pipe.tables.length}
             onSelectVisible={(on) => selection.setMany(visibleIds, on)}
             onClear={selection.clear}
-            onRun={() => setConfirm({ rows: selectedRows, fromSelection: true })}
+            onRun={() => onRunTables(selectedRows, true)}
             blockedReason={selectionBlockedReason}
-            isStarting={triggerTable.isPending}
+            isStarting={starting !== null}
           />
         )}
         {visible.length === 0 ? (
@@ -728,7 +642,7 @@ export default function TablesSyncList({
         ) : (
           <ul className="divide-y divide-border max-h-72 overflow-y-auto">
             {visible.map((r) => {
-              const isSelected = canSelect && selection.selected.has(r.tableId);
+              const isSelected = selection?.selected.has(r.tableId) ?? false;
               // [2026-06-25] Hiển thị per-table error inline khi bảng fail.
               // Trước đây user chỉ thấy icon đỏ, phải mở popup Logs mới biết
               // tại sao — bí. Error_message giờ đã được humanize ở BE (xem
@@ -750,7 +664,7 @@ export default function TablesSyncList({
                   )}
                 >
                   <div className="flex items-center gap-2">
-                    {canSelect && (
+                    {selection && (
                       <Checkbox
                         checked={isSelected}
                         // The hit area reaches past the 16px box (Fitts) without
@@ -842,17 +756,14 @@ export default function TablesSyncList({
                         A run can only be cancelled, and only for the whole
                         pipeline (the Dừng button in the header), so a pause
                         glyph would promise an action that does not exist. */}
-                    {pendingIds.has(r.tableId) ? (
+                    {r.status === 'running' || r.status === 'publishing' ? (
                       <span
                         className="flex h-7 w-7 shrink-0 items-center justify-center"
-                        title={t('pipelines.detail.tables.runOneStartingTitle')}
-                      >
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                      </span>
-                    ) : r.status === 'running' || r.status === 'publishing' ? (
-                      <span
-                        className="flex h-7 w-7 shrink-0 items-center justify-center"
-                        title={t('pipelines.detail.tables.runOneRunningTitle')}
+                        title={t(
+                          starting
+                            ? 'pipelines.detail.tables.runOneStartingTitle'
+                            : 'pipelines.detail.tables.runOneRunningTitle',
+                        )}
                       >
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
                       </span>
@@ -884,7 +795,7 @@ export default function TablesSyncList({
                             ? t('pipelines.detail.tables.runOneIncrementalTitle')
                             : t('pipelines.detail.tables.runOneFullLoadTitle')
                         }
-                        onClick={() => setConfirm({ rows: [r], fromSelection: false })}
+                        onClick={() => onRunTables([r], false)}
                       >
                         <Play className="h-3.5 w-3.5" />
                       </Button>
@@ -924,16 +835,6 @@ export default function TablesSyncList({
           </ul>
         )}
       </CardContent>
-      <RunTablesConfirmDialog
-        tables={confirm?.rows ?? null}
-        needsRecovery={needsRecovery}
-        onCancel={() => setConfirm(null)}
-        onConfirm={(runnable) => {
-          const fromSelection = confirm?.fromSelection ?? false;
-          setConfirm(null);
-          void runTables(runnable, fromSelection);
-        }}
-      />
     </Card>
   );
 }

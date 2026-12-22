@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertDialog,
@@ -10,40 +11,38 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
+import type { RunnableTable } from './runTables';
 
 /** Upper bound of POST /pipelines/{id}/trigger-tables (`table_ids` max_length). */
 export const MAX_TABLES_PER_RUN = 500;
 
-export interface RunnableTable {
-  tableId: string;
-  /** `schema.source → sink`, as the list shows it. */
-  name: string;
-  syncMode: string;
-}
-
-interface Props<T extends RunnableTable> {
+interface Props {
   /** null = closed. */
-  tables: T[] | null;
+  tables: RunnableTable[] | null;
   /** A target that lost its data while its checkpoint survived: a normal
    *  incremental run would skip the history, so it is left out of the run. */
-  needsRecovery: (table: T) => boolean;
+  needsRecovery: (table: RunnableTable) => boolean;
   onCancel: () => void;
-  onConfirm: (runnable: T[]) => void;
+  onConfirm: (runnable: RunnableTable[]) => void;
 }
 
 /** Confirm before queuing tables into a new run — one table from its row's
- *  Play, or a selection from the batch bar. It says what the run will do to
+ *  Play, or a selection from the batch bar or the page's Run button. It says what the run will do to
  *  each table (full load clears and reloads; incremental resumes from the
  *  checkpoint) and which tables it will leave out and why, before anything
  *  is queued rather than in a toast afterwards. */
-export default function RunTablesConfirmDialog<T extends RunnableTable>({
+export default function RunTablesConfirmDialog({
   tables,
   needsRecovery,
   onCancel,
   onConfirm,
-}: Props<T>) {
+}: Props) {
   const { t } = useTranslation();
-  const all = tables ?? [];
+  // `tables` is null while the dialog fades out: keep the last list, or it
+  // flashes "run 0 tables" right after a confirm.
+  const shown = useRef<RunnableTable[]>([]);
+  if (tables) shown.current = tables;
+  const all = shown.current;
   const skipped = all.filter(needsRecovery);
   const runnable = all.filter((tb) => !needsRecovery(tb));
   const fullLoad = runnable.filter((tb) => tb.syncMode === 'full_load');

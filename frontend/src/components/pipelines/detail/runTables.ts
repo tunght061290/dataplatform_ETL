@@ -1,4 +1,4 @@
-import type { PipelineRun, PipelineTableRun } from '@/types/pipeline';
+import type { PipelineRun, PipelineTable, PipelineTableRun } from '@/types/pipeline';
 
 // A table result belongs to a table, not to a position. `ordinal` is
 // reassigned on every save, so replacing or removing a table used to hand its
@@ -38,4 +38,49 @@ export function subRunsByTableId(
     if (item.pipeline_table_id) out.set(item.pipeline_table_id, item);
   }
   return out;
+}
+
+/** A pipeline table as the run dialogs and the trigger call need it. */
+export interface RunnableTable {
+  tableId: string;
+  /** `schema.source → sink`, as the list shows it. */
+  name: string;
+  sourceTable: string;
+  sinkTable: string;
+  syncMode: string;
+}
+
+export function runnableTable(tb: PipelineTable): RunnableTable {
+  return {
+    tableId: tb.id,
+    name: `${tb.source_schema ? `${tb.source_schema}.` : ''}${tb.source_table} → ${tb.sink_table}`,
+    sourceTable: tb.source_table,
+    sinkTable: tb.sink_table,
+    syncMode: tb.sync_mode,
+  };
+}
+
+/** The tables of a run that was just requested and is not in the run list
+ *  yet. `tableIds: null` = every table of the pipeline. */
+export interface StartingRun {
+  /** Newest run at the time of the request: once the list has a newer one,
+   *  that run speaks for itself and this no longer applies. */
+  afterRunId: string | null;
+  tableIds: ReadonlySet<string> | null;
+}
+
+/** The run the page describes, from the list ordered newest first.
+ *
+ *  Not always the newest: a schedule creates its next run while the previous
+ *  one is still loading, and that run waits in the queue. Taking it as the
+ *  current run spun every table of the pipeline although only the tables of
+ *  the run ahead of it were being read, and pointed Stop at the queued run
+ *  (a 25-table pipeline on a 15-minute schedule). */
+export function currentRun(runs: PipelineRun[] | undefined): PipelineRun | undefined {
+  const newest = runs?.[0];
+  if (!runs || !newest || newest.started_at) return newest;
+  return (
+    runs.find((r) => r.started_at && (r.status === 'running' || r.status === 'canceling')) ??
+    newest
+  );
 }

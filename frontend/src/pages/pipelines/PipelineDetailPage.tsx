@@ -21,7 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import { Hourglass, AlertTriangle, Loader2 } from 'lucide-react';
-import { useBatchSchemaDrift, useCancelPipelineRun, usePipeline, usePipelineMetrics, usePipelineReconciliationLogs, usePipelineRuns, usePipelineSourceCount, usePipelineWatermarkCurrent, useTriggerPipeline, useUpdatePipeline } from '@/hooks/usePipelines';
+import { useBatchSchemaDrift, useCancelPipelineRun, usePipeline, usePipelineMetrics, usePipelineReconciliationLogs, usePipelineRuns, usePipelineSourceCount, usePipelineWatermarkCurrent, useTriggerPipeline, useTriggerPipelineTables, useUpdatePipeline } from '@/hooks/usePipelines';
 import { useReadinessChecks } from '@/hooks/useReadinessChecks';
 import RunDetail from '@/components/pipelines/detail/RunDetail';
 import OperationsTab from '@/components/pipelines/detail/tabs/OperationsTab';
@@ -36,12 +36,17 @@ import ReconciliationTab from '@/components/pipelines/detail/tabs/Reconciliation
 import FailedRunBanner from '@/components/pipelines/detail/FailedRunBanner';
 import LowSuccessRateBanner from '@/components/pipelines/detail/LowSuccessRateBanner';
 import TablesSyncList from '@/components/pipelines/detail/TablesSyncList';
+import RunTablesConfirmDialog from '@/components/pipelines/detail/RunTablesConfirmDialog';
+import { currentRun, runnableTable, type RunnableTable, type StartingRun } from '@/components/pipelines/detail/runTables';
+import { useTableSelection } from '@/components/pipelines/detail/useTableSelection';
 import SourceSetStatus from '@/components/pipelines/detail/SourceSetStatus';
 import { NotFoundFallback } from '@/components/common/NotFoundFallback';
 import ReadinessChecksSection from '@/components/pipelines/ReadinessChecksSection';
 import SnapshotShadowDetail from '@/components/pipelines/SnapshotShadowDetail';
 import { toastApiError } from '@/lib/apiError';
 import { listReturnUrl } from '@/lib/pipelineListReturn';
+import { hasRole } from '@/lib/roles';
+import { useAuthStore } from '@/stores/authStore';
 import BatchSchemaDriftReview from '@/components/pipelines/detail/BatchSchemaDriftReview';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
@@ -77,14 +82,19 @@ export default function PipelineDetailPage() {
 
   const qc = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
-  // [Optimistic UI] Click "Chạy ngay" → flip true ngay lập tức — không chờ
-  // API 5-18s mới chuyển trạng thái nút. Reset khi runs query trả về run mới
-  // (isRunInFlight thật sự = true) hoặc khi API lỗi.
-  const [isOptimisticRunning, setIsOptimisticRunning] = useState(false);
+  // [Optimistic UI] The run just requested, until the run list has it: the
+  // button and the tables it covers react at once instead of after the 5-18s
+  // the API can take. It ends by itself when a newer run is listed, whatever
+  // that run's status — a run already finished by the next poll (tab in the
+  // background) used to leave every table spinning until a page reload.
+  const [startingRun, setStartingRun] = useState<StartingRun | null>(null);
   const { data: runs } = usePipelineRuns(id, { page: 1, page_size: 20 }, { refetchIntervalMs: 5000 });
   // Compute in-flight flag FIRST (cheap) so pipe/metrics hooks below can opt
   // into 10s refresh while run is active. Tắt khi terminal để giảm load PG.
-  const latestRun = runs?.items?.[0];
+  const latestRun = useMemo(() => currentRun(runs?.items), [runs?.items]);
+  const newestRunId = runs?.items?.[0]?.id ?? null;
+  const starting = startingRun?.afterRunId === newestRunId ? startingRun : null;
+  const isOptimisticRunning = starting !== null;
   const isWaitingSource = latestRun?.status === 'waiting_source';
   const isRunInFlightReal = useMemo(
     () =>
@@ -92,8 +102,7 @@ export default function PipelineDetailPage() {
       ['pending', 'running', 'queued', 'waiting_source', 'canceling'].includes(latestRun.status),
     [latestRun],
   );
-  // Optimistic: kết hợp cờ thật và cờ optimistic. Khi run thật xuất hiện,
-  // clear optimistic (không cần).
+  // Optimistic: kết hợp cờ thật và cờ optimistic.
   const isRunInFlight = isRunInFlightReal || isOptimisticRunning;
   // [Reliability 2026-05-29] "Possibly stuck" detection so the UI never spins
   // forever on an orphaned run (e.g. a run stuck `pending` because Dagster's
@@ -164,6 +173,7 @@ export default function PipelineDetailPage() {
   // fetch 2 lần). Dùng để hiển thị LowSuccessRateBanner.
   const { data: metrics } = usePipelineMetrics(id, '7d', { refetchIntervalMs: liveRefreshMs });
   const trigger = useTriggerPipeline();
+  const triggerTables = useTriggerPipelineTables();
   const updateMu = useUpdatePipeline();
   const cancelMu = useCancelPipelineRun();
   // Incremental tables with a watermark: a normal run on a target that lost
@@ -187,6 +197,27 @@ export default function PipelineDetailPage() {
     () => (wmCurrentQ.data ?? []).filter((w) => w.recovery_required),
     [wmCurrentQ.data],
   );
+  // The tables ticked in the list. Kept here, not in the list, because the
+  // page's Run button must honour it: it used to run the whole pipeline while
+  // tables were ticked.
+  // Offered only where picking can lead to a run: more than one table (a
+  // single one has its Play), an active pipeline, and a role the trigger
+  // endpoint accepts (same rule as RetryFailedButton).
+  const user = useAuthStore((s) => s.user);
+  const allTableIds = useMemo(() => (pipe?.tables ?? []).map((tb) => tb.id), [pipe?.tables]);
+  const selection = useTableSelection(allTableIds);
+  const canSelectTables =
+    allTableIds.length > 1 && pipe?.status === 'active' && hasRole(user, 'admin', 'de');
+  const selectedTables = canSelectTables
+    ? (pipe?.tables ?? []).filter((tb) => selection.selected.has(tb.id))
+    : [];
+  // Confirm before queuing picked tables: one from its row's Play, or the
+  // selection from the batch bar or the Run button. `fromSelection` clears
+  // the ticks once the run is queued.
+  const [tableRun, setTableRun] = useState<{
+    tables: RunnableTable[];
+    fromSelection: boolean;
+  } | null>(null);
   // Item 7: Stop button hiện khi run đang pending/running/waiting_source.
   // M1a: waiting_source cũng cho phép cancel (operator có thể bỏ chờ).
   const canStop =
@@ -243,30 +274,26 @@ export default function PipelineDetailPage() {
   // Runs query đã poll 5s → ta phát hiện edge transition rồi invalidate
   // pipeline + metrics queries (queryKey ['pipelines', id, 'metrics', ...])
   // để 4 cards Tổng quan cập nhật ngay thay vì đợi staleTime 30s.
-  const prevRunStatusRef = useRef<string | null>(null);
+  // A run also ended when the page moves on to the one queued behind it.
+  const prevRunRef = useRef<{ id: string; status: string } | null>(null);
   useEffect(() => {
-    const cur = latestRun?.status ?? null;
-    const prev = prevRunStatusRef.current;
+    const cur = latestRun ? { id: latestRun.id, status: latestRun.status } : null;
+    const prev = prevRunRef.current;
     const wasInFlight =
       prev != null &&
-      ['pending', 'running', 'queued', 'waiting_source'].includes(prev);
+      ['pending', 'running', 'queued', 'waiting_source'].includes(prev.status);
     const isTerminal =
       cur != null &&
-      ['success', 'failed', 'canceled', 'partial_success'].includes(cur);
-    if (wasInFlight && isTerminal && id) {
+      ['success', 'failed', 'canceled', 'partial_success'].includes(cur.status);
+    const movedOn = cur != null && prev != null && cur.id !== prev.id;
+    if (wasInFlight && (isTerminal || movedOn) && id) {
       // Prefix invalidate covers ['pipelines', id, ...] = single pipe,
       // metrics, runs, reconciliation, source-count.
       qc.invalidateQueries({ queryKey: ['pipelines', id] });
     }
-    prevRunStatusRef.current = cur;
-  }, [latestRun?.status, id, qc]);
-
-  // Clear optimistic khi runs query trả về run mới (isRunInFlightReal = true)
-  // hoặc khi run kết thúc. Tránh UI mãi hiển thị optimistic nếu run xử lý
-  // nhanh hơn dự kiến.
-  useEffect(() => {
-    if (isRunInFlightReal) setIsOptimisticRunning(false);
-  }, [isRunInFlightReal]);
+    prevRunRef.current = cur;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestRun?.id, latestRun?.status, id, qc]);
 
   // Manual refresh — operator click khi muốn ép cập nhật ngay (ví dụ vừa
   // sửa config bên ngoài). Refresh tất cả query của pipeline scope.
@@ -411,7 +438,7 @@ export default function PipelineDetailPage() {
   const executePrimary = async () => {
     setRunConfirmOpen(false);
     // Optimistic: flip ngầy trước khi await bất kỳ thứ gì.
-    setIsOptimisticRunning(true);
+    setStartingRun({ afterRunId: newestRunId, tableIds: null });
     try {
       if (pipe.status === 'inactive') {
         await updateMu.mutateAsync({ id: pipe.id, payload: { status: 'active' } });
@@ -425,13 +452,56 @@ export default function PipelineDetailPage() {
         toast.success(t('pipelines.triggered', { runId: r.run_id.slice(0, 8) }));
       }
     } catch (e: unknown) {
-      setIsOptimisticRunning(false);  // rollback khi lỗi
+      setStartingRun(null);  // rollback khi lỗi
       toastApiError(e, t('pipelines.triggerFailed', 'Chạy pipeline thất bại'));
     }
   };
 
+  const needsRecovery = (table: RunnableTable) =>
+    watermarkRecoveryTables.some(
+      (w) => w.sink_table.toUpperCase() === table.sinkTable.toUpperCase(),
+    );
+
+  const runTables = async (targets: RunnableTable[], fromSelection: boolean) => {
+    if (targets.length === 0) return;
+    const tableIds = targets.map((tb) => tb.tableId);
+    setStartingRun({ afterRunId: newestRunId, tableIds: new Set(tableIds) });
+    // The API caps `reason` at 500 characters; a long selection (or one long
+    // schema.table → sink name) must not turn a valid run into a 422.
+    const reasonFull =
+      targets.length === 1
+        ? `manual selected table run: ${targets[0].name}`
+        : `manual selected table run (${targets.length} tables): ` +
+          targets.map((tb) => tb.sourceTable).join(', ');
+    const reason = reasonFull.length > 500 ? `${reasonFull.slice(0, 499)}…` : reasonFull;
+    try {
+      const result = await triggerTables.mutateAsync({ id: pipe.id, tableIds, reason });
+      const runId = result.run_id.slice(0, 8);
+      toast.success(
+        targets.length === 1
+          ? t('pipelines.detail.tables.runOneToast', { table: targets[0].sourceTable, runId })
+          : t('pipelines.detail.tables.runManyToast', { count: targets.length, runId }),
+      );
+      if (fromSelection) selection.clear();
+    } catch (err: unknown) {
+      // Keep the selection: the operator fixes the cause and presses Run again.
+      setStartingRun(null);
+      toastApiError(
+        err,
+        targets.length === 1
+          ? t('pipelines.detail.tables.runOneFailed', 'Chạy lại bảng thất bại')
+          : t('pipelines.detail.tables.runManyFailed'),
+      );
+    }
+  };
+
   const onPrimary = () => {
-    if (backfillTables.length > 0 && wmCurrentQ.isLoading) {
+    // With tables ticked, this button runs those tables only.
+    const scoped = selectedTables.length > 0;
+    const checksWatermark = scoped
+      ? backfillTables.some((tb) => selection.selected.has(tb.id))
+      : backfillTables.length > 0;
+    if (checksWatermark && wmCurrentQ.isLoading) {
       toast.info(
         t(
           'pipelines.watermark.checkingCheckpoint',
@@ -440,13 +510,18 @@ export default function PipelineDetailPage() {
       );
       return;
     }
-    if (backfillTables.length > 0 && wmCurrentQ.isError) {
+    if (checksWatermark && wmCurrentQ.isError) {
       toast.error(
         t(
           'pipelines.watermark.checkFailed',
           'Không kiểm tra được checkpoint hiện tại nên chưa thể chạy an toàn.',
         ),
       );
+      return;
+    }
+    if (scoped) {
+      // The dialog leaves out, and names, the tables that need a recovery.
+      setTableRun({ tables: selectedTables.map(runnableTable), fromSelection: true });
       return;
     }
     if (watermarkRecoveryTables.length > 0) {
@@ -490,9 +565,11 @@ export default function PipelineDetailPage() {
         isWaitingSource={isWaitingSource}
         canStop={canStop}
         isUpdating={updateMu.isPending}
-        isTriggering={trigger.isPending}
+        isTriggering={trigger.isPending || triggerTables.isPending}
+        selectedCount={selectedTables.length}
         isPreparing={
           trigger.isPending ||
+          triggerTables.isPending ||
           (isOptimisticRunning && !isRunInFlightReal) ||
           latestRun?.status === 'pending'
         }
@@ -606,6 +683,17 @@ export default function PipelineDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RunTablesConfirmDialog
+        tables={tableRun?.tables ?? null}
+        needsRecovery={needsRecovery}
+        onCancel={() => setTableRun(null)}
+        onConfirm={(runnable) => {
+          const fromSelection = tableRun?.fromSelection ?? false;
+          setTableRun(null);
+          void runTables(runnable, fromSelection);
+        }}
+      />
 
       {/* A bookmarked ?tab=operations on a pipeline with nothing to backfill
           would otherwise select a tab that is no longer rendered, leaving the
@@ -800,7 +888,9 @@ export default function PipelineDetailPage() {
             pipe={pipe}
             latestRun={latestRun}
             isRunInFlight={isRunInFlight}
-            recoveryRequiredSinks={watermarkRecoveryTables.map((w) => w.sink_table)}
+            starting={starting}
+            selection={canSelectTables ? selection : null}
+            onRunTables={(tables, fromSelection) => setTableRun({ tables, fromSelection })}
           />
 
           <SourceSetStatus pipe={pipe} />
